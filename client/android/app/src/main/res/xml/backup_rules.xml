@@ -1,3 +1,5 @@
 <full-backup-content>
     <exclude domain="sharedpref" path="local_profile_names.xml" />
+    <exclude domain="file" path="datastore/FlutterSharedPreferences.preferences_pb" />
+    <exclude domain="file" path="datastore/FlutterSharedPreferences.preferences_pb.tmp" />
 </full-backup-content>
