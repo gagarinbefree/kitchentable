@@ -20,6 +20,12 @@ services:
       ConnectionStrings__Chat: Host=db;Database=kitchentable;Username=kitchentable;Password=${POSTGRES_PASSWORD}
       Turn__Host: ${TURN_HOST:-}
       Turn__Secret: ${TURN_SECRET:-}
+      Firebase__ServiceAccount: ${FIREBASE_SERVICE_ACCOUNT:-}
+      Firebase__PrivateKeyFile: ${FIREBASE_PRIVATE_KEY_FILE:-}
+      Firebase__NativeProject: ${FIREBASE_NATIVE_PROJECT:-}
+      Firebase__UseNativeStore: "${FIREBASE_USE_NATIVE_STORE:-false}"
+    volumes:
+      - "${FIREBASE_SIGNING_KEY_HOST:-/dev/null}:/run/secrets/firebase-signing.pem:ro"
     ports:
       - "127.0.0.1:8787:8080"
     depends_on:
