@@ -40,6 +40,66 @@ public class DirectDeliveryTests
             account!.RootElement.GetProperty("users")[0].GetProperty("localId").GetString());
     }
 
+    [Fact, Trait("Category", "FirebaseCloud")]
+    public async Task Firestore_contacts_follow_QR_visibility_and_are_private()
+    {
+        var url = Environment.GetEnvironmentVariable("CHAT_TEST_URL")!;
+        var apiKey = Environment.GetEnvironmentVariable("FIREBASE_TEST_API_KEY")!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        var ct = limit.Token;
+        await using var alice = Connect(url, Secret());
+        await using var bob = Connect(url, Secret());
+        await using var outsider = Connect(url, Secret());
+        await Task.WhenAll(alice.StartAsync(ct), bob.StartAsync(ct), outsider.StartAsync(ct));
+        var aliceNumber = await alice.InvokeAsync<long>("MyNumber", ct);
+        var bobNumber = await bob.InvokeAsync<long>("MyNumber", ct);
+        using var http = new HttpClient();
+        async Task<string> SignIn(HubConnection client)
+        {
+            var token = await client.InvokeAsync<string>("FirebaseToken", ct);
+            using var response = await http.PostAsJsonAsync(
+                $"https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key={apiKey}",
+                new { token, returnSecureToken = true }, ct);
+            response.EnsureSuccessStatusCode();
+            using var data = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+            return data!.RootElement.GetProperty("idToken").GetString()!;
+        }
+        var aliceToken = await SignIn(alice);
+        var outsiderToken = await SignIn(outsider);
+        await bob.InvokeAsync<long>("AcceptInvite", await alice.InvokeAsync<string>("CreateInvite", ct), ct);
+        await alice.InvokeAsync<long[]>("Contacts", ct);
+        await bob.InvokeAsync<long[]>("Contacts", ct);
+        var document = $"https://firestore.googleapis.com/v1/projects/kitchentable-1473277610-test/databases/(default)/documents/subscribers/{aliceNumber}/contacts/{bobNumber}";
+        async Task<HttpResponseMessage> Read(string token)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, document);
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            return await http.SendAsync(request, ct);
+        }
+        using (var own = await Read(aliceToken))
+        {
+            Assert.Equal(System.Net.HttpStatusCode.OK, own.StatusCode);
+            using var data = await own.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+            Assert.False(data!.RootElement.GetProperty("fields").GetProperty("hidden").GetProperty("booleanValue").GetBoolean());
+        }
+        using (var denied = await Read(outsiderToken))
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, denied.StatusCode);
+        await alice.InvokeAsync("HideContact", bobNumber, ct);
+        await alice.InvokeAsync<long[]>("Contacts", ct);
+        using (var hidden = await Read(aliceToken))
+        {
+            hidden.EnsureSuccessStatusCode();
+            using var data = await hidden.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+            Assert.True(data!.RootElement.GetProperty("fields").GetProperty("hidden").GetProperty("booleanValue").GetBoolean());
+        }
+        await bob.InvokeAsync<long>("SendTo", aliceNumber, Guid.NewGuid(), "return contact", ct);
+        await alice.InvokeAsync<long[]>("Contacts", ct);
+        using var restored = await Read(aliceToken);
+        restored.EnsureSuccessStatusCode();
+        using var restoredData = await restored.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+        Assert.False(restoredData!.RootElement.GetProperty("fields").GetProperty("hidden").GetProperty("booleanValue").GetBoolean());
+    }
+
     [Fact, Trait("Category", "FirebaseLive")]
     public async Task Firebase_tokens_belong_to_the_connected_subscriber_and_require_a_device_key()
     {

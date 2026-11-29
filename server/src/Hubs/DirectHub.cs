@@ -7,14 +7,28 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace KitchenTable.Hubs;
 
-public sealed partial class DirectHub(ISender mediator, VideoCalls calls, IConfiguration configuration, FirebaseSubscriberTokens firebase) : Hub
+public sealed partial class DirectHub(ISender mediator, VideoCalls calls, IConfiguration configuration, FirebaseSubscriberTokens firebase, FirestoreContactProjection projection, ILogger<DirectHub> logger) : Hub
 {
     public long MyNumber() => long.Parse(Context.UserIdentifier!, CultureInfo.InvariantCulture);
 
     public string FirebaseToken() => firebase.ForSubscriber(MyNumber())
         ?? throw new HubException("Firebase sign-in is unavailable.");
 
-    public Task<List<long>> Contacts() => mediator.Send(new ListContacts(MyNumber()), Context.ConnectionAborted);
+    public async Task<List<long>> Contacts()
+    {
+        var owner = MyNumber();
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Context.ConnectionAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            await projection.Sync(owner, timeout.Token);
+        }
+        catch (Exception error) when (!Context.ConnectionAborted.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "Could not synchronize test Firebase contacts.");
+        }
+        return await mediator.Send(new ListContacts(owner), Context.ConnectionAborted);
+    }
     public Task<string> CreateInvite() => mediator.Send(new CreateContactInvite(MyNumber()), Context.ConnectionAborted);
 
     public Task<long> PreviewInvite(string token) => Resolve(new PreviewContactInvite(MyNumber(), token));
