@@ -1,0 +1,58 @@
+name: Firebase deployment access
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Firebase environment
+        required: true
+        type: choice
+        options:
+          - firebase-test
+          - firebase-production
+
+permissions: {}
+
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: ${{ inputs.environment }}
+    permissions:
+      id-token: write
+    steps:
+      - name: Check environment configuration
+        env:
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+          PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          ACCOUNT: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          set -eu
+          test -n "$PROJECT" && test -n "$PROVIDER" && test -n "$ACCOUNT"
+      - name: Obtain a short-lived Google access token
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_lifetime: 300s
+          create_credentials_file: false
+          export_environment_variables: false
+      - name: Verify access to deploy Firestore rules
+        env:
+          GOOGLE_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          auth="Authorization: Bearer $GOOGLE_TOKEN"
+          curl --fail --silent --show-error -H "$auth" \
+            "https://firebaserules.googleapis.com/v1/projects/$PROJECT/rulesets?pageSize=1" >/dev/null
+          permissions='["firebaserules.rulesets.create","firebaserules.releases.create","firebaserules.releases.update"]'
+          curl --fail --silent --show-error -H "$auth" -H 'Content-Type: application/json' \
+            -d "{\"permissions\":$permissions}" \
+            "https://cloudresourcemanager.googleapis.com/v1/projects/$PROJECT:testIamPermissions" \
+            | jq -e --argjson required "$permissions" '($required - (.permissions // [])) == []' >/dev/null
+          echo "Verified Firestore Rules deployment permissions for $PROJECT."

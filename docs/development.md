@@ -119,3 +119,16 @@ docker compose --env-file .env -p kitchentable-media -f deploy/turn.compose.yaml
 ```sh
 python client/test/android_video_smoke.py emulator-5580 --server http://192.168.31.84:8787 --relay
 ```
+
+## Окружения Firebase Spark
+
+Тестовое окружение GitHub называется `firebase-test`, рабочее — `firebase-production`. Каждому соответствуют отдельный проект Google, пул Workload Identity и сервисный аккаунт для правил Firestore. На рабочей станции администратора для первоначальной настройки нужны Python 3, Google Cloud CLI и GitHub CLI с доступом к репозиторию. После входа в Google и GitHub выполните из корня репозитория:
+
+```sh
+python deploy/firebase/bootstrap.py test
+python deploy/firebase/bootstrap.py prod
+```
+
+Скрипт проверяет отсутствие привязанного платёжного аккаунта и сохраняет в переменные GitHub Environment идентификаторы проекта, OIDC-провайдера и аккаунта. Доверие Google ограничено числовыми идентификаторами репозитория и его владельца, веткой `main`, конкретным окружением и ручным запуском файла `.github/workflows/firebase.yml`. Роль `roles/firebaserules.admin` предназначена для публикации правил. Проверка доступа выполняется вручную через **Actions → Firebase deployment access** для каждого окружения. Она проверяет чтение списка правил и разрешения на их публикацию без изменения действующих правил.
+
+Ключ подписи APK хранится в GitHub Environment `android-signing`, секрет coturn — на VPS. Файл постоянного ключа Google для деплоя не требуется. Права доступа работающего API настраиваются отдельно при подключении Firebase к приложению.
