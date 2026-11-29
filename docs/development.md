@@ -132,3 +132,28 @@ python deploy/firebase/bootstrap.py prod
 Скрипт проверяет отсутствие привязанного платёжного аккаунта и сохраняет в переменные GitHub Environment идентификаторы проекта, OIDC-провайдера и аккаунта. Доверие Google ограничено числовыми идентификаторами репозитория и его владельца, веткой `main`, конкретным окружением и ручным запуском файла `.github/workflows/firebase.yml`. Роль `roles/firebaserules.admin` предназначена для публикации правил. Проверка доступа выполняется вручную через **Actions → Firebase deployment access** для каждого окружения. Она проверяет чтение списка правил и разрешения на их публикацию без изменения действующих правил.
 
 Ключ подписи APK хранится в GitHub Environment `android-signing`, секрет coturn — на VPS. Файл постоянного ключа Google для деплоя не требуется. Права доступа работающего API настраиваются отдельно при подключении Firebase к приложению.
+
+## Тестовый вход Android через Firebase
+
+Для получения параметров SDK войдите в Google Cloud CLI и выполните из корня проекта `python deploy/firebase/android_test_config.py`. Полученный файл хранится локально. Сборка с `client/config/firebase-test.json` использует тестовый Firebase-проект. В файле находятся публичные параметры Android SDK. После соединения с SignalR приложение вызывает `FirebaseToken` без аргументов. Сервер берёт номер из аутентифицированного соединения и подписывает Firebase custom token на пять минут. Десятичная запись номера становится Firebase UID. У текущих абонентов сохраняются ключ установки, номер и доступ к данным в PostgreSQL. Первая установка получает номер через тот же механизм. Приложение повторяет вход при временной недоступности Firebase, параллельно с обычной перепиской.
+
+Локальный сервис подписи использует базу основного стенда и слушает loopback Linux. Для его запуска из корня рабочей копии на Linux выполните:
+
+```sh
+docker --context default compose --env-file ~/kitchentable/.env -p kitchentable \
+  -f compose.yaml -f deploy/firebase/test-auth.compose.yaml up -d --build --no-deps firebase-auth-server
+```
+
+Сервис читает `/etc/kitchentable-firebase-test/signer-2048.pem` через том с доступом на чтение. Закрытый RSA-2048 ключ создаётся на Linux, файл доступен только UID контейнера (1654, режим 0400). Публичный сертификат X.509 регистрируется через `gcloud iam service-accounts keys upload` для отдельного аккаунта `subscriber-auth` в тестовом проекте. Перед истечением сертификата зарегистрируйте новый открытый ключ, переключите файл подписи, пересоздайте тестовый контейнер и проверьте вход перед отключением старого ключа.
+
+На Windows откройте SSH-туннель к стенду. Затем подключите тестовый эмулятор и соберите APK из каталога `client/`:
+
+```powershell
+ssh -N -L 127.0.0.1:28788:127.0.0.1:28788 -i "$env:USERPROFILE\.ssh\linux_192_168_31_84" gagarin@192.168.31.84
+# В другом окне PowerShell
+adb -s emulator-5580 reverse tcp:8788 tcp:28788
+flutter build apk --debug --dart-define-from-file=config/firebase-test.json --dart-define=CHAT_SERVER=http://127.0.0.1:8788
+adb -s emulator-5580 install -r build/app/outputs/flutter-apk/app-debug.apk
+```
+
+Для проверки обновления поверх тестовой установки используйте APK с той же подписью. До обновления выполните `python test/android_chat_smoke.py emulator-5580 --peer-user 10` и сохраните выведенные номера и маркер. После обновления повторите команду с `--expect <маркер>` и сравните номера. В разделе Authentication тестового Firebase-проекта UID обоих пользователей должны совпасть с этими номерами. Серверные проверки выдачи токена доступны с фильтром `Category=FirebaseLive` и переменной `CHAT_TEST_URL` тестового сервиса. В обычной сборке флаг тестовой авторизации выключен.

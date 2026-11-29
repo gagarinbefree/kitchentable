@@ -1,14 +1,18 @@
 using System.Globalization;
 using KitchenTable.Application;
 using KitchenTable.Domain;
+using KitchenTable.Infrastructure;
 using MediatR;
 using Microsoft.AspNetCore.SignalR;
 
 namespace KitchenTable.Hubs;
 
-public sealed partial class DirectHub(ISender mediator, VideoCalls calls, IConfiguration configuration) : Hub
+public sealed partial class DirectHub(ISender mediator, VideoCalls calls, IConfiguration configuration, FirebaseSubscriberTokens firebase) : Hub
 {
     public long MyNumber() => long.Parse(Context.UserIdentifier!, CultureInfo.InvariantCulture);
+
+    public string FirebaseToken() => firebase.ForSubscriber(MyNumber())
+        ?? throw new HubException("Firebase sign-in is unavailable.");
 
     public Task<List<long>> Contacts() => mediator.Send(new ListContacts(MyNumber()), Context.ConnectionAborted);
     public Task<string> CreateInvite() => mediator.Send(new CreateContactInvite(MyNumber()), Context.ConnectionAborted);

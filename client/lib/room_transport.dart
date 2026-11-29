@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:signalr_netcore/signalr_client.dart';
 
+import 'firebase_identity.dart';
+
 const chatServer = String.fromEnvironment(
   'CHAT_SERVER',
   defaultValue: 'http://192.168.31.84:8787',
@@ -58,6 +60,27 @@ class SignalRDirect implements DirectTransport, VideoWire {
   SignalRDirect(this.credential);
   final String credential;
   HubConnection? _hub;
+  Timer? _authRetry;
+
+  Future<void> _bindFirebase(HubConnection hub, int number) async {
+    try {
+      await signInSubscriber(
+        number,
+        () async =>
+            await hub
+                    .invoke('FirebaseToken')
+                    .timeout(const Duration(seconds: 12))
+                as String,
+      );
+    } on Exception {
+      if (identical(_hub, hub)) {
+        _authRetry = Timer(
+          const Duration(seconds: 30),
+          () => _bindFirebase(hub, number),
+        );
+      }
+    }
+  }
 
   @override
   Future<void> connect(VoidCallback onMessage, VoidCallback onClose) async {
@@ -107,6 +130,7 @@ class SignalRDirect implements DirectTransport, VideoWire {
 
   @override
   Future<void> close() async {
+    _authRetry?.cancel();
     final previous = _hub;
     if (previous != null) onVideo?.call({'kind': 'offline'});
     _hub = null;
@@ -121,7 +145,16 @@ class SignalRDirect implements DirectTransport, VideoWire {
       .invoke(method, args: args)
       .timeout(const Duration(seconds: 10));
   @override
-  Future<int> myNumber() async => await _request('MyNumber') as int;
+  Future<int> myNumber() async {
+    final hub = _connected;
+    final number = await _request('MyNumber') as int;
+    if (const bool.fromEnvironment('KT_FIREBASE_AUTH') &&
+        identical(_hub, hub)) {
+      unawaited(_bindFirebase(hub, number));
+    }
+    return number;
+  }
+
   @override
   Future<List<int>> contacts() async =>
       (await _request('Contacts') as List).cast<int>();
