@@ -13,6 +13,7 @@ import 'profiles.dart';
 import 'room_transport.dart';
 import 'settings.dart';
 import 'unread.dart';
+import 'video_calls.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -202,6 +203,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             ),
                           ],
                         ),
+                      ),
+                      IconButton(
+                        tooltip: 'Видеозвонок',
+                        icon: const Icon(Icons.videocam_outlined),
+                        onPressed: chat.connection == Connection.online
+                            ? () => ref.read(videoProvider).dial(peer)
+                            : null,
                       ),
                     ],
                   ),

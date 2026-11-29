@@ -11,6 +11,8 @@ var connection = builder.Configuration.GetConnectionString("Chat")
 builder.Services.AddDbContextFactory<ChatDbContext>(options => options.UseNpgsql(connection));
 builder.Services.AddSingleton<PostgresDirectMessages>();
 builder.Services.AddSingleton<PostgresContacts>();
+builder.Services.AddSingleton<KitchenTable.Domain.VideoCalls>();
+builder.Services.AddHostedService<RingTimeout>();
 builder.Services.AddSingleton<IContactStore>(sp => sp.GetRequiredService<PostgresContacts>());
 builder.Services.AddSingleton<IDirectStore>(sp => sp.GetRequiredService<PostgresDirectMessages>());
 builder.Services.AddAuthentication(SubscriberAuthentication.Method)

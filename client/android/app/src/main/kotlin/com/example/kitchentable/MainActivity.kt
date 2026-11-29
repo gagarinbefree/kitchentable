@@ -6,19 +6,51 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
 import android.os.Build
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private var incomingRing: Ringtone? = null
     private val prefs by lazy { getSharedPreferences("unread_messages", MODE_PRIVATE) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/video")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "keepScreenOn" -> {
+                        if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(null)
+                    }
+                    "start" -> {
+                        incomingRing?.stop()
+                        if (getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL) {
+                            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                            incomingRing = RingtoneManager.getRingtone(this, uri)?.apply {
+                                if (Build.VERSION.SDK_INT >= 28) isLooping = true
+                                play()
+                            }
+                        }
+                        result.success(null)
+                    }
+                    "stop" -> {
+                        incomingRing?.stop()
+                        incomingRing = null
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notifications.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Личные сообщения", NotificationManager.IMPORTANCE_LOW)
@@ -43,6 +75,12 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onStop() {
+        incomingRing?.stop()
+        incomingRing = null
+        super.onStop()
     }
 
     override fun onPostResume() {

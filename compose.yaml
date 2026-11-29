@@ -19,6 +19,8 @@ services:
       network: host
     environment:
       ConnectionStrings__Chat: Host=db;Database=kitchentable;Username=kitchentable;Password=${POSTGRES_PASSWORD}
+      Turn__Host: ${TURN_HOST:-}
+      Turn__Secret: ${TURN_SECRET:-}
       Hawk__Token: ${HAWK_TOKEN:-}
     ports:
       - "${CHAT_BIND:-127.0.0.1}:${CHAT_PORT:-8787}:8080"

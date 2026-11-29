@@ -1,0 +1,30 @@
+services:
+  turn:
+    image: coturn/coturn:4.19.2-r0
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - --listening-ip=${TURN_BIND:?}
+      - --relay-ip=${TURN_BIND:?}
+      - --listening-port=3479
+      - --min-port=49200
+      - --max-port=49263
+      - --realm=kitchentable
+      - --include-reason-string
+      - --fingerprint
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET:?}
+      - --user-quota=8
+      - --total-quota=64
+      - --no-tls
+      - --no-tcp-relay
+      - --no-multicast-peers
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --allowed-peer-ip=${TURN_BIND:?}
+      - --log-file=stdout

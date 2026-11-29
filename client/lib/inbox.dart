@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,6 +8,8 @@ import 'contact_invite.dart';
 import 'profiles.dart';
 import 'settings.dart';
 import 'unread.dart';
+import 'video_calls.dart';
+import 'video_page.dart';
 import 'update_page.dart';
 import 'updates.dart';
 
@@ -24,6 +27,57 @@ class InboxPage extends ConsumerStatefulWidget {
 
 class _InboxPageState extends ConsumerState<InboxPage> {
   late final AppLifecycleListener _lifecycle;
+  late final VideoController _video;
+  Route<void>? _callRoute;
+
+  bool _ringing = false;
+
+  Future<void> _androidVideo(String method, [bool? value]) async {
+    try {
+      await const MethodChannel('kitchentable/video')
+          .invokeMethod<void>(method, value);
+    } on PlatformException {
+      // The visual invitation is also available with the ringer disabled.
+    } on MissingPluginException {
+      // Widget tests run without the Android ringer.
+    }
+  }
+
+  void _showVideo() {
+    if (!mounted) return;
+    final call = _video.current;
+    final ringing = call?.phase == VideoPhase.incoming;
+    if (_ringing != ringing) {
+      _ringing = ringing;
+      _androidVideo(ringing ? 'start' : 'stop');
+    }
+    if (call != null && _callRoute == null) {
+      _androidVideo('keepScreenOn', true);
+      final name =
+          ref.read(profileNamesProvider)[call.peer] ?? 'Абонент ${call.peer}';
+      final navigator = Navigator.of(context);
+      final route = MaterialPageRoute<void>(
+        builder: (_) => VideoPage(controller: _video, call: call, name: name),
+      );
+      _callRoute = route;
+      navigator.push(route).then((_) {
+        if (_callRoute == route) {
+          _callRoute = null;
+          _androidVideo('keepScreenOn', false);
+          if (_video.current == call) _video.hangUp();
+        }
+      });
+    } else if (call == null && _callRoute != null) {
+      _androidVideo('keepScreenOn', false);
+      final route = _callRoute!;
+      _callRoute = null;
+      if (route.isActive) Navigator.of(context).removeRoute(route);
+      if (_video.notice case final String message) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    }
+  }
 
   @override
   void initState() {
@@ -33,13 +87,26 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         if (mounted) _offerUpdate();
       });
     }
+    _video = ref.read(videoProvider)..addListener(_showVideo);
     _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        if (state == AppLifecycleState.paused ||
+            state == AppLifecycleState.detached) {
+          _video.foreground = false;
+          _video.hangUp();
+        } else if (state == AppLifecycleState.resumed) {
+          _video.foreground = true;
+        }
+      },
       onResume: () => ref.read(directChatProvider.notifier).refreshInbox(),
     );
   }
 
   @override
   void dispose() {
+    if (_ringing) _androidVideo('stop');
+    if (_callRoute != null) _androidVideo('keepScreenOn', false);
+    _video.removeListener(_showVideo);
     _lifecycle.dispose();
     super.dispose();
   }
