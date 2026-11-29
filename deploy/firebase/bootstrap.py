@@ -25,10 +25,11 @@ def cloud(*args):
     return json.loads(run("gcloud", *args, "--quiet", "--format=json") or "null")
 
 
-def firebase(method, path, token):
+def firebase(method, path, token, project):
     req = urllib.request.Request("https://firebase.googleapis.com/v1beta1/" + path,
         data=b"{}" if method == "POST" else None, method=method,
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                 "X-Goog-User-Project": project})
     with urllib.request.urlopen(req, timeout=30) as response:
         return json.load(response)
 
@@ -37,7 +38,7 @@ def enable_firebase(project):
     token = run("gcloud", "auth", "print-access-token")
     path = f"projects/{project}"
     try:
-        info = firebase("GET", path, token)
+        info = firebase("GET", path, token, project)
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
@@ -45,16 +46,16 @@ def enable_firebase(project):
         if info.get("projectId") != project:
             raise RuntimeError("Unexpected Firebase project")
         return
-    op = firebase("POST", path + ":addFirebase", token)
+    op = firebase("POST", path + ":addFirebase", token, project)
     for _ in range(90):
         if op.get("done"):
             if "error" in op:
                 raise RuntimeError(op["error"]["message"])
-            if firebase("GET", path, token).get("projectId") != project:
+            if firebase("GET", path, token, project).get("projectId") != project:
                 raise RuntimeError("Firebase project was not initialized")
             return
         time.sleep(2)
-        op = firebase("GET", op["name"], token)
+        op = firebase("GET", op["name"], token, project)
     raise TimeoutError("Firebase setup is still pending; rerun to inspect the project")
 
 
@@ -62,11 +63,12 @@ def configure(stage):
     project = f"kitchentable-{REPO_ID}-{stage}"
     environment = "firebase-test" if stage == "test" else "firebase-production"
     scope = ["--project", project]
-    projects = cloud("projects", "list", "--filter=projectId=" + project)
-    if not projects:
+    try:
+        info = cloud("projects", "describe", project)
+    except subprocess.CalledProcessError:
         cloud("projects", "create", project, "--name=KitchenTable " + stage,
               f"--labels=kitchentable-repo={REPO_ID},stage={stage}")
-    info = cloud("projects", "describe", project)
+        info = cloud("projects", "describe", project)
     labels = info.get("labels", {})
     if labels.get("kitchentable-repo") != REPO_ID or labels.get("stage") != stage:
         raise RuntimeError("Refusing to configure a project without the expected repository and stage labels")
