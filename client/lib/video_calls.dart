@@ -1,0 +1,332 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:uuid/uuid.dart';
+
+import 'chat.dart';
+import 'room_transport.dart';
+
+final videoProvider = Provider<VideoController>((ref) {
+  final transport = ref.watch(directTransportProvider);
+  final controller = VideoController(
+    transport is VideoWire ? transport as VideoWire : null,
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+});
+
+enum VideoPhase { incoming, outgoing, connecting, connected }
+
+class VideoSession {
+  VideoSession(this.id, this.peer, this.outgoing)
+    : phase = outgoing ? VideoPhase.outgoing : VideoPhase.incoming;
+  final String id;
+  final int peer;
+  final bool outgoing;
+  VideoPhase phase;
+  RTCPeerConnection? connection;
+  MediaStream? capture;
+  RTCVideoRenderer? local;
+  RTCVideoRenderer? remote;
+  final candidates = <RTCIceCandidate>[];
+  bool remoteDescription = false;
+  Future<void> work = Future.value();
+  Timer? deadline;
+
+  Future<void> release() async {
+    deadline?.cancel();
+    for (final track in capture?.getTracks() ?? <MediaStreamTrack>[]) {
+      try {
+        await track.stop();
+      } catch (_) {}
+    }
+    try {
+      await connection?.close();
+    } catch (_) {}
+    try {
+      await connection?.dispose();
+    } catch (_) {}
+    try {
+      await capture?.dispose();
+    } catch (_) {}
+    try {
+      await local?.dispose();
+    } catch (_) {}
+    try {
+      await remote?.dispose();
+    } catch (_) {}
+  }
+}
+
+class VideoController extends ChangeNotifier {
+  VideoController(this._wire) {
+    _wire?.onVideo = _event;
+  }
+  final VideoWire? _wire;
+  VideoSession? current;
+  String? notice;
+  bool foreground = true;
+
+  void _begin(VideoSession call) {
+    current = call;
+    notice = null;
+    _limit(call, 45, 'Нет ответа');
+    notifyListeners();
+  }
+
+  void _limit(VideoSession call, int seconds, String message) {
+    call.deadline?.cancel();
+    call.deadline = Timer(Duration(seconds: seconds), () {
+      if (current == call) unawaited(_finish(call, message, signal: true));
+    });
+  }
+
+  Future<void> dial(int peer) async {
+    if (_wire == null || current != null) return;
+    final call = VideoSession(const Uuid().v4(), peer, true);
+    _begin(call);
+    try {
+      await _wire.video('VideoStart', [call.id, peer]);
+    } catch (_) {
+      await _finish(call, 'Абонент занят или недоступен', signal: true);
+    }
+  }
+
+  Future<void> accept() async {
+    final call = current;
+    if (call == null || call.phase != VideoPhase.incoming) return;
+    _connecting(call);
+    try {
+      await _wire!.video('VideoAccept', [call.id]);
+    } catch (_) {
+      await _finish(call, 'Вызов уже завершён', signal: true);
+    }
+  }
+
+  void _connecting(VideoSession call) {
+    call.phase = VideoPhase.connecting;
+    _limit(call, 60, 'Не удалось установить видеосвязь');
+    notifyListeners();
+  }
+
+  Future<void> hangUp() async {
+    final call = current;
+    if (call != null) await _finish(call, null, signal: true);
+  }
+
+  Future<void> _finish(
+    VideoSession call,
+    String? message, {
+    bool signal = false,
+  }) async {
+    if (current != call) return;
+    current = null;
+    call.deadline?.cancel();
+    notice = message;
+    // Detach immediately, including while the Android permission dialog is open.
+    unawaited(call.work.then((_) => call.release()));
+    notifyListeners();
+    if (signal) {
+      try {
+        await _wire!.video('VideoEnd', [call.id]);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _send(VideoSession call, String kind, String data) async {
+    if (current == call) {
+      await _wire!.video('VideoSignal', [call.id, kind, data]);
+    }
+  }
+
+  void _event(Map<String, dynamic> event) {
+    final call = current;
+    final kind = event['kind'];
+    if (kind == 'offline') {
+      if (call != null) unawaited(_finish(call, 'Связь прервалась'));
+      return;
+    }
+    final id = event['id'];
+    if (id is! String) return;
+    if (kind == 'ring') {
+      if (call == null && foreground && event['peer'] is int) {
+        _begin(VideoSession(id, event['peer'] as int, false));
+      } else if (id != call?.id) {
+        unawaited(_decline(id));
+      }
+      return;
+    }
+    if (call == null || call.id != id) return;
+    if (kind == 'ended' || kind == 'timeout') {
+      unawaited(
+        _finish(call, kind == 'timeout' ? 'Нет ответа' : 'Вызов завершён'),
+      );
+      return;
+    }
+    call.work = call.work
+        .then((_) async {
+          if (current == call) await _process(call, kind, event['data']);
+        })
+        .catchError((Object error) {
+          unawaited(
+            _finish(
+              call,
+              'Видеосвязь недоступна. Проверьте сеть и доступ к камере и микрофону.',
+              signal: true,
+            ),
+          );
+        });
+  }
+
+  Future<void> _decline(String id) async {
+    try {
+      await _wire!.video('VideoEnd', [id]);
+    } catch (_) {}
+  }
+
+  Future<void> _process(VideoSession call, dynamic kind, dynamic data) async {
+    if (kind == 'accepted' && call.phase == VideoPhase.outgoing) {
+      _connecting(call);
+      final pc = await _open(call);
+      if (current != call) return;
+      final offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      await _send(call, 'offer', offer.sdp!);
+    } else if (kind == 'offer' &&
+        !call.outgoing &&
+        call.phase == VideoPhase.connecting &&
+        call.connection == null) {
+      final pc = await _open(call);
+      if (current != call) return;
+      await _setRemote(
+        call,
+        pc,
+        RTCSessionDescription(data as String, 'offer'),
+      );
+      final answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await _send(call, 'answer', answer.sdp!);
+    } else if (kind == 'answer' &&
+        call.outgoing &&
+        call.connection != null &&
+        !call.remoteDescription) {
+      await _setRemote(
+        call,
+        call.connection!,
+        RTCSessionDescription(data as String, 'answer'),
+      );
+    } else if (kind == 'ice' &&
+        call.phase != VideoPhase.incoming &&
+        call.phase != VideoPhase.outgoing) {
+      final map = jsonDecode(data as String) as Map;
+      final candidate = RTCIceCandidate(
+        map['candidate'] as String,
+        map['sdpMid'] as String?,
+        map['sdpMLineIndex'] as int?,
+      );
+      if (call.remoteDescription) {
+        await call.connection!.addCandidate(candidate);
+      } else if (call.candidates.length < 128) {
+        call.candidates.add(candidate);
+      }
+    }
+  }
+
+  Future<void> _setRemote(
+    VideoSession call,
+    RTCPeerConnection pc,
+    RTCSessionDescription desc,
+  ) async {
+    await pc.setRemoteDescription(desc);
+    call.remoteDescription = true;
+    for (final item in call.candidates) {
+      await pc.addCandidate(item);
+    }
+    call.candidates.clear();
+  }
+
+  Future<RTCPeerConnection> _open(VideoSession call) async {
+    final ice = await _wire!.video('VideoIce', [call.id]);
+    if (current != call) throw StateError('Ended');
+    final pc = call.connection = await createPeerConnection({
+      'iceServers': ice,
+      'sdpSemantics': 'unified-plan',
+    });
+    final local = call.local = RTCVideoRenderer();
+    await local.initialize();
+    final remote = call.remote = RTCVideoRenderer();
+    await remote.initialize();
+    if (current != call) throw StateError('Ended');
+    pc.onIceCandidate = (candidate) {
+      if (candidate.candidate?.isNotEmpty == true) {
+        unawaited(
+          _send(call, 'ice', jsonEncode(candidate.toMap())).catchError((
+            Object _,
+          ) {
+            unawaited(_finish(call, 'Связь прервалась', signal: true));
+          }),
+        );
+      }
+    };
+    pc.onTrack = (event) {
+      if (current == call && event.streams.isNotEmpty) {
+        remote.srcObject = event.streams.first;
+        notifyListeners();
+      }
+    };
+    pc.onConnectionState = (state) {
+      if (current != call) return;
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
+        call.deadline?.cancel();
+        call.phase = VideoPhase.connected;
+        notifyListeners();
+      } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        unawaited(_finish(call, 'Связь прервалась', signal: true));
+      } else if (state ==
+          RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        _limit(call, 12, 'Связь прервалась');
+      }
+    };
+    final media = call.capture = await navigator.mediaDevices.getUserMedia({
+      'audio': true,
+      'video': {
+        'facingMode': 'user',
+        'width': 640,
+        'height': 480,
+        'frameRate': 24,
+      },
+    });
+    if (current != call) throw StateError('Ended');
+    if (media.getAudioTracks().isEmpty || media.getVideoTracks().isEmpty) {
+      throw StateError('Missing camera or microphone');
+    }
+    for (final track in media.getTracks()) {
+      await pc.addTrack(track, media);
+    }
+    local.srcObject = media;
+    await Helper.setSpeakerphoneOn(true);
+    if (current == call) notifyListeners();
+    return pc;
+  }
+
+  void toggleMicrophone() {
+    final tracks = current?.capture?.getAudioTracks() ?? [];
+    for (final track in tracks) {
+      track.enabled = !track.enabled;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _wire?.onVideo = null;
+    final call = current;
+    current = null;
+    call?.deadline?.cancel();
+    if (call != null) unawaited(call.work.then((_) => call.release()));
+    super.dispose();
+  }
+}

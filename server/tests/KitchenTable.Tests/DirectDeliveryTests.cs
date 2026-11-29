@@ -15,6 +15,35 @@ public class DirectDeliveryTests
     private static string Secret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
     [Fact, Trait("Category", "Live")]
+    public async Task Video_calls_require_a_QR_contact_and_acceptance_before_signaling()
+    {
+        var url = Environment.GetEnvironmentVariable("CHAT_TEST_URL")!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = limit.Token;
+        await using var caller = Connect(url, Secret());
+        await using var receiver = Connect(url, Secret());
+        await using var outsider = Connect(url, Secret());
+        await Task.WhenAll(caller.StartAsync(ct), receiver.StartAsync(ct), outsider.StartAsync(ct));
+        var target = await receiver.InvokeAsync<long>("MyNumber", ct);
+        foreach (var client in new[] { caller, receiver, outsider }) await client.InvokeAsync("VideoReady", ct);
+        var id = Guid.NewGuid();
+        await Assert.ThrowsAsync<HubException>(() => caller.InvokeAsync("VideoStart", id, target, ct));
+        await caller.InvokeAsync<long>("AcceptInvite", await receiver.InvokeAsync<string>("CreateInvite", ct), ct);
+        var events = System.Threading.Channels.Channel.CreateUnbounded<System.Text.Json.JsonElement>();
+        receiver.On<System.Text.Json.JsonElement>("VideoEvent", e => events.Writer.TryWrite(e));
+        await caller.InvokeAsync("VideoStart", id, target, ct);
+        Assert.Equal("ring", (await events.Reader.ReadAsync(ct)).GetProperty("kind").GetString());
+        await Assert.ThrowsAsync<HubException>(() => caller.InvokeAsync("VideoSignal", id, "offer", "early", ct));
+        await Assert.ThrowsAsync<HubException>(() => outsider.InvokeAsync("VideoAccept", id, ct));
+        await receiver.InvokeAsync("VideoAccept", id, ct);
+        await Assert.ThrowsAsync<HubException>(() => outsider.InvokeAsync("VideoIce", id, ct));
+        await caller.InvokeAsync("VideoSignal", id, "offer", "example", ct);
+        Assert.Equal("example", (await events.Reader.ReadAsync(ct)).GetProperty("data").GetString());
+        await caller.StopAsync(ct);
+        Assert.Equal("ended", (await events.Reader.ReadAsync(ct)).GetProperty("kind").GetString());
+    }
+
+    [Fact, Trait("Category", "Live")]
     public async Task Hiding_is_private_and_only_a_new_incoming_message_or_fresh_QR_restores_the_contact()
     {
         var url = Environment.GetEnvironmentVariable("CHAT_TEST_URL")!;

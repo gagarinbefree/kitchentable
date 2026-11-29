@@ -44,7 +44,17 @@ abstract interface class DirectTransport {
   Future<void> sendTo(int number, String token, String text);
 }
 
-class SignalRDirect implements DirectTransport {
+abstract interface class VideoWire {
+  set onVideo(void Function(Map<String, dynamic>)? listener);
+  Future<Object?> video(String method, List<Object> args);
+}
+
+class SignalRDirect implements DirectTransport, VideoWire {
+  @override
+  void Function(Map<String, dynamic>)? onVideo;
+  @override
+  Future<Object?> video(String method, List<Object> args) =>
+      _request(method, args);
   SignalRDirect(this.credential);
   final String credential;
   HubConnection? _hub;
@@ -64,8 +74,22 @@ class SignalRDirect implements DirectTransport {
     _hub = hub;
     hub.on('MessagesAvailable', (_) => onMessage());
     hub.on('ContactsChanged', (_) => onMessage());
-    hub.onclose(({error}) => onClose());
+    hub.on('VideoEvent', (args) {
+      if (!identical(_hub, hub)) return;
+      if (args?.firstOrNull case final Map event) {
+        onVideo?.call(Map<String, dynamic>.from(event));
+      }
+    });
+    hub.onclose(({error}) {
+      if (identical(_hub, hub)) onVideo?.call({'kind': 'offline'});
+      onClose();
+    });
     await hub.start()?.timeout(const Duration(seconds: 12));
+    try {
+      await video('VideoReady', []);
+    } on Exception {
+      // Messaging is available during a rolling upgrade from a text-only server.
+    }
   }
 
   HubConnection get _connected =>
@@ -84,6 +108,7 @@ class SignalRDirect implements DirectTransport {
   @override
   Future<void> close() async {
     final previous = _hub;
+    if (previous != null) onVideo?.call({'kind': 'offline'});
     _hub = null;
     try {
       await previous?.stop();

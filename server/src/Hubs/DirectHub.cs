@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace KitchenTable.Hubs;
 
-public sealed class DirectHub(ISender mediator) : Hub
+public sealed partial class DirectHub(ISender mediator, VideoCalls calls, IConfiguration configuration) : Hub
 {
     public long MyNumber() => long.Parse(Context.UserIdentifier!, CultureInfo.InvariantCulture);
 
