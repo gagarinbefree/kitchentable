@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -13,6 +14,56 @@ public class DirectDeliveryTests
         new HubConnectionBuilder().WithUrl(url, options =>
             options.Headers["Authorization"] = "Bearer " + secret).Build();
     private static string Secret() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+
+    [Fact, Trait("Category", "FirebaseCloud")]
+    public async Task New_installation_signs_in_to_the_test_project_with_its_assigned_number()
+    {
+        var url = Environment.GetEnvironmentVariable("CHAT_TEST_URL")!;
+        var apiKey = Environment.GetEnvironmentVariable("FIREBASE_TEST_API_KEY")
+            ?? throw new InvalidOperationException("Set the public test SDK API key.");
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var ct = limit.Token;
+        await using var client = Connect(url, Secret());
+        await client.StartAsync(ct);
+        var number = await client.InvokeAsync<long>("MyNumber", ct);
+        var token = await client.InvokeAsync<string>("FirebaseToken", ct);
+        using var http = new HttpClient { BaseAddress = new Uri("https://identitytoolkit.googleapis.com/v1/") };
+        using var session = await http.PostAsJsonAsync($"./accounts:signInWithCustomToken?key={apiKey}",
+            new { token, returnSecureToken = true }, ct);
+        Assert.True(session.IsSuccessStatusCode, $"Google token exchange returned {(int)session.StatusCode}");
+        using var signedIn = await session.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+        var idToken = signedIn!.RootElement.GetProperty("idToken").GetString();
+        using var lookup = await http.PostAsJsonAsync($"./accounts:lookup?key={apiKey}", new { idToken }, ct);
+        Assert.True(lookup.IsSuccessStatusCode);
+        using var account = await lookup.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+        Assert.Equal(number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            account!.RootElement.GetProperty("users")[0].GetProperty("localId").GetString());
+    }
+
+    [Fact, Trait("Category", "FirebaseLive")]
+    public async Task Firebase_tokens_belong_to_the_connected_subscriber_and_require_a_device_key()
+    {
+        var url = Environment.GetEnvironmentVariable("CHAT_TEST_URL")!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var ct = limit.Token;
+        await using var first = Connect(url, Secret());
+        await using var second = Connect(url, Secret());
+        await Task.WhenAll(first.StartAsync(ct), second.StartAsync(ct));
+        var firstNumber = await first.InvokeAsync<long>("MyNumber", ct);
+        var secondNumber = await second.InvokeAsync<long>("MyNumber", ct);
+        Assert.NotEqual(firstNumber, secondNumber);
+        foreach (var (client, number) in new[] { (first, firstNumber), (second, secondNumber) })
+        {
+            var jwt = await client.InvokeAsync<string>("FirebaseToken", ct);
+            var bytes = Microsoft.AspNetCore.WebUtilities.WebEncoders.Base64UrlDecode(jwt.Split('.')[1]);
+            using var claims = System.Text.Json.JsonDocument.Parse(bytes);
+            Assert.Equal(number.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                claims.RootElement.GetProperty("uid").GetString());
+        }
+        await using var numberOnly = Connect(url, firstNumber.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        var denied = await Assert.ThrowsAsync<HttpRequestException>(() => numberOnly.StartAsync(ct));
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, denied.StatusCode);
+    }
 
     [Fact, Trait("Category", "Live")]
     public async Task Video_calls_require_a_QR_contact_and_acceptance_before_signaling()

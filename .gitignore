@@ -2,3 +2,5 @@
 *.plog
 gha-creds-*.json
 *-firebase-adminsdk-*.json
+/client/config/firebase-test.json
+/deploy/firebase/__pycache__/

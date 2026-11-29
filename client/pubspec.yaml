@@ -45,6 +45,8 @@ dependencies:
   mobile_scanner: ^7.5.0
   qr_flutter: ^4.1.0
   flutter_webrtc: ^1.7.0
+  firebase_core: ^5.2.0
+  firebase_auth: ^7.1.0
 
 dev_dependencies:
   flutter_test:
