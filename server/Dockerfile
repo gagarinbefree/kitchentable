@@ -9,6 +9,10 @@ FROM sdk AS tests
 COPY tests/ tests/
 RUN dotnet build tests/KitchenTable.Tests -c Release
 ENTRYPOINT ["dotnet", "test", "tests/KitchenTable.Tests", "-c", "Release", "--no-build"]
+FROM sdk AS contact-migration
+COPY tools/ tools/
+RUN dotnet publish tools/ContactMigration/ContactMigration.csproj -c Release -o /migration
+ENTRYPOINT ["dotnet", "/migration/ContactMigration.dll"]
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS runtime
 WORKDIR /app
 COPY --from=publish /out .
