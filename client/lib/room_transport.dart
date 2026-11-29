@@ -1,10 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:signalr_netcore/signalr_client.dart';
 
 import 'firebase_identity.dart';
+import 'firebase_contacts.dart';
 
 const chatServer = String.fromEnvironment(
   'CHAT_SERVER',
@@ -61,6 +64,7 @@ class SignalRDirect implements DirectTransport, VideoWire {
   final String credential;
   HubConnection? _hub;
   Timer? _authRetry;
+  Future<void>? _firebaseAuth;
 
   Future<void> _bindFirebase(HubConnection hub, int number) async {
     try {
@@ -150,14 +154,34 @@ class SignalRDirect implements DirectTransport, VideoWire {
     final number = await _request('MyNumber') as int;
     if (const bool.fromEnvironment('KT_FIREBASE_AUTH') &&
         identical(_hub, hub)) {
-      unawaited(_bindFirebase(hub, number));
+      _firebaseAuth = _bindFirebase(hub, number);
     }
     return number;
   }
 
   @override
-  Future<List<int>> contacts() async =>
-      (await _request('Contacts') as List).cast<int>();
+  Future<List<int>> contacts() async {
+    final serverContacts = (await _request('Contacts') as List).cast<int>();
+    if (!const bool.fromEnvironment('KT_FIREBASE_AUTH')) return serverContacts;
+    try {
+      await _firebaseAuth?.timeout(const Duration(seconds: 10));
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return serverContacts;
+      final snapshot = await FirebaseFirestore.instance
+          .collection('subscribers')
+          .doc(user.uid)
+          .collection('contacts')
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 10));
+      final contacts = visibleFirebaseContacts(
+        snapshot.docs.map((doc) => doc.data()),
+      );
+      return listEquals(contacts, serverContacts) ? contacts : serverContacts;
+    } on Exception {
+      return serverContacts;
+    }
+  }
+
   @override
   Future<String> createInvite() async =>
       await _request('CreateInvite') as String;

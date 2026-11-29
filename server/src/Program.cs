@@ -11,6 +11,7 @@ var connection = builder.Configuration.GetConnectionString("Chat")
 builder.Services.AddDbContextFactory<ChatDbContext>(options => options.UseNpgsql(connection));
 builder.Services.AddSingleton<PostgresDirectMessages>();
 builder.Services.AddSingleton<PostgresContacts>();
+builder.Services.AddSingleton<FirestoreContactProjection>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddSingleton<KitchenTable.Domain.VideoCalls>();
 builder.Services.AddHostedService<RingTimeout>();
