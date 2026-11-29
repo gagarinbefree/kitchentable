@@ -92,12 +92,48 @@ public class DirectDeliveryTests
             using var data = await hidden.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
             Assert.True(data!.RootElement.GetProperty("fields").GetProperty("hidden").GetProperty("booleanValue").GetBoolean());
         }
-        await bob.InvokeAsync<long>("SendTo", aliceNumber, Guid.NewGuid(), "return contact", ct);
+        var messageToken = Guid.NewGuid();
+        var messageId = await bob.InvokeAsync<long>("SendTo", aliceNumber, messageToken, "return contact", ct);
+        Assert.Equal(messageId, await bob.InvokeAsync<long>("SendTo", aliceNumber, messageToken, "return contact", ct));
+        await alice.InvokeAsync<Row[]>("History", 0L, ct);
+        await bob.InvokeAsync<Row[]>("History", 0L, ct);
+        var historyDocument = $"https://firestore.googleapis.com/v1/projects/kitchentable-1473277610-test/databases/(default)/documents/subscribers/{aliceNumber}/messages/{messageId:D20}";
+        using (var historyRequest = new HttpRequestMessage(HttpMethod.Get, historyDocument))
+        {
+            historyRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", aliceToken);
+            using var history = await http.SendAsync(historyRequest, ct);
+            history.EnsureSuccessStatusCode();
+            using var data = await history.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
+            Assert.Equal("return contact", data!.RootElement.GetProperty("fields").GetProperty("body").GetProperty("stringValue").GetString());
+        }
+        using (var deniedRequest = new HttpRequestMessage(HttpMethod.Get, historyDocument))
+        {
+            deniedRequest.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", outsiderToken);
+            using var deniedHistory = await http.SendAsync(deniedRequest, ct);
+            Assert.Equal(System.Net.HttpStatusCode.Forbidden, deniedHistory.StatusCode);
+        }
         await alice.InvokeAsync<long[]>("Contacts", ct);
         using var restored = await Read(aliceToken);
         restored.EnsureSuccessStatusCode();
         using var restoredData = await restored.Content.ReadFromJsonAsync<System.Text.Json.JsonDocument>(ct);
         Assert.False(restoredData!.RootElement.GetProperty("fields").GetProperty("hidden").GetProperty("booleanValue").GetBoolean());
+    }
+
+    [Fact, Trait("Category", "Live")]
+    public async Task Refreshing_a_QR_invalidates_the_previous_invitation()
+    {
+        var url = Environment.GetEnvironmentVariable("CHAT_TEST_URL")!;
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var ct = limit.Token;
+        await using var owner = Connect(url, Secret());
+        await using var scanner = Connect(url, Secret());
+        await Task.WhenAll(owner.StartAsync(ct), scanner.StartAsync(ct));
+        var oldCode = await owner.InvokeAsync<string>("CreateInvite", ct);
+        var newCode = await owner.InvokeAsync<string>("CreateInvite", ct);
+        await Assert.ThrowsAsync<HubException>(() => scanner.InvokeAsync<long>("PreviewInvite", oldCode, ct));
+        await Assert.ThrowsAsync<HubException>(() => scanner.InvokeAsync<long>("AcceptInvite", oldCode, ct));
+        Assert.Equal(await owner.InvokeAsync<long>("MyNumber", ct),
+            await scanner.InvokeAsync<long>("AcceptInvite", newCode, ct));
     }
 
     [Fact, Trait("Category", "FirebaseLive")]

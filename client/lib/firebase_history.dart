@@ -1,0 +1,44 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import 'room_transport.dart';
+
+Message firebaseMessage(Map<String, dynamic> data) {
+  final id = data['id'];
+  final sender = data['sender'];
+  final recipient = data['recipient'];
+  final body = data['body'];
+  final sentAt = data['sentAt'];
+  if (id is! int ||
+      id <= 0 ||
+      sender is! int ||
+      sender <= 0 ||
+      recipient is! int ||
+      recipient <= 0 ||
+      body is! String ||
+      sentAt is! Timestamp) {
+    throw const FormatException('Invalid Firebase message');
+  }
+  return Message(
+    id,
+    sender,
+    body,
+    sentAt.toDate().toLocal(),
+    recipient: recipient,
+  );
+}
+
+bool sameMessages(List<Message> first, List<Message> second) {
+  if (first.length != second.length) return false;
+  for (var i = 0; i < first.length; i++) {
+    final a = first[i];
+    final b = second[i];
+    if (a.id != b.id ||
+        a.sender != b.sender ||
+        a.recipient != b.recipient ||
+        a.text != b.text ||
+        !a.time.isAtSameMomentAs(b.time)) {
+      return false;
+    }
+  }
+  return true;
+}

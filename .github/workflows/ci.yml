@@ -74,6 +74,7 @@ jobs:
         env:
           KT_STORE_BASE64: ${{ secrets.ANDROID_KEYSTORE }}
           KT_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KT_FIREBASE_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
       - uses: actions/upload-artifact@v4
         with:
           name: KitchenTable-Android

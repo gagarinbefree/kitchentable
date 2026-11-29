@@ -8,6 +8,7 @@ import 'package:signalr_netcore/signalr_client.dart';
 
 import 'firebase_identity.dart';
 import 'firebase_contacts.dart';
+import 'firebase_history.dart';
 
 const chatServer = String.fromEnvironment(
   'CHAT_SERVER',
@@ -127,9 +128,30 @@ class SignalRDirect implements DirectTransport, VideoWire {
     final data = await _connected
         .invoke('History', args: [after])
         .timeout(const Duration(seconds: 12));
-    return (data as List)
+    final serverHistory = (data as List)
         .map((row) => Message.fromJson(row as Map<String, dynamic>))
         .toList();
+    if (!const bool.fromEnvironment('KT_FIREBASE_AUTH')) return serverHistory;
+    try {
+      await _firebaseAuth?.timeout(const Duration(seconds: 10));
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return serverHistory;
+      final snapshot = await FirebaseFirestore.instance
+          .collection('subscribers')
+          .doc(user.uid)
+          .collection('messages')
+          .where('id', isGreaterThan: after)
+          .orderBy('id')
+          .limit(200)
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 10));
+      final messages = snapshot.docs
+          .map((doc) => firebaseMessage(doc.data()))
+          .toList();
+      return sameMessages(messages, serverHistory) ? messages : serverHistory;
+    } on Exception {
+      return serverHistory;
+    }
   }
 
   @override

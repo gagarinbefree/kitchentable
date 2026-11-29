@@ -10,11 +10,14 @@ case "${1:?expected debug or release}" in
     umask 077
     KT_STORE_FILE=$(mktemp "$RUNNER_TEMP/kt-signing-XXXXXX.p12")
     export KT_STORE_FILE
-    trap 'rm -f -- "$KT_STORE_FILE"' EXIT
+    KT_FIREBASE_FILE=$(mktemp "$RUNNER_TEMP/kt-firebase-XXXXXX.json")
+    trap 'rm -f -- "$KT_STORE_FILE" "$KT_FIREBASE_FILE"' EXIT
     printf '%s' "$KT_STORE_BASE64" | base64 -d > "$KT_STORE_FILE"
-    unset KT_STORE_BASE64
+    printf '%s' "${KT_FIREBASE_BASE64:?Missing Firebase Android configuration}" | base64 -d > "$KT_FIREBASE_FILE"
+    unset KT_STORE_BASE64 KT_FIREBASE_BASE64
     flutter build apk --release --no-pub --build-name="1.0.$GITHUB_RUN_NUMBER" \
-        --build-number="$GITHUB_RUN_NUMBER" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
+        --build-number="$GITHUB_RUN_NUMBER" --dart-define-from-file="$KT_FIREBASE_FILE" \
+        --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
     apk=build/app/outputs/flutter-apk/app-release.apk
     build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
     "$build_tools/apksigner" verify "$apk"

@@ -13,6 +13,10 @@ FROM sdk AS contact-migration
 COPY tools/ tools/
 RUN dotnet publish tools/ContactMigration/ContactMigration.csproj -c Release -o /migration
 ENTRYPOINT ["dotnet", "/migration/ContactMigration.dll"]
+FROM sdk AS history-migration
+COPY tools/ tools/
+RUN dotnet publish tools/HistoryMigration/HistoryMigration.csproj -c Release -o /migration
+ENTRYPOINT ["dotnet", "/migration/HistoryMigration.dll"]
 FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS runtime
 WORKDIR /app
 COPY --from=publish /out .

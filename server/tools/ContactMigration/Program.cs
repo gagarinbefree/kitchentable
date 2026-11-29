@@ -6,7 +6,9 @@ using System.Text.Json;
 using KitchenTable.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 
-const string project = "kitchentable-1473277610-test";
+var project = Environment.GetEnvironmentVariable("FIREBASE_PROJECT_ID") ?? "kitchentable-1473277610-test";
+if (project is not ("kitchentable-1473277610-test" or "kitchentable-1473277610-prod"))
+    throw new InvalidOperationException("Unexpected Firebase project.");
 var connection = Environment.GetEnvironmentVariable("ConnectionStrings__Chat")
     ?? throw new InvalidOperationException("Set ConnectionStrings__Chat.");
 var token = await Console.In.ReadLineAsync();
@@ -26,6 +28,8 @@ var contacts = await db.Contacts.AsNoTracking().OrderBy(c => c.FirstNumber)
     .ThenBy(c => c.SecondNumber).ToListAsync();
 var created = 0;
 var existing = 0;
+var updated = 0;
+var refresh = args.Contains("--refresh", StringComparer.Ordinal);
 foreach (var entry in contacts.SelectMany(ContactExport.Entries))
 {
     var owner = entry.Owner.ToString(CultureInfo.InvariantCulture);
@@ -47,8 +51,15 @@ foreach (var entry in contacts.SelectMany(ContactExport.Entries))
         var fields = current.RootElement.GetProperty("fields");
         if (fields.GetProperty("peer").GetProperty("integerValue").GetString() != peer ||
             fields.GetProperty("hidden").GetProperty("booleanValue").GetBoolean() != entry.Hidden)
-            throw new InvalidOperationException($"Contact {owner}/{peer} differs; no data was overwritten.");
-        existing++;
+        {
+            if (!refresh) throw new InvalidOperationException($"Contact {owner}/{peer} differs; no data was overwritten.");
+            var version = Uri.EscapeDataString(current.RootElement.GetProperty("updateTime").GetString()!);
+            using var update = await http.PatchAsJsonAsync(
+                $"{collection}/{peer}?currentDocument.updateTime={version}", document);
+            update.EnsureSuccessStatusCode();
+            updated++;
+        }
+        else existing++;
     }
     else
     {
@@ -56,4 +67,4 @@ foreach (var entry in contacts.SelectMany(ContactExport.Entries))
         created++;
     }
 }
-Console.WriteLine($"Contact documents created: {created}; already present: {existing}.");
+Console.WriteLine($"Contact documents created: {created}; already present: {existing}; refreshed: {updated}.");

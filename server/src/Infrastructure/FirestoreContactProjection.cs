@@ -14,6 +14,7 @@ public sealed class FirestoreContactProjection : IDisposable
     private readonly ServiceAccountCredential? credential;
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly Dictionary<long, Dictionary<long, bool>> published = new();
+    private readonly Dictionary<long, long> historyCheckpoints = new();
 
     public FirestoreContactProjection(IDbContextFactory<ChatDbContext> contexts,
         IHttpClientFactory clients, IConfiguration config)
@@ -71,6 +72,50 @@ public sealed class FirestoreContactProjection : IDisposable
                 response.EnsureSuccessStatusCode();
             }
             published[owner] = current;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    public async Task SyncHistory(long owner, CancellationToken ct)
+    {
+        if (credential is null) return;
+        await gate.WaitAsync(ct);
+        try
+        {
+            await using var db = await contexts.CreateDbContextAsync(ct);
+            var checkpoint = historyCheckpoints.GetValueOrDefault(owner);
+            var messages = await db.Messages.AsNoTracking()
+                .Where(m => (m.Sender == owner || m.Recipient == owner) && m.Id > checkpoint)
+                .OrderBy(m => m.Id).Take(200).ToListAsync(ct);
+            if (messages.Count == 0) return;
+            var accessToken = await credential.GetAccessTokenForRequestAsync(cancellationToken: ct);
+            using var http = clients.CreateClient();
+            http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            var prefix = $"projects/{project}/databases/(default)/documents";
+            var writes = messages.Select(message => new
+            {
+                update = new
+                {
+                    name = $"{prefix}/subscribers/{owner.ToString(CultureInfo.InvariantCulture)}/messages/{message.Id.ToString("D20", CultureInfo.InvariantCulture)}",
+                    fields = new
+                    {
+                        id = new { integerValue = message.Id.ToString(CultureInfo.InvariantCulture) },
+                        sender = new { integerValue = message.Sender.ToString(CultureInfo.InvariantCulture) },
+                        recipient = new { integerValue = message.Recipient.ToString(CultureInfo.InvariantCulture) },
+                        body = new { stringValue = message.Body },
+                        token = new { stringValue = message.Token.ToString("D") },
+                        sentAt = new { timestampValue = message.SentAt.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture) }
+                    }
+                }
+            }).ToArray();
+            using var response = await http.PostAsJsonAsync(
+                $"https://firestore.googleapis.com/v1/projects/{project}/databases/(default)/documents:commit",
+                new { writes }, ct);
+            response.EnsureSuccessStatusCode();
+            historyCheckpoints[owner] = messages[^1].Id;
         }
         finally
         {

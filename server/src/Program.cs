@@ -15,8 +15,17 @@ builder.Services.AddSingleton<FirestoreContactProjection>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddSingleton<KitchenTable.Domain.VideoCalls>();
 builder.Services.AddHostedService<RingTimeout>();
-builder.Services.AddSingleton<IContactStore>(sp => sp.GetRequiredService<PostgresContacts>());
-builder.Services.AddSingleton<IDirectStore>(sp => sp.GetRequiredService<PostgresDirectMessages>());
+if (builder.Configuration.GetValue<bool>("Firebase:UseNativeStore"))
+{
+    builder.Services.AddSingleton<FirestoreNativeStore>();
+    builder.Services.AddSingleton<IContactStore>(sp => sp.GetRequiredService<FirestoreNativeStore>());
+    builder.Services.AddSingleton<IDirectStore>(sp => sp.GetRequiredService<FirestoreNativeStore>());
+}
+else
+{
+    builder.Services.AddSingleton<IContactStore>(sp => sp.GetRequiredService<PostgresContacts>());
+    builder.Services.AddSingleton<IDirectStore>(sp => sp.GetRequiredService<PostgresDirectMessages>());
+}
 builder.Services.AddAuthentication(SubscriberAuthentication.Method)
     .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, SubscriberAuthentication>(
         SubscriberAuthentication.Method, _ => { });

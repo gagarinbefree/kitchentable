@@ -53,8 +53,22 @@ public sealed partial class DirectHub(ISender mediator, VideoCalls calls, IConfi
         catch (MessageRuleException error) { throw new HubException(error.Message, error); }
     }
 
-    public Task<List<DirectRow>> History(long after) =>
-        mediator.Send(new ReadInbox(MyNumber(), after), Context.ConnectionAborted);
+    public async Task<List<DirectRow>> History(long after)
+    {
+        var owner = MyNumber();
+        var history = await mediator.Send(new ReadInbox(owner, after), Context.ConnectionAborted);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Context.ConnectionAborted);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            await projection.SyncHistory(owner, timeout.Token);
+        }
+        catch (Exception error) when (!Context.ConnectionAborted.IsCancellationRequested)
+        {
+            logger.LogWarning(error, "Could not synchronize test Firebase history.");
+        }
+        return history;
+    }
 
     public async Task<long> SendTo(long recipient, Guid token, string? text)
     {
