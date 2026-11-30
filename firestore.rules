@@ -1,14 +1,246 @@
+// Numeric Firebase UID = preserved subscriber number. Subscribers read only their
+// own contacts/messages/sent records. QR hashes are unguessable bearer invitations;
+// owner pointers are private, and acceptance creates both contacts atomically.
+// A send increments messageCounter and writes a private commit, idempotency record
+// and identical sender/recipient copies in one transaction. Call participants alone
+// access calls/signals; callSlots are private, with a 70-second occupancy lease.
+// deviceCredentials and subscriberCounter are server-only and denied by catch-all.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /subscribers/{subscriber}/contacts/{contact} {
-      allow read: if request.auth != null && request.auth.uid == subscriber;
+    function signedIn() {
+      return request.auth != null && request.auth.uid.matches('^[0-9]+$');
     }
-    match /subscribers/{subscriber}/messages/{message} {
-      allow read: if request.auth != null && request.auth.uid == subscriber;
+    function me() { return int(request.auth.uid); }
+    function own(owner) { return signedIn() && request.auth.uid == owner; }
+    function contactPath(owner, peer) {
+      return /databases/$(database)/documents/subscribers/$(string(owner))/contacts/$(string(peer));
     }
-    match /{document=**} {
-      allow read, write: if false;
+    function validContact(data) {
+      return data.keys().hasAll(['peer', 'hidden'])
+        && data.keys().hasOnly(['peer', 'hidden', 'invite'])
+        && data.peer is int && data.peer > 0 && data.hidden is bool;
     }
+    function freshInvite(data) {
+      return ('createdAt' in data && data.createdAt is timestamp
+          && data.createdAt + duration.value(5, 'm') > request.time)
+        || ('expiresAt' in data && data.expiresAt is timestamp && data.expiresAt > request.time);
+    }
+    function acceptedContact(owner, peer, data) {
+      let invite = /databases/$(database)/documents/contactInvites/$(data.invite);
+      let before = get(invite).data;
+      let after = getAfter(invite).data;
+      return signedIn() && data.invite is string
+        && data.hidden == false && data.peer == peer && owner != peer
+        && before.claimedBy == 0 && after.claimedBy == me()
+        && freshInvite(before) && before.owner != me()
+        && ((owner == me() && peer == before.owner) || (peer == me() && owner == before.owner))
+        && getAfter(contactPath(peer, owner)).data.peer == owner
+        && getAfter(contactPath(peer, owner)).data.hidden == false
+        && getAfter(contactPath(peer, owner)).data.invite == data.invite;
+    }
+    function counterPath() {
+      return /databases/$(database)/documents/system/messageCounter;
+    }
+    function commitPath(id) {
+      return /databases/$(database)/documents/messageCommits/$(string(id));
+    }
+    function sentPath(sender, token) {
+      return /databases/$(database)/documents/subscribers/$(string(sender))/sent/$(token);
+    }
+    function messagePath(owner, id) {
+      return /databases/$(database)/documents/subscribers/$(string(owner))/messages/$(string(id));
+    }
+    function validMessage(data) {
+      return data.keys().hasOnly(['id', 'sender', 'recipient', 'body', 'token', 'sentAt'])
+        && data.keys().hasAll(['id', 'sender', 'recipient', 'body', 'token', 'sentAt'])
+        && data.id is int && data.id > 0 && data.sender is int && data.recipient is int
+        && data.sender > 0 && data.recipient > 0 && data.sender != data.recipient
+        && data.body is string && data.body.size() > 0 && data.body.toUtf8().size() <= 32000
+        && data.body.matches('(?s).*\\S.*')
+        && data.token is string && data.token.matches('^[0-9a-f-]{36}$')
+        && data.sentAt == request.time;
+    }
+    function sending(data) {
+      let counter = getAfter(counterPath()).data;
+      let commit = getAfter(commitPath(data.id)).data;
+      return signedIn() && data.sender == me()
+        && counter.lastId == data.id && commit.sender == data.sender
+        && commit.recipient == data.recipient && commit.token == data.token
+        && get(counterPath()).data.lastId + 1 == data.id
+        && exists(contactPath(data.sender, data.recipient))
+        && exists(contactPath(data.recipient, data.sender))
+        && getAfter(sentPath(data.sender, data.token)).data.id == data.id
+        && getAfter(sentPath(data.sender, data.token)).data.body == data.body
+        && getAfter(messagePath(data.sender, data.id)).data == data
+        && getAfter(messagePath(data.recipient, data.id)).data == data;
+    }
+    function incomingRestore(owner, peer) {
+      let counter = getAfter(counterPath()).data;
+      let commit = getAfter(commitPath(counter.lastId)).data;
+      return signedIn() && me() == peer && commit.sender == peer && commit.recipient == owner
+        && counter.lastId == get(counterPath()).data.lastId + 1
+        && getAfter(messagePath(owner, counter.lastId)).data.sender == peer
+        && getAfter(messagePath(owner, counter.lastId)).data.sentAt == request.time;
+    }
+
+    match /subscribers/{owner}/contacts/{peer} {
+      allow read: if own(owner);
+      allow create: if validContact(request.resource.data)
+        && acceptedContact(int(owner), int(peer), request.resource.data);
+      allow update: if validContact(request.resource.data)
+        && request.resource.data.peer == int(peer)
+        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
+             && (own(owner) || (request.resource.data.hidden == false && incomingRestore(int(owner), int(peer)))))
+          || acceptedContact(int(owner), int(peer), request.resource.data));
+    }
+    match /contactInvites/{digest} {
+      allow get: if signedIn();
+      allow create: if signedIn() && digest.matches('^[0-9a-f]{64}$')
+        && request.resource.data.keys().hasOnly(['owner', 'claimedBy', 'createdAt'])
+        && request.resource.data.keys().hasAll(['owner', 'claimedBy', 'createdAt'])
+        && request.resource.data.owner == me() && request.resource.data.claimedBy == 0
+        && request.resource.data.createdAt == request.time
+        && getAfter(/databases/$(database)/documents/contactInviteOwners/$(request.auth.uid)).data.digest == digest;
+      allow delete: if signedIn() && resource.data.owner == me();
+      allow update: if signedIn() && resource.data.owner != me() && freshInvite(resource.data)
+        && resource.data.claimedBy == 0 && request.resource.data.claimedBy == me()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy'])
+        && get(/databases/$(database)/documents/contactInviteOwners/$(string(resource.data.owner))).data.digest == digest
+        && getAfter(contactPath(resource.data.owner, me())).data.invite == digest
+        && getAfter(contactPath(me(), resource.data.owner)).data.invite == digest
+        && getAfter(contactPath(resource.data.owner, me())).data.hidden == false
+        && getAfter(contactPath(me(), resource.data.owner)).data.hidden == false;
+    }
+    match /contactInviteOwners/{owner} {
+      allow get: if own(owner);
+      allow create, update: if own(owner)
+        && request.resource.data.keys().hasOnly(['digest'])
+        && request.resource.data.digest is string && request.resource.data.digest.matches('^[0-9a-f]{64}$')
+        && getAfter(/databases/$(database)/documents/contactInvites/$(request.resource.data.digest)).data.owner == me();
+    }
+    match /subscribers/{owner}/messages/{message} {
+      allow read: if own(owner);
+      allow create: if signedIn() && validMessage(request.resource.data)
+        && message == string(request.resource.data.id)
+        && (int(owner) == request.resource.data.sender || int(owner) == request.resource.data.recipient)
+        && sending(request.resource.data);
+    }
+    match /subscribers/{owner}/sent/{token} {
+      allow get: if own(owner);
+      allow create: if own(owner)
+        && request.resource.data.keys().hasOnly(['id', 'recipient', 'body'])
+        && request.resource.data.keys().hasAll(['id', 'recipient', 'body'])
+        && request.resource.data.id is int && request.resource.data.recipient is int
+        && request.resource.data.body is string
+        && getAfter(commitPath(request.resource.data.id)).data.sender == me()
+        && getAfter(commitPath(request.resource.data.id)).data.token == token
+        && getAfter(counterPath()).data.lastId == request.resource.data.id
+        && getAfter(commitPath(request.resource.data.id)).data.recipient == request.resource.data.recipient
+        && getAfter(messagePath(me(), request.resource.data.id)).data.body == request.resource.data.body;
+    }
+    match /messageCommits/{id} {
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['sender', 'recipient', 'token'])
+        && request.resource.data.keys().hasAll(['sender', 'recipient', 'token'])
+        && request.resource.data.sender == me() && request.resource.data.recipient is int
+        && request.resource.data.recipient > 0 && request.resource.data.recipient != me()
+        && request.resource.data.token is string
+        && getAfter(counterPath()).data.lastId == int(id)
+        && get(counterPath()).data.lastId + 1 == int(id)
+        && getAfter(sentPath(me(), request.resource.data.token)).data.id == int(id);
+    }
+    match /system/messageCounter {
+      allow get: if signedIn();
+      allow update: if signedIn()
+        && request.resource.data.keys().hasOnly(['lastId'])
+        && request.resource.data.lastId is int && request.resource.data.lastId == resource.data.lastId + 1
+        && getAfter(commitPath(request.resource.data.lastId)).data.sender == me()
+        && !exists(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token))
+        && getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.id == request.resource.data.lastId
+        && getAfter(messagePath(me(), request.resource.data.lastId)).data.body ==
+           getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.body;
+    }
+
+    function slotPath(owner) {
+      return /databases/$(database)/documents/callSlots/$(string(owner));
+    }
+    function callPath(id) {
+      return /databases/$(database)/documents/calls/$(id);
+    }
+    function callParticipant(data) {
+      return signedIn() && (data.caller == me() || data.callee == me());
+    }
+    function slotAvailable(owner) {
+      return !exists(slotPath(owner))
+        || get(slotPath(owner)).data.updatedAt + duration.value(70, 's') <= request.time
+        || !exists(callPath(get(slotPath(owner)).data.id))
+        || get(callPath(get(slotPath(owner)).data.id)).data.state == 'ended';
+    }
+    function validSlot(data) {
+      return data.keys().hasOnly(['id', 'peer', 'updatedAt'])
+        && data.keys().hasAll(['id', 'peer', 'updatedAt'])
+        && data.id is string && data.id.matches('^[0-9a-f-]{36}$')
+        && data.peer is int && data.peer > 0 && data.updatedAt == request.time;
+    }
+    function startingSlot(owner, data) {
+      let call = getAfter(callPath(data.id)).data;
+      return signedIn() && slotAvailable(owner)
+        && call.caller == me() && call.state == 'ringing' && call.createdAt == request.time
+        && ((owner == call.caller && data.peer == call.callee)
+          || (owner == call.callee && data.peer == call.caller));
+    }
+    match /callSlots/{owner} {
+      allow get: if own(owner);
+      allow create: if validSlot(request.resource.data) && startingSlot(int(owner), request.resource.data);
+      allow update: if validSlot(request.resource.data)
+        && (startingSlot(int(owner), request.resource.data)
+          || (own(owner) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['updatedAt'])
+            && callParticipant(get(callPath(resource.data.id)).data)
+            && get(callPath(resource.data.id)).data.state in ['ringing', 'accepted']));
+      allow delete: if own(owner);
+    }
+    match /calls/{id} {
+      allow get: if callParticipant(resource.data);
+      allow create: if signedIn() && id.matches('^[0-9a-f-]{36}$')
+        && request.resource.data.keys().hasOnly(['caller', 'callee', 'state', 'createdAt'])
+        && request.resource.data.keys().hasAll(['caller', 'callee', 'state', 'createdAt'])
+        && request.resource.data.caller == me() && request.resource.data.callee is int
+        && request.resource.data.callee > 0 && request.resource.data.callee != me()
+        && request.resource.data.state == 'ringing' && request.resource.data.createdAt == request.time
+        && exists(contactPath(me(), request.resource.data.callee))
+        && exists(contactPath(request.resource.data.callee, me()))
+        && get(contactPath(me(), request.resource.data.callee)).data.hidden == false
+        && get(contactPath(request.resource.data.callee, me())).data.hidden == false
+        && slotAvailable(me()) && slotAvailable(request.resource.data.callee)
+        && getAfter(slotPath(me())).data.id == id
+        && getAfter(slotPath(request.resource.data.callee)).data.id == id
+        && getAfter(slotPath(me())).data.peer == request.resource.data.callee
+        && getAfter(slotPath(request.resource.data.callee)).data.peer == me();
+      allow update: if callParticipant(resource.data)
+        && ((resource.data.state == 'ringing' && me() == resource.data.callee
+            && resource.data.createdAt + duration.value(45, 's') > request.time
+            && request.resource.data.state == 'accepted' && request.resource.data.acceptedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'acceptedAt']))
+          || (resource.data.state in ['ringing', 'accepted'] && request.resource.data.state == 'ended'
+            && request.resource.data.endedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'endedAt'])));
+      match /signals/{signal} {
+        allow read: if callParticipant(get(callPath(id)).data);
+        allow create: if callParticipant(get(callPath(id)).data)
+          && get(callPath(id)).data.state == 'accepted'
+          && request.resource.data.keys().hasOnly(['sender', 'kind', 'data', 'createdAt'])
+          && request.resource.data.keys().hasAll(['sender', 'kind', 'data', 'createdAt'])
+          && request.resource.data.sender == me() && request.resource.data.createdAt == request.time
+          && request.resource.data.data is string && request.resource.data.data.size() > 0
+          && ((request.resource.data.kind == 'offer' && me() == get(callPath(id)).data.caller
+                && request.resource.data.data.size() <= 49152)
+            || (request.resource.data.kind == 'answer' && me() == get(callPath(id)).data.callee
+                && request.resource.data.data.size() <= 49152)
+            || (request.resource.data.kind == 'ice' && request.resource.data.data.size() <= 4096));
+      }
+    }
+
+    match /{document=**} { allow read, write: if false; }
   }
 }

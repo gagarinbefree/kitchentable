@@ -1,0 +1,227 @@
+import { before, beforeEach, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch,
+  runTransaction, serverTimestamp, onSnapshot } from 'firebase/firestore';
+
+let environment;
+const a = 100001, b = 100004, c = 100009;
+const digest = 'a'.repeat(64);
+const token = '11111111-1111-4111-8111-111111111111';
+const callId = '22222222-2222-4222-8222-222222222222';
+const ownContact = (owner, peer) => `subscribers/${owner}/contacts/${peer}`;
+const messagePath = (owner, id) => `subscribers/${owner}/messages/${id}`;
+const client = (number) => environment.authenticatedContext(String(number)).firestore();
+
+before(async () => {
+  environment = await initializeTestEnvironment({
+    projectId: 'demo-kitchentable',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8') }
+  });
+});
+beforeEach(async () => {
+  await environment.clearFirestore();
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, 'system/messageCounter'), { lastId: 0 });
+    await setDoc(doc(db, ownContact(a, b)), { peer: b, hidden: false });
+    await setDoc(doc(db, ownContact(b, a)), { peer: a, hidden: true });
+    await setDoc(doc(db, 'deviceCredentials/private-digest'), { number: a });
+  });
+});
+after(async () => { await environment?.cleanup(); });
+
+async function makeInvite(db, owner, value = digest) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, `contactInvites/${value}`), { owner, claimedBy: 0, createdAt: serverTimestamp() });
+  batch.set(doc(db, `contactInviteOwners/${owner}`), { digest: value });
+  await batch.commit();
+}
+async function accept(db, scanner, value = digest) {
+  return runTransaction(db, async transaction => {
+    const invitation = doc(db, `contactInvites/${value}`);
+    const data = (await transaction.get(invitation)).data();
+    if (data.claimedBy === scanner) return data.owner;
+    transaction.update(invitation, { claimedBy: scanner });
+    transaction.set(doc(db, ownContact(data.owner, scanner)), { peer: scanner, hidden: false, invite: value });
+    transaction.set(doc(db, ownContact(scanner, data.owner)), { peer: data.owner, hidden: false, invite: value });
+    return data.owner;
+  });
+}
+async function sendOnce(db, sender = a, recipient = b, options = {}) {
+  return runTransaction(db, async transaction => {
+    const request = doc(db, `subscribers/${sender}/sent/${token}`);
+    const previous = await transaction.get(request);
+    if (previous.exists()) {
+      if (previous.data().body !== (options.body ?? 'hello')) throw new Error('Conflicting token');
+      return previous.data().id;
+    }
+    const state = await transaction.get(doc(db, 'system/messageCounter'));
+    const id = state.data().lastId + 1;
+    const body = options.body ?? 'hello';
+    const data = { id, sender, recipient, body, token, sentAt: serverTimestamp() };
+    transaction.set(doc(db, 'system/messageCounter'), { lastId: id });
+    transaction.set(doc(db, `messageCommits/${id}`), { sender, recipient, token });
+    transaction.set(request, { id, recipient, body });
+    transaction.set(doc(db, messagePath(sender, id)), data);
+    if (!options.partial) transaction.set(doc(db, messagePath(recipient, id)), data);
+    transaction.update(doc(db, ownContact(recipient, sender)), { hidden: false });
+    return id;
+  });
+}
+async function send(db, sender = a, recipient = b, options = {}) {
+  try {
+    return await sendOnce(db, sender, recipient, options);
+  } catch (error) {
+    if (error.code !== 'permission-denied') throw error;
+    const previous = await getDoc(doc(db, `subscribers/${sender}/sent/${token}`));
+    if (!previous.exists()) throw error;
+    if (previous.data().recipient !== recipient || previous.data().body !== (options.body ?? 'hello')) {
+      throw new Error('Conflicting token');
+    }
+    return previous.data().id;
+  }
+}
+async function startCall(db, caller = a, callee = b, id = callId) {
+  const batch = writeBatch(db);
+  batch.set(doc(db, `calls/${id}`), { caller, callee, state: 'ringing', createdAt: serverTimestamp() });
+  batch.set(doc(db, `callSlots/${caller}`), { id, peer: callee, updatedAt: serverTimestamp() });
+  batch.set(doc(db, `callSlots/${callee}`), { id, peer: caller, updatedAt: serverTimestamp() });
+  return batch.commit();
+}
+
+test('contact lists, installation credentials and QR pointers stay private', async () => {
+  const db = client(a);
+  await assertSucceeds(getDocs(collection(db, `subscribers/${a}/contacts`)));
+  await assertFails(getDocs(collection(client(c), `subscribers/${a}/contacts`)));
+  await assertFails(getDoc(doc(client(c), ownContact(b, a))));
+  await assertFails(getDoc(doc(db, 'deviceCredentials/private-digest')));
+  await makeInvite(db, a);
+  await assertFails(getDoc(doc(client(b), `contactInviteOwners/${a}`)));
+  await assertFails(getDocs(collection(client(b), 'contactInvites')));
+  await assertFails(getDocs(collection(environment.unauthenticatedContext().firestore(), `subscribers/${a}/contacts`)));
+});
+
+test('QR acceptance creates both contacts before the first message', async () => {
+  await makeInvite(client(a), a);
+  await assertSucceeds(accept(client(c), c));
+  const first = await getDoc(doc(client(a), ownContact(a, c)));
+  const second = await getDoc(doc(client(c), ownContact(c, a)));
+  assert.equal(first.data().hidden, false);
+  assert.equal(second.data().hidden, false);
+  assert.equal((await getDocs(collection(client(c), `subscribers/${c}/messages`))).size, 0);
+  await assertFails(accept(client(b), b));
+});
+
+test('an accepted QR cannot be reused to restore a privately hidden contact', async () => {
+  await makeInvite(client(a), a);
+  await accept(client(c), c);
+  await updateDoc(doc(client(a), ownContact(a, c)), { hidden: true });
+  await accept(client(c), c);
+  assert.equal((await getDoc(doc(client(a), ownContact(a, c)))).data().hidden, true);
+  const db = client(c);
+  const batch = writeBatch(db);
+  batch.set(doc(db, ownContact(a, c)), { peer: c, hidden: false, invite: digest });
+  batch.set(doc(db, ownContact(c, a)), { peer: a, hidden: false, invite: digest });
+  await assertFails(batch.commit());
+});
+
+test('forged contacts and self-acceptance are rejected', async () => {
+  await assertFails(setDoc(doc(client(c), ownContact(a, c)), { peer: c, hidden: false, invite: digest }));
+  await makeInvite(client(a), a);
+  await assertFails(accept(client(a), a));
+});
+
+test('message creation is mirrored, immutable, idempotent and restores only the recipient', async () => {
+  assert.equal(await assertSucceeds(send(client(a))), 1);
+  assert.equal(await assertSucceeds(send(client(a))), 1);
+  assert.equal((await getDocs(collection(client(b), `subscribers/${b}/messages`))).size, 1);
+  assert.equal((await getDoc(doc(client(b), ownContact(b, a)))).data().hidden, false);
+  await assert.rejects(send(client(a), a, b, { body: 'changed' }));
+  await assertFails(getDoc(doc(client(c), messagePath(a, 1))));
+  await assertFails(updateDoc(doc(client(a), messagePath(a, 1)), { body: 'changed' }));
+  await assertFails(deleteDoc(doc(client(a), messagePath(a, 1))));
+});
+
+test('partial sends, counter jumps and spoofed senders are rejected', async () => {
+  await assertFails(send(client(a), a, b, { partial: true }));
+  await assertFails(send(client(c), a, b));
+  await assertFails(updateDoc(doc(client(a), 'system/messageCounter'), { lastId: 999 }));
+  await assertFails(send(client(a), a, b, { body: 'x'.repeat(32001) }));
+  await assertFails(send(client(a), a, b, { body: '   \n \t ' }));
+  assert.equal((await getDoc(doc(client(a), 'system/messageCounter'))).data().lastId, 0);
+});
+
+test('new messages require a QR contact relationship', async () => {
+  await assertFails(send(client(a), a, c));
+});
+
+test('calls require mutual visibility and acceptance before signaling', async () => {
+  await assertFails(startCall(client(a)));
+  await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
+  await assertSucceeds(startCall(client(a)));
+  const call = `calls/${callId}`;
+  await assertFails(getDoc(doc(client(c), call)));
+  await assertFails(updateDoc(doc(client(a), call), { state: 'accepted', acceptedAt: serverTimestamp() }));
+  const signal = { sender: a, kind: 'offer', data: 'sdp', createdAt: serverTimestamp() };
+  await assertFails(setDoc(doc(client(a), `${call}/signals/early`), signal));
+  await assertSucceeds(updateDoc(doc(client(b), call), { state: 'accepted', acceptedAt: serverTimestamp() }));
+  await assertSucceeds(setDoc(doc(client(a), `${call}/signals/offer`), signal));
+  await assertSucceeds(getDocs(collection(client(b), `${call}/signals`)));
+  await assertFails(setDoc(doc(client(c), `${call}/signals/outsider`), { ...signal, sender: c }));
+  await assertFails(startCall(client(a), a, b, '33333333-3333-4333-8333-333333333333'));
+  await assertSucceeds(updateDoc(doc(client(b), call), { state: 'ended', endedAt: serverTimestamp() }));
+  await assertFails(setDoc(doc(client(a), `${call}/signals/late`), signal));
+});
+
+test('a participant can refresh or release only their own call slot', async () => {
+  await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
+  await startCall(client(a));
+  await assertSucceeds(updateDoc(doc(client(a), `callSlots/${a}`), { updatedAt: serverTimestamp() }));
+  await assertFails(getDoc(doc(client(a), `callSlots/${b}`)));
+  await assertFails(deleteDoc(doc(client(a), `callSlots/${b}`)));
+  await assertSucceeds(deleteDoc(doc(client(a), `callSlots/${a}`)));
+});
+
+test('concurrent retries create one mirrored message', async () => {
+  const first = client(a);
+  const second = client(a);
+  const results = await Promise.all([send(first), send(second)]);
+  assert.deepEqual(results, [1, 1]);
+  assert.equal((await getDocs(collection(client(a), `subscribers/${a}/messages`))).size, 1);
+  assert.equal((await getDoc(doc(client(a), 'system/messageCounter'))).data().lastId, 1);
+});
+
+test('the global counter does not reveal message participants or retry tokens', async () => {
+  await send(client(a));
+  const counter = (await getDoc(doc(client(c), 'system/messageCounter'))).data();
+  assert.deepEqual(Object.keys(counter), ['lastId']);
+  await assertFails(getDoc(doc(client(c), 'messageCommits/1')));
+});
+
+test('committed call slots permit both call and signal subscriptions', async () => {
+  await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
+  const db = client(a);
+  let stopSlot, stopCall, stopSignals;
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Call listeners timed out')), 10000);
+      let callReady = false, signalsReady = false;
+      const ready = () => {
+        if (callReady && signalsReady) { clearTimeout(timer); resolve(); }
+      };
+      const failed = error => { clearTimeout(timer); reject(error); };
+      stopSlot = onSnapshot(doc(db, `callSlots/${a}`), { includeMetadataChanges: true }, slot => {
+        if (slot.metadata.hasPendingWrites || !slot.exists() || stopCall) return;
+        stopCall = onSnapshot(doc(db, `calls/${slot.data().id}`), { includeMetadataChanges: true }, current => {
+          if (!current.metadata.fromCache && current.exists()) { callReady = true; ready(); }
+        }, failed);
+        stopSignals = onSnapshot(collection(db, `calls/${slot.data().id}/signals`), { includeMetadataChanges: true }, current => {
+          if (!current.metadata.fromCache) { signalsReady = true; ready(); }
+        }, failed);
+      }, failed);
+      startCall(db).catch(failed);
+    });
+  } finally { stopSlot?.(); stopCall?.(); stopSignals?.(); }
+});

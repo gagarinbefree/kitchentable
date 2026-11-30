@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,14 +16,6 @@ import 'video_calls.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  FlutterError.onError = (error) {
-    FlutterError.presentError(error);
-    unawaited(reportDiagnostic('flutter-error'));
-  };
-  PlatformDispatcher.instance.onError = (error, stack) {
-    unawaited(reportDiagnostic('platform-error'));
-    return false;
-  };
   final prefs = SharedPreferencesAsync();
   var credential = await prefs.getString('direct.deviceKey');
   if (credential == null) {
@@ -145,7 +136,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (_draft.text.trim() == text) _draft.clear();
       _lastText = null;
     } on Exception {
-      unawaited(reportDiagnostic('send-failed'));
       if (mounted) setState(() => _sendFailed = true);
     } finally {
       if (mounted) setState(() => _sending = false);

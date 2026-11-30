@@ -1,0 +1,16 @@
+services:
+  firebase-turn-api:
+    build:
+      context: ./server
+      network: host
+    network_mode: host
+    environment:
+      ASPNETCORE_URLS: http://127.0.0.1:28790
+      Firebase__NativeProject: kitchentable-1473277610-test
+      Firebase__ServiceAccount: subscriber-auth@kitchentable-1473277610-test.iam.gserviceaccount.com
+      Firebase__PrivateKeyFile: /run/secrets/firebase-test.pem
+      Turn__Host: ${TURN_HOST:-}
+      Turn__Secret: ${TURN_SECRET:-}
+    volumes:
+      - /etc/kitchentable-firebase-test/signer-2048.pem:/run/secrets/firebase-test.pem:ro
+    restart: unless-stopped

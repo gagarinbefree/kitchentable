@@ -2,3 +2,5 @@
 **/obj
 *.plog
 chat.py
+
+**/.vs

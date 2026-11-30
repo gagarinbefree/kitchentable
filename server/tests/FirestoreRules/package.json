@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "firebase emulators:exec --project demo-kitchentable --only firestore \"node --test rules.test.mjs\"" },
+  "dependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "firebase": "13.4.0",
+    "firebase-tools": "15.37.0"
+  }
+}

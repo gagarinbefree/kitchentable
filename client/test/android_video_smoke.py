@@ -66,7 +66,7 @@ def scan_invite(device):
         png = subprocess.check_output([ui.ADB, "-s", device, "exec-out", "screencap", "-p"])
         for code in zxingcpp.read_barcodes(Image.open(io.BytesIO(png))):
             if code.text.startswith("kitchentable://contact/"):
-                return code.text.rsplit("/", 1)[1]
+                return urlparse(code.text).path.rsplit("/", 1)[1]
         time.sleep(.3)
     raise RuntimeError("No KitchenTable QR on test screen")
 
@@ -167,7 +167,71 @@ async def conversation(hub, number, device, *, android_calls, relay):
         await asyncio.gather(*consumers, return_exceptions=True)
 
 
+class FirestoreHub:
+    def __init__(self, process):
+        self.process = process
+        self.events = asyncio.Queue()
+        self.pending = {}
+        self.seq = 0
+
+    async def invoke(self, target, *args):
+        self.seq += 1
+        key = str(self.seq)
+        future = self.pending[key] = asyncio.get_running_loop().create_future()
+        self.process.stdin.write((json.dumps(dict(id=key, method=target, args=args)) + "\n").encode())
+        await self.process.stdin.drain()
+        return await asyncio.wait_for(future, 20)
+
+    async def listen(self):
+        while line := await self.process.stdout.readline():
+            frame = json.loads(line)
+            if "event" in frame:
+                await self.events.put(frame["event"])
+            elif "fatal" in frame:
+                error = RuntimeError(frame["fatal"])
+                for future in self.pending.values():
+                    if not future.done(): future.set_exception(error)
+                raise error
+            elif "id" in frame:
+                future = self.pending.pop(frame["id"], None)
+                if future is not None:
+                    if "error" in frame:
+                        future.set_exception(RuntimeError(frame["error"]))
+                    else:
+                        future.set_result(frame.get("result"))
+
+
+async def run_firebase(args):
+    process = await asyncio.create_subprocess_exec(
+        "node", os.path.join(os.path.dirname(__file__), "firebase_video_peer.mjs"),
+        args.firebase_config, args.server, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    ready = json.loads(await asyncio.wait_for(process.stdout.readline(), 30))
+    assert "ready" in ready, ready
+    hub = FirestoreHub(process)
+    listener = asyncio.create_task(hub.listen())
+    try:
+        device = args.device
+        owner = (await asyncio.to_thread(ui.shell, device, 'am', 'get-current-user')).strip()
+        await asyncio.to_thread(ui.launch, device, owner, cold=True)
+        peer = await hub.invoke('MyNumber')
+        print(f'Firebase peer: {peer}; Android foreground ready', flush=True)
+        qr = await asyncio.to_thread(scan_invite, device)
+        android = await hub.invoke('AcceptInvite', qr)
+        print(f'QR accepted: Android {android}', flush=True)
+        await asyncio.to_thread(ui.displayed, device, f'Абонент {peer}')
+        await conversation(hub, android, device, android_calls=False, relay=args.relay)
+        await asyncio.to_thread(ui.open_existing, device, str(peer))
+        await conversation(hub, android, device, android_calls=True, relay=args.relay)
+    finally:
+        listener.cancel()
+        await asyncio.gather(listener, return_exceptions=True)
+        process.terminate()
+        await process.wait()
+
+
 async def run(args):
+    if args.firebase_config:
+        return await run_firebase(args)
     ws_url = urlparse(args.server)._replace(scheme='ws' if args.server.startswith('http:') else 'wss', path='/direct').geturl()
     device = args.device
     await asyncio.to_thread(ui.foreground, device, 'current')
@@ -196,5 +260,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('device')
     parser.add_argument('--server', default='http://192.168.31.84:8787')
+    parser.add_argument('--firebase-config', help='Public Firebase Android configuration JSON; use direct Firestore signaling')
     parser.add_argument('--relay', action='store_true', help='Exchange only TURN relay candidates')
     asyncio.run(run(parser.parse_args()))
