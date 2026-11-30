@@ -87,7 +87,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         if (mounted) _offerUpdate();
       });
     }
-    _video = ref.read(videoProvider)..addListener(_showVideo);
+    _video = ref.read(videoProvider)
+      ..foreground =
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed
+      ..addListener(_showVideo);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
         if (state == AppLifecycleState.paused ||

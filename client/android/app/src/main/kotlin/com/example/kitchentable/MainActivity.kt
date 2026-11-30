@@ -10,6 +10,9 @@ import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
+import android.os.Bundle
+import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -18,12 +21,59 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var incomingRing: Ringtone? = null
+    private var callsChannel: MethodChannel? = null
+    private var callsReady = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        CallNotifications.capture(this, intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (CallNotifications.capture(this, intent)) {
+            if (callsReady) callsChannel?.invokeMethod("callAction", CallNotifications.takeAction(this))
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        CallNotifications.visible = true
+    }
+
+    override fun onPause() {
+        CallNotifications.visible = false
+        super.onPause()
+    }
     private val prefs by lazy { getSharedPreferences("unread_messages", MODE_PRIVATE) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
+        callsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/calls").apply {
+            setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "register" -> CallNotifications.register(this@MainActivity) {
+                        if (it) result.success(null) else result.error("push-registration", "Try again on reconnect", null)
+                    }
+                    "takeAction" -> {
+                        callsReady = true
+                        result.success(CallNotifications.takeAction(this@MainActivity))
+                    }
+                    "settings" -> {
+                        val fullScreen = Build.VERSION.SDK_INT >= 34 && !notifications.canUseFullScreenIntent()
+                        val target = if (notifications.areNotificationsEnabled() && fullScreen) {
+                            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName"))
+                        } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                        startActivity(target)
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/video")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -33,6 +83,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "start" -> {
+                        CallNotifications.dismiss(this)
                         incomingRing?.stop()
                         if (getSystemService(AudioManager::class.java).ringerMode == AudioManager.RINGER_MODE_NORMAL) {
                             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
@@ -44,6 +95,7 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
                     "stop" -> {
+                        CallNotifications.dismiss(this)
                         incomingRing?.stop()
                         incomingRing = null
                         result.success(null)

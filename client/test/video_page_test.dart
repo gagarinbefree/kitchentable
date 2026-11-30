@@ -23,6 +23,7 @@ void main() {
   testWidgets(
     'decline an incoming call, then dial and cancel from the same chat',
     (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       final peer = VideoPeer()..peers.add(100002);
       await tester.pumpWidget(
         ProviderScope(
@@ -33,7 +34,24 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Абонент 100002'));
       await tester.pumpAndSettle();
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
       peer.onVideo!({'id': 'incoming', 'kind': 'ring', 'peer': 100002});
+      await tester.pumpAndSettle();
+      expect(find.text('Принять'), findsNothing);
+      expect(peer.requests, isEmpty);
+      for (final state in [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
       await tester.pumpAndSettle();
       expect(find.text('Принять'), findsOneWidget);
       await tester.tap(find.text('Отклонить'));

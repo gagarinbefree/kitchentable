@@ -225,3 +225,18 @@ test('committed call slots permit both call and signal subscriptions', async () 
     });
   } finally { stopSlot?.(); stopCall?.(); stopSignals?.(); }
 });
+
+test('FCM registration is private, belongs to the subscriber and has a strict schema', async () => {
+  const db = client(a);
+  const target = doc(db, `subscribers/${a}/push/android`);
+  const value = { token: 't'.repeat(160), updatedAt: serverTimestamp() };
+  await assertSucceeds(setDoc(target, value));
+  await assertSucceeds(getDoc(target));
+  await assertFails(getDoc(doc(client(b), `subscribers/${a}/push/android`)));
+  await assertFails(setDoc(doc(client(b), `subscribers/${a}/push/android`), value));
+  await assertFails(setDoc(target, { ...value, admin: true }));
+  await assertFails(setDoc(target, { ...value, token: 't'.repeat(4097) }));
+  await assertFails(setDoc(doc(db, `subscribers/${a}/push/arbitrary`), value));
+  await assertFails(getDoc(doc(db, 'callPushes/private')));
+  await assertFails(setDoc(doc(db, 'callPushes/forged'), { sentAt: serverTimestamp() }));
+});

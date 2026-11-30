@@ -10,6 +10,11 @@ public sealed class TurnAccess
 {
     private readonly FirestoreDb database;
     private readonly IConfiguration configuration;
+    private readonly GoogleCredential googleCredential;
+    internal FirestoreDb Database => database;
+    internal string Project => database.ProjectId;
+    internal Task<string> FcmAccessToken(CancellationToken ct) =>
+        googleCredential.UnderlyingCredential.GetAccessTokenForRequestAsync(null, ct);
 
     public TurnAccess(IConfiguration configuration)
     {
@@ -21,13 +26,14 @@ public sealed class TurnAccess
         var path = configuration["Firebase:PrivateKeyFile"] ?? throw new InvalidOperationException("Missing Firebase key.");
         var initializer = new ServiceAccountCredential.Initializer(account)
         {
-            Scopes = ["https://www.googleapis.com/auth/datastore"]
+            Scopes = ["https://www.googleapis.com/auth/datastore", "https://www.googleapis.com/auth/firebase.messaging"]
         };
+        googleCredential = GoogleCredential.FromServiceAccountCredential(
+            new ServiceAccountCredential(initializer.FromPrivateKey(File.ReadAllText(path))));
         database = new FirestoreDbBuilder
         {
             ProjectId = project,
-            GoogleCredential = GoogleCredential.FromServiceAccountCredential(
-                new ServiceAccountCredential(initializer.FromPrivateKey(File.ReadAllText(path))))
+            GoogleCredential = googleCredential
         }.Build();
     }
 

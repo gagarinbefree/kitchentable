@@ -8,12 +8,15 @@ import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'room_transport.dart';
+import 'android_calls.dart';
 
 final videoProvider = Provider<VideoController>((ref) {
   final transport = ref.watch(directTransportProvider);
   final controller = VideoController(
     transport is VideoWire ? transport as VideoWire : null,
   );
+  final actions = AndroidCallActions(controller.openIncoming)..start();
+  ref.onDispose(actions.dispose);
   ref.onDispose(controller.dispose);
   return controller;
 });
@@ -68,7 +71,30 @@ class VideoController extends ChangeNotifier {
   final VideoWire? _wire;
   VideoSession? current;
   String? notice;
-  bool foreground = true;
+  bool _foreground = true;
+  Map<String, dynamic>? _pendingRing;
+  String? _answerId;
+  DateTime? _answerDeadline;
+  bool get foreground => _foreground;
+  set foreground(bool value) {
+    _foreground = value;
+    if (value && _pendingRing != null) {
+      final pending = _pendingRing!;
+      _pendingRing = null;
+      _event(pending);
+    }
+  }
+
+  void openIncoming(String id, bool answer) {
+    if (!answer) return;
+    _answerId = id;
+    _answerDeadline = DateTime.now().add(const Duration(seconds: 45));
+    final call = current;
+    if (call?.id == id && call?.phase == VideoPhase.incoming) {
+      _answerId = null;
+      unawaited(accept());
+    }
+  }
 
   void _begin(VideoSession call) {
     current = call;
@@ -146,14 +172,32 @@ class VideoController extends ChangeNotifier {
     final call = current;
     final kind = event['kind'];
     if (kind == 'offline') {
+      _pendingRing = null;
       if (call != null) unawaited(_finish(call, 'Связь прервалась'));
       return;
     }
     final id = event['id'];
     if (id is! String) return;
+    if (kind == 'ended' || kind == 'timeout') {
+      if (_pendingRing?['id'] == id) _pendingRing = null;
+      if (_answerId == id) _answerId = null;
+    }
     if (kind == 'ring') {
+      final expiry = event['expiresAt'];
+      if (expiry is int && expiry <= DateTime.now().millisecondsSinceEpoch) {
+        return;
+      }
+      if (call == null && !foreground) {
+        _pendingRing = Map<String, dynamic>.from(event);
+        return;
+      }
       if (call == null && foreground && event['peer'] is int) {
         _begin(VideoSession(id, event['peer'] as int, false));
+        if (_answerId == id &&
+            (_answerDeadline?.isAfter(DateTime.now()) ?? false)) {
+          _answerId = null;
+          unawaited(accept());
+        }
       } else if (id != call?.id) {
         unawaited(_decline(id));
       }

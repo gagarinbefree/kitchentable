@@ -25,7 +25,7 @@ def tap(device, node):
     shell(device, "input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
 
 
-def wait_for(device, predicate, description):
+def wait_for(device, predicate, description, on_miss=None):
     deadline = time.monotonic() + 150
     foreground = set()
     while time.monotonic() < deadline:
@@ -47,6 +47,8 @@ def wait_for(device, predicate, description):
         for node in nodes:
             if node.get("package") == PACKAGE and predicate(node):
                 return node
+        if on_miss is not None:
+            on_miss()
         time.sleep(.6)
     raise TimeoutError(f"{device}: {description}; foreground packages {foreground}")
 
@@ -113,14 +115,17 @@ def enter(device, hint, text):
 
 
 def click(device, text):
-    tap(device, wait_for(device, lambda n: text in label(n) and n.get("enabled") == "true", text))
+    tap(device, wait_for(device, lambda n: text.casefold() in label(n).casefold() and n.get("enabled") == "true", text))
 
 
 def open_existing(device, peer):
+    width, height = map(int, re.findall(r"(\d+)x(\d+)", shell(device, "wm", "size"))[-1])
     edit_label = f"Редактировать имя абонента {peer}"
     row = wait_for(device, lambda n: n.get("clickable") == "true" and
                    any(label(child).strip() == edit_label for child in n.findall("node")),
-                   f"conversation with subscriber {peer}")
+                   f"conversation with subscriber {peer}",
+                   on_miss=lambda: shell(device, "input", "swipe", str(width // 2), str(height * 4 // 5),
+                                         str(width // 2), str(height * 2 // 5), "300"))
     tap(device, row)
     wait_for(device, lambda n: n.get("class") == "android.widget.EditText", "message composer")
 
