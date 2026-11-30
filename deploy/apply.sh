@@ -18,12 +18,13 @@ unset registry_token
 docker pull "$repository@$digest"
 printf 'CHAT_IMAGE=%s@%s\n' "$repository" "$digest" > .candidate
 compose() {
-    docker compose --project-name kitchentable --env-file .env --env-file "$1" -f compose.yaml up -d --no-build --pull missing
+    docker compose --project-name kitchentable --env-file .env --env-file "$1" -f "${2:-compose.yaml}" up -d --no-build --pull missing
 }
 if compose .candidate && curl -fsS --retry 20 --retry-all-errors --retry-delay 2 --max-time 4 -o /dev/null https://gagarinbefree.clodocd.com:9443/health --resolve gagarinbefree.clodocd.com:9443:127.0.0.1; then
+    cp compose.yaml .active-compose.yaml
     mv -f .candidate .active
     printf 'Healthy: %s@%s\n' "$repository" "$digest"
 else
-    if [[ -s .active ]]; then compose .active; fi
+    if [[ -s .active ]]; then compose .active "${PWD}/.active-compose.yaml"; fi
     exit 1
 fi

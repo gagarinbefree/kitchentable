@@ -4,13 +4,14 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'room_transport.dart';
+import 'firebase_transport.dart';
 import 'unread.dart';
 
 final credentialProvider = Provider<String>(
   (ref) => throw StateError('Missing device credential'),
 );
 final directTransportProvider = Provider<DirectTransport>(
-  (ref) => SignalRDirect(ref.watch(credentialProvider)),
+  (ref) => FirebaseDirect(ref.watch(credentialProvider)),
 );
 final directChatProvider = NotifierProvider<DirectChat, ChatState>(
   DirectChat.new,

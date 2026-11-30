@@ -6,11 +6,55 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'chat.dart';
+import 'profiles.dart';
 
-final _contactCode = RegExp(r'^kitchentable://contact/([0-9a-f]{64})$');
+final _contactToken = RegExp(r'^[0-9a-f]{64}$');
 
-String? contactToken(String? value) =>
-    value == null ? null : _contactCode.firstMatch(value)?.group(1);
+class ContactInvite {
+  const ContactInvite(this.token, this.name);
+  final String token;
+  final String? name;
+}
+
+String contactInviteCode(String token, String? name) {
+  final value = name?.trim();
+  return Uri(
+    scheme: 'kitchentable',
+    host: 'contact',
+    path: '/$token',
+    queryParameters: value == null || value.isEmpty ? null : {'name': value},
+  ).toString();
+}
+
+ContactInvite? parseContactInvite(String? value) {
+  if (value == null || value.length > 2800) return null;
+  try {
+    final uri = Uri.parse(value);
+    if (uri.scheme != 'kitchentable' ||
+        uri.host != 'contact' ||
+        uri.userInfo.isNotEmpty ||
+        uri.hasPort ||
+        uri.hasFragment ||
+        uri.pathSegments.length != 1 ||
+        !_contactToken.hasMatch(uri.pathSegments.single)) {
+      return null;
+    }
+    final parameters = uri.queryParametersAll;
+    if (parameters.keys.any((key) => key != 'name') ||
+        (parameters['name']?.length ?? 0) > 1) {
+      return null;
+    }
+    final name = parameters['name']?.single.trim();
+    return ContactInvite(
+      uri.pathSegments.single,
+      name == null || name.isEmpty ? null : name,
+    );
+  } on FormatException {
+    return null;
+  }
+}
+
+String? contactToken(String? value) => parseContactInvite(value)?.token;
 
 class ContactInvitePage extends ConsumerStatefulWidget {
   const ContactInvitePage({super.key});
@@ -21,10 +65,12 @@ class ContactInvitePage extends ConsumerStatefulWidget {
 class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
   String? _ownToken;
   String? _scannedToken;
+  String? _scannedName;
   int? _peer;
   String? _error;
   bool _scanning = false;
   bool _busy = true;
+  bool _includeName = true;
   Timer? _expiry;
 
   @override
@@ -46,6 +92,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
       _error = null;
       _ownToken = null;
       _scannedToken = null;
+      _scannedName = null;
       _peer = null;
       _scanning = false;
     });
@@ -72,6 +119,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     setState(() {
       _error = null;
       _scannedToken = null;
+      _scannedName = null;
       _peer = null;
       _scanning = true;
     });
@@ -79,13 +127,14 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
 
   Future<void> _detected(BarcodeCapture capture) async {
     if (!_scanning || _busy || capture.barcodes.isEmpty) return;
-    final token = contactToken(capture.barcodes.first.rawValue);
+    final invite = parseContactInvite(capture.barcodes.first.rawValue);
     setState(() {
       _scanning = false;
-      _busy = token != null;
-      _error = token == null ? 'Это не приглашение KitchenTable.' : null;
+      _busy = invite != null;
+      _error = invite == null ? 'Это не приглашение KitchenTable.' : null;
     });
-    if (token == null) return;
+    if (invite == null) return;
+    final token = invite.token;
     try {
       final peer = await ref
           .read(directChatProvider.notifier)
@@ -93,6 +142,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
       if (mounted) {
         setState(() {
           _scannedToken = token;
+          _scannedName = invite.name;
           _peer = peer;
         });
       }
@@ -115,7 +165,13 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
       _error = null;
     });
     try {
-      await ref.read(directChatProvider.notifier).acceptInvite(_scannedToken!);
+      final peer = await ref
+          .read(directChatProvider.notifier)
+          .acceptInvite(_scannedToken!);
+      final name = _scannedName;
+      if (name != null && ref.read(profileNamesProvider)[peer] == null) {
+        await ref.read(profileNamesProvider.notifier).save(peer, name);
+      }
       if (mounted) Navigator.of(context).pop();
     } on Exception {
       if (mounted) {
@@ -144,6 +200,10 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
         Navigator.of(context).pop();
       }
     });
+    final ownName = ref.watch(profileNamesProvider)[null];
+    final ownCode = _ownToken == null
+        ? null
+        : contactInviteCode(_ownToken!, _includeName ? ownName : null);
     return Scaffold(
       appBar: AppBar(title: const Text('Добавить абонента')),
       body: SafeArea(
@@ -166,22 +226,35 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
               const Center(child: CircularProgressIndicator())
             else if (_peer != null)
               Text(
-                'Добавить абонента $_peer?',
+                _scannedName == null
+                    ? 'Добавить абонента $_peer?'
+                    : 'Добавить абонента $_scannedName ($_peer)?',
                 style: Theme.of(context).textTheme.titleLarge,
               )
-            else if (_ownToken != null)
+            else if (ownCode != null && ownCode.length <= 2800)
               Center(
                 child: QrImageView(
-                  data: 'kitchentable://contact/$_ownToken',
+                  data: ownCode,
                   size: 240,
                   backgroundColor: Colors.white,
                   padding: const EdgeInsets.all(20),
                   semanticsLabel: 'Мой QR-код',
                 ),
               )
-            else if (_error == null)
+            else if (ownCode != null)
+              const Text(
+                'Имя слишком длинное для QR-кода. Сократите его в профиле.',
+              ),
+            if (ownCode == null &&
+                _error == null &&
+                !_scanning &&
+                !_busy &&
+                _peer == null)
               const Text('Срок действия QR-кода истёк.'),
-            if (!_scanning && _peer == null && _ownToken != null)
+            if (!_scanning &&
+                _peer == null &&
+                ownCode != null &&
+                ownCode.length <= 2800)
               const Center(
                 child: Text('Покажите код собеседнику. Он действует 5 минут.'),
               ),
@@ -205,6 +278,17 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
               OutlinedButton(
                 onPressed: _busy ? null : _scan,
                 child: const Text('Сканировать QR'),
+              ),
+            if (!_scanning &&
+                _peer == null &&
+                _ownToken != null &&
+                ownName != null &&
+                ownName.isNotEmpty)
+              OutlinedButton(
+                onPressed: () => setState(() => _includeName = !_includeName),
+                child: Text(
+                  _includeName ? 'QR для старой версии' : 'QR с именем',
+                ),
               ),
             const SizedBox(height: 8),
             OutlinedButton(

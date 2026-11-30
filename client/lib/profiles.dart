@@ -161,7 +161,9 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
             onSubmitted: (_) => _save(),
             decoration: InputDecoration(
               labelText: 'Имя',
-              helperText: 'Имя видно только на этом устройстве.',
+              helperText: widget.isMine
+                  ? 'Имя будет показано при сканировании вашего QR-кода.'
+                  : 'Имя видно только на этом устройстве.',
               errorText: _error,
               border: const OutlineInputBorder(),
             ),
