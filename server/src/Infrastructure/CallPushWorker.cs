@@ -1,0 +1,110 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Google.Cloud.Firestore;
+using KitchenTable.Domain;
+
+namespace KitchenTable.Infrastructure;
+
+public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients,
+    ILogger<CallPushWorker> logger) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            var listener = access.Database.Collection("calls").WhereEqualTo("state", "ringing")
+                .OrderByDescending("createdAt").Limit(100)
+                .Listen(async (snapshot, ct) =>
+                {
+                    await Task.WhenAll(snapshot.Changes.Select(async change =>
+                    {
+                        for (var attempt = 0; attempt < 3 && !ct.IsCancellationRequested; attempt++)
+                        {
+                            try
+                            {
+                                await Dispatch(change.Document.Reference,
+                                    change.ChangeType == DocumentChange.Type.Removed, ct);
+                                return;
+                            }
+                            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+                            catch (Exception error)
+                            {
+                                logger.LogWarning("Call push attempt failed ({ErrorType}).", error.GetType().Name);
+                                await Task.Delay(TimeSpan.FromSeconds(attempt + 1), ct);
+                            }
+                        }
+                    }));
+                }, stoppingToken);
+            try { await listener.ListenerTask; }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+            catch (Exception error)
+            {
+                logger.LogWarning("Call push listener reconnecting ({ErrorType}).", error.GetType().Name);
+            }
+            finally
+            {
+                try { await listener.StopAsync(CancellationToken.None); }
+                catch (Exception error) { logger.LogDebug("Listener stop completed with {ErrorType}.", error.GetType().Name); }
+            }
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken);
+        }
+    }
+
+    private async Task Dispatch(DocumentReference reference, bool removed, CancellationToken ct)
+    {
+        var call = await reference.GetSnapshotAsync(ct);
+        if (!call.Exists) return;
+        var caller = call.GetValue<long>("caller");
+        var callee = call.GetValue<long>("callee");
+        var state = call.GetValue<string>("state");
+        var created = call.GetValue<Timestamp>("createdAt").ToDateTimeOffset();
+        var now = DateTimeOffset.UtcNow;
+        if (removed)
+        {
+            if (state == "ringing" || created.AddMinutes(2) <= now) return;
+        }
+        else if (!CallPushPolicy.CanRing(caller, callee, state, created, now)) return;
+        var kind = removed ? "call_ended" : "incoming_call";
+        var marker = access.Database.Collection("callPushes").Document(reference.Id + "_" + kind);
+        if ((await marker.GetSnapshotAsync(ct)).Exists) return;
+        var device = access.Database.Collection("subscribers").Document(callee.ToString(CultureInfo.InvariantCulture))
+            .Collection("push").Document("android");
+        var registration = await device.GetSnapshotAsync(ct);
+        if (!registration.Exists) return;
+        var token = registration.GetValue<string>("token");
+        var deadline = removed ? now.AddSeconds(45) : created.AddSeconds(45);
+        var remaining = Math.Clamp((int)(deadline - now).TotalSeconds, 1, 45);
+        using var request = new HttpRequestMessage(HttpMethod.Post,
+            $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
+        request.Content = JsonContent.Create(new
+        {
+            message = new
+            {
+                token,
+                data = new Dictionary<string, string>
+                {
+                    ["type"] = kind, ["id"] = reference.Id,
+                    ["caller"] = caller.ToString(CultureInfo.InvariantCulture),
+                    ["callee"] = callee.ToString(CultureInfo.InvariantCulture),
+                    ["expiresAt"] = deadline.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)
+                },
+                android = new { priority = "high", ttl = $"{remaining}s", collapse_key = reference.Id }
+            }
+        });
+        using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            var error = await response.Content.ReadAsStringAsync(ct);
+            if (error.Contains("UNREGISTERED", StringComparison.Ordinal))
+            {
+                try { await device.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
+                catch (Grpc.Core.RpcException e) when (e.StatusCode == Grpc.Core.StatusCode.FailedPrecondition)
+                { logger.LogDebug("The FCM token was already rotated; retained the newer registration."); }
+            }
+            else throw new HttpRequestException($"FCM returned {(int)response.StatusCode}.");
+        }
+        await marker.SetAsync(new Dictionary<string, object> { ["sentAt"] = FieldValue.ServerTimestamp }, cancellationToken: ct);
+    }
+}

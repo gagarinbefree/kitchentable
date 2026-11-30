@@ -91,7 +91,16 @@ class FirebaseCalls {
               .isBefore(DateTime.now())) {
         _background(_end(id));
       } else if (phase == 'ringing' && data['callee'] == number) {
-        onVideo?.call({'id': id, 'kind': 'ring', 'peer': data['caller']});
+        onVideo?.call({
+          'id': id,
+          'kind': 'ring',
+          'peer': data['caller'],
+          if (created is Timestamp)
+            'expiresAt': created
+                .toDate()
+                .add(const Duration(seconds: 45))
+                .millisecondsSinceEpoch,
+        });
       } else if (phase == 'accepted' &&
           (_outgoing == id || _accepted.contains(id))) {
         onVideo?.call({'id': id, 'kind': 'accepted'});

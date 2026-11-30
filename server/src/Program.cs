@@ -5,6 +5,9 @@ using System.Threading.RateLimiting;
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
+builder.Services.AddHttpClient("fcm", client => client.Timeout = TimeSpan.FromSeconds(8));
+if (builder.Configuration.GetValue<bool>("Firebase:EnableCallPush"))
+    builder.Services.AddHostedService<CallPushWorker>();
 builder.Services.AddRateLimiter(options => options.AddPolicy("turn", context =>
     RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
         _ => new FixedWindowRateLimiterOptions

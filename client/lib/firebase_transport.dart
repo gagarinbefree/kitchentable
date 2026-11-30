@@ -13,6 +13,7 @@ import 'firebase_contacts.dart';
 import 'firebase_identity.dart';
 import 'firebase_history.dart';
 import 'firebase_calls.dart';
+import 'android_calls.dart';
 import 'room_transport.dart';
 
 class FirebaseDirect implements DirectTransport, VideoWire {
@@ -113,6 +114,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     _calls = FirebaseCalls(database, number, turnAccess)
       ..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();
+    unawaited(registerAndroidCalls());
   }
 
   @override

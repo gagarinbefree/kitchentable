@@ -84,6 +84,16 @@ service cloud.firestore {
         && getAfter(messagePath(owner, counter.lastId)).data.sentAt == request.time;
     }
 
+    match /subscribers/{owner}/push/{platform} {
+      allow get: if own(owner) && platform == 'android';
+      allow create, update: if own(owner) && platform == 'android'
+        && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['token', 'updatedAt'])
+        && request.resource.data.token is string
+        && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if own(owner) && platform == 'android';
+    }
     match /subscribers/{owner}/contacts/{peer} {
       allow read: if own(owner);
       allow create: if validContact(request.resource.data)

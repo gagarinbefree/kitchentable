@@ -6,6 +6,7 @@ services:
       Turn__Secret: ${TURN_SECRET:-}
       Firebase__ServiceAccount: ${FIREBASE_SERVICE_ACCOUNT:?}
       Firebase__PrivateKeyFile: /run/secrets/firebase-signing.pem
+      Firebase__EnableCallPush: "true"
       Firebase__NativeProject: ${FIREBASE_NATIVE_PROJECT:?}
     volumes:
       - "${FIREBASE_SIGNING_KEY_HOST:?}:/run/secrets/firebase-signing.pem:ro"

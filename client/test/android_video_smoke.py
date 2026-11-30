@@ -9,6 +9,8 @@ import subprocess
 import time
 import uuid
 from urllib.parse import urlparse
+from xml.etree import ElementTree
+import re
 
 import websockets
 import zxingcpp
@@ -71,7 +73,63 @@ def scan_invite(device):
     raise RuntimeError("No KitchenTable QR on test screen")
 
 
-async def conversation(hub, number, device, *, android_calls, relay):
+def terminate_background_process(device):
+    owner = ui.shell(device, 'am', 'get-current-user').strip()
+    ui.shell(device, 'input', 'keyevent', 'KEYCODE_HOME')
+    time.sleep(1)
+    ui.shell(device, 'am', 'kill', '--user', owner, ui.PACKAGE)
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        rows = ui.shell(device, 'ps', '-A', '-o', 'USER,NAME').splitlines()
+        if not any(row.split()[0].startswith('u' + owner + '_') and
+                   row.split()[-1].split(':')[0] == ui.PACKAGE for row in rows if row.split()):
+            print('Android application process is absent; package is not force-stopped.', flush=True)
+            return
+        time.sleep(.3)
+    raise AssertionError('Android process is still running')
+
+
+def notification_action(device, answer):
+    deadline = time.monotonic() + 30
+    found = False
+    while time.monotonic() < deadline:
+        dump = ui.shell(device, 'dumpsys', 'notification', '--noredact')
+        record = re.search(r'NotificationRecord[^\n]*pkg=' + re.escape(ui.PACKAGE) + r'[^\n]*id=42\b', dump)
+        if record:
+            found = True
+            break
+        time.sleep(.5)
+    if not found:
+        raise AssertionError('FCM did not post the system incoming-call notification')
+    print('FCM system incoming-call notification received with the app process terminated.', flush=True)
+    audio_deadline = time.monotonic() + 3
+    ringing = False
+    while time.monotonic() < audio_deadline:
+        audio = ui.shell(device, 'dumpsys', 'audio')
+        ringing = any('USAGE_NOTIFICATION_RINGTONE' in row and 'state:started' in row for row in audio.splitlines())
+        if ringing: break
+        time.sleep(.2)
+    if not ringing:
+        details = '\n'.join(row for row in audio.splitlines() if 'RINGTONE' in row or 'state:started' in row)
+        raise AssertionError('System ringtone playback was not active: ' + details[-1000:])
+    print('Android audio system is actively playing the incoming-call ringtone.', flush=True)
+    if answer is None: return
+    ui.shell(device, 'cmd', 'statusbar', 'expand-notifications')
+    words = ('Answer', 'Принять', 'Ответить') if answer else ('Decline', 'Отклонить')
+    while time.monotonic() < deadline:
+        raw = ui.shell(device, 'uiautomator dump /sdcard/kt-notification.xml >/dev/null 2>&1; cat /sdcard/kt-notification.xml')
+        start = raw.find('<?xml')
+        if start >= 0:
+            for node in ElementTree.fromstring(raw[start:]).iter('node'):
+                if node.get('package') == 'com.android.systemui' and any(
+                        word in ui.label(node) for word in words) and node.get('enabled') == 'true':
+                    ui.tap(device, node)
+                    return
+        time.sleep(.3)
+    raise AssertionError('System notification action is missing')
+
+
+async def conversation(hub, number, device, *, android_calls, relay, background=False):
     if android_calls:
         await asyncio.to_thread(ui.click, device, "Видеозвонок")
         ring = await asyncio.wait_for(hub.events.get(), 10)
@@ -79,10 +137,15 @@ async def conversation(hub, number, device, *, android_calls, relay):
         call_id = ring['id']
         await hub.invoke('VideoAccept', call_id)
     else:
+        if background:
+            await asyncio.to_thread(terminate_background_process, device)
         call_id = str(uuid.uuid4())
         await hub.invoke("VideoStart", call_id, number)
-        await asyncio.to_thread(ui.click, device, "Принять")
-        accepted = await asyncio.wait_for(hub.events.get(), 12)
+        if background:
+            await asyncio.to_thread(notification_action, device, True)
+        else:
+            await asyncio.to_thread(ui.click, device, "Принять")
+        accepted = await asyncio.wait_for(hub.events.get(), 30 if background else 12)
         assert accepted['kind'] == 'accepted' and accepted['id'] == call_id
 
     servers = await hub.invoke("VideoIce", call_id)
@@ -173,8 +236,10 @@ class FirestoreHub:
         self.events = asyncio.Queue()
         self.pending = {}
         self.seq = 0
+        self.active_call = None
 
     async def invoke(self, target, *args):
+        if target in ('VideoStart', 'VideoAccept'): self.active_call = args[0]
         self.seq += 1
         key = str(self.seq)
         future = self.pending[key] = asyncio.get_running_loop().create_future()
@@ -194,11 +259,69 @@ class FirestoreHub:
                 raise error
             elif "id" in frame:
                 future = self.pending.pop(frame["id"], None)
-                if future is not None:
+                if future is not None and not future.done():
                     if "error" in frame:
                         future.set_exception(RuntimeError(frame["error"]))
                     else:
                         future.set_result(frame.get("result"))
+
+
+async def wait_call_event(hub, call_id, kind):
+    async with asyncio.timeout(25):
+        while True:
+            event = await hub.events.get()
+            if event.get('id') == call_id and event.get('kind') == kind:
+                return
+
+
+def wait_notification_removed(device):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        dump = ui.shell(device, 'dumpsys', 'notification', '--noredact')
+        if not re.search(r'NotificationRecord[^\n]*pkg=' + re.escape(ui.PACKAGE) + r'[^\n]*id=42\b', dump):
+            return
+        time.sleep(.3)
+    raise AssertionError('Cancelled call is still ringing')
+
+
+async def background_actions(hub, android, device, owner, lock_only=False):
+    async def prepare(mode='deny'):
+        await asyncio.to_thread(ui.shell, device, 'cmd', 'appops', 'set', '--user', owner,
+                                ui.PACKAGE, 'USE_FULL_SCREEN_INTENT', mode)
+        await asyncio.to_thread(terminate_background_process, device)
+    try:
+        if not lock_only:
+            await prepare()
+            call_id = str(uuid.uuid4())
+            await hub.invoke('VideoStart', call_id, android)
+            await asyncio.to_thread(notification_action, device, False)
+            await wait_call_event(hub, call_id, 'ended')
+            await asyncio.to_thread(wait_notification_removed, device)
+            print('System decline ended the call without opening Flutter.', flush=True)
+
+            await prepare()
+            call_id = str(uuid.uuid4())
+            await hub.invoke('VideoStart', call_id, android)
+            await asyncio.to_thread(notification_action, device, None)
+            await hub.invoke('VideoEnd', call_id)
+            await asyncio.to_thread(wait_notification_removed, device)
+            print('Caller cancellation stopped the ringing notification.', flush=True)
+
+        await prepare('allow')
+        await asyncio.to_thread(ui.shell, device, 'input', 'keyevent', 'KEYCODE_SLEEP')
+        call_id = str(uuid.uuid4())
+        await hub.invoke('VideoStart', call_id, android)
+        await asyncio.to_thread(ui.displayed, device, 'Входящий видеозвонок')
+        activity = await asyncio.to_thread(ui.shell, device, 'dumpsys', 'activity', 'activities')
+        assert re.search(r'topResumedActivity=.*IncomingCallActivity', activity), 'Lock screen opened an unexpected activity'
+        await asyncio.to_thread(ui.click, device, 'Отклонить')
+        await wait_call_event(hub, call_id, 'ended')
+        print('Locked phone showed the dedicated incoming screen; decline kept conversations closed.', flush=True)
+    finally:
+        await asyncio.to_thread(ui.shell, device, 'cmd', 'appops', 'set', '--user', owner,
+                                ui.PACKAGE, 'USE_FULL_SCREEN_INTENT', 'default')
+        await asyncio.to_thread(ui.shell, device, 'input', 'keyevent', 'KEYCODE_WAKEUP')
+        await asyncio.to_thread(ui.shell, device, 'wm', 'dismiss-keyguard')
 
 
 async def run_firebase(args):
@@ -218,11 +341,24 @@ async def run_firebase(args):
         qr = await asyncio.to_thread(scan_invite, device)
         android = await hub.invoke('AcceptInvite', qr)
         print(f'QR accepted: Android {android}', flush=True)
-        await asyncio.to_thread(ui.displayed, device, f'Абонент {peer}')
-        await conversation(hub, android, device, android_calls=False, relay=args.relay)
+        if args.actions_only or args.lock_only:
+            return await background_actions(hub, android, device, owner, lock_only=args.lock_only)
+        if args.background:
+            await asyncio.to_thread(ui.shell, device, 'cmd', 'appops', 'set', '--user', owner,
+                                    ui.PACKAGE, 'USE_FULL_SCREEN_INTENT', 'deny')
+        try:
+            await conversation(hub, android, device, android_calls=False, relay=args.relay,
+                               background=args.background)
+        finally:
+            if args.background:
+                await asyncio.to_thread(ui.shell, device, 'cmd', 'appops', 'set', '--user', owner,
+                                        ui.PACKAGE, 'USE_FULL_SCREEN_INTENT', 'default')
         await asyncio.to_thread(ui.open_existing, device, str(peer))
         await conversation(hub, android, device, android_calls=True, relay=args.relay)
     finally:
+        if hub.active_call is not None:
+            try: await asyncio.wait_for(hub.invoke('VideoEnd', hub.active_call), 6)
+            except Exception: pass
         listener.cancel()
         await asyncio.gather(listener, return_exceptions=True)
         process.terminate()
@@ -260,6 +396,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('device')
     parser.add_argument('--server', default='http://192.168.31.84:8787')
+    parser.add_argument('--lock-only', action='store_true', help='Check only the dedicated incoming screen on the sleeping phone')
+    parser.add_argument('--actions-only', action='store_true', help='Check ringtone, system decline, caller cancel and locked screen without media')
+    parser.add_argument('--background', action='store_true', help='Kill the Android process normally, receive and accept a real FCM call')
     parser.add_argument('--firebase-config', help='Public Firebase Android configuration JSON; use direct Firestore signaling')
     parser.add_argument('--relay', action='store_true', help='Exchange only TURN relay candidates')
     asyncio.run(run(parser.parse_args()))

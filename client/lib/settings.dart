@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'update_page.dart';
+import 'android_calls.dart';
 
 const _themeKey = 'appearance.spectrumTheme';
 final themePreferencesProvider = Provider((ref) => SharedPreferencesAsync());
@@ -135,6 +136,12 @@ class SettingsPage extends ConsumerWidget {
                 context,
                 MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
               ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.notifications_active_outlined),
+              title: const Text('Входящие звонки'),
+              subtitle: const Text('Разрешения звука и экрана вызова Android'),
+              onTap: openAndroidCallSettings,
             ),
             SegmentedButton<ThemeMode>(
               segments: const [
