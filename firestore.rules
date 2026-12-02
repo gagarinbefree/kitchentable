@@ -84,6 +84,20 @@ service cloud.firestore {
         && getAfter(messagePath(owner, counter.lastId)).data.sentAt == request.time;
     }
 
+    // Each recipient advances two private cursors backed by the sender's immutable send record.
+    match /subscribers/{sender}/receipts/{recipient}/progress/{kind} {
+      function validReceipt(data) {
+        let proof = get(sentPath(sender, data.token)).data;
+        return own(recipient) && sender != recipient && kind in ['delivered', 'read']
+          && data.keys().hasOnly(['id', 'token']) && data.id is int && data.id > 0
+          && data.token is string && data.token.matches('^[0-9a-f-]{36}$')
+          && proof.id == data.id && proof.recipient == me();
+      }
+      allow read: if own(sender) || own(recipient);
+      allow create: if validReceipt(request.resource.data);
+      allow update: if validReceipt(request.resource.data) && request.resource.data.id > resource.data.id;
+    }
+
     match /subscribers/{owner}/push/{platform} {
       allow get: if own(owner) && platform == 'android';
       allow create, update: if own(owner) && platform == 'android'

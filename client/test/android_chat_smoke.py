@@ -136,6 +136,16 @@ def send(device, text):
     wait_for(device, lambda n: n.get("class") != "android.widget.EditText" and text in label(n), text)
 
 
+def outgoing_status(device, message, expected):
+    statuses = {'Отправляется', 'Отправлено', 'Доставлено', 'Прочитано'}
+
+    def matches(node):
+        labels = {line for child in node.iter('node') for line in label(child).splitlines()}
+        return message in labels and labels.intersection(statuses) == {expected}
+
+    wait_for(device, matches, f'{message}: {expected}')
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("first")
@@ -189,8 +199,16 @@ if __name__ == "__main__":
         print("Private reply: OK", flush=True)
         stop(b, peer_user)
         send(a, missed)
+        outgoing_status(a, missed, 'Отправлено')
         if launch(b, peer_user) != bob:
             raise AssertionError("Subscriber number changed after relaunch")
+        displayed(b, missed)
+        show(a, owner)
+        outgoing_status(a, missed, 'Доставлено')
+        show(b, peer_user)
         open_existing(b, alice)
         displayed(b, missed)
+        show(a, owner)
+        outgoing_status(a, missed, 'Прочитано')
+        print("Sender observed sent, delivered and read on the same message.", flush=True)
         print(f"Catch-up: OK. Persistence marker: {missed}", flush=True)

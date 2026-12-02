@@ -2,6 +2,15 @@ import 'package:flutter/foundation.dart';
 import 'package:kitchentable/room_transport.dart';
 
 class DirectFake implements DirectTransport {
+  @override
+  Stream<ReceiptProgress> watchReceipts(int owner, int peer) =>
+      Stream.value(const ReceiptProgress());
+  final confirmations = <(int, ReceiptKind)>[];
+  @override
+  Future<void> acknowledge(Message message, ReceiptKind kind) async {
+    confirmations.add((message.id, kind));
+  }
+
   final rows = <Message>[];
   late VoidCallback changed;
   final recipients = <int>[];
@@ -36,12 +45,20 @@ class DirectFake implements DirectTransport {
   Future<List<Message>> history(int after) async =>
       rows.where((m) => m.id > after).toList();
   @override
-  Future<void> sendTo(int number, String token, String text) async {
+  Future<int> sendTo(int number, String token, String text) async {
     recipients.add(number);
     rows.add(
-      Message(rows.length + 1, 100001, text, DateTime(2026), recipient: number),
+      Message(
+        rows.length + 1,
+        100001,
+        text,
+        DateTime(2026),
+        recipient: number,
+        token: token,
+      ),
     );
     changed();
+    return rows.last.id;
   }
 
   @override

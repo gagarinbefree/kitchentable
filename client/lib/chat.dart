@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'room_transport.dart';
 import 'firebase_transport.dart';
 import 'unread.dart';
+import 'message_receipts.dart';
 
 final credentialProvider = Provider<String>(
   (ref) => throw StateError('Missing device credential'),
@@ -17,6 +18,13 @@ final directChatProvider = NotifierProvider<DirectChat, ChatState>(
   DirectChat.new,
 );
 
+final messageReceiptsProvider = StreamProvider.autoDispose
+    .family<ReceiptProgress, int>((ref, peer) {
+      final owner = ref.watch(directChatProvider.select((s) => s.number));
+      if (owner == null) return const Stream.empty();
+      return ref.watch(directTransportProvider).watchReceipts(owner, peer);
+    });
+
 enum Connection { connecting, online, offline }
 
 class ChatState {
@@ -25,8 +33,13 @@ class ChatState {
     this.connection, [
     this.number,
     this.contacts = const [],
+    this.outbox = const [],
   ]);
+  final List<Message> outbox;
   final List<int> contacts;
+
+  ChatState withOutbox(List<Message> items) =>
+      ChatState(messages, connection, number, contacts, items);
   final int? number;
   final List<Message> messages;
   final Connection connection;
@@ -34,6 +47,7 @@ class ChatState {
 
 class DirectChat extends Notifier<ChatState> {
   late DirectTransport _transport;
+  late ReceiptWriter _receipts;
   Timer? _retry;
   int _session = 0;
   bool _ready = false;
@@ -43,6 +57,8 @@ class DirectChat extends Notifier<ChatState> {
   @override
   ChatState build() {
     _transport = ref.watch(directTransportProvider);
+    _receipts = ReceiptWriter(_transport.acknowledge);
+    ref.onDispose(_receipts.dispose);
     _retry = Timer(Duration.zero, _connect);
     ref.onDispose(() {
       _session++;
@@ -69,6 +85,7 @@ class DirectChat extends Notifier<ChatState> {
         state.connection,
         number,
         state.contacts,
+        state.outbox,
       );
       _ready = true;
       await _refresh(session);
@@ -88,6 +105,7 @@ class DirectChat extends Notifier<ChatState> {
       Connection.offline,
       state.number,
       state.contacts,
+      state.outbox,
     );
     unawaited(_transport.close());
     _retry = Timer(const Duration(seconds: 2), _connect);
@@ -111,11 +129,21 @@ class DirectChat extends Notifier<ChatState> {
         if (page.isNotEmpty ||
             state.connection != Connection.online ||
             !listEquals(state.contacts, contacts)) {
+          final saved = {
+            for (final m in page)
+              if (m.sender == state.number) m.token,
+          };
+          for (final m in page) {
+            if (m.recipient == state.number) {
+              _receipts.advance(m, ReceiptKind.delivered);
+            }
+          }
           state = ChatState(
             [...current, ...page],
             Connection.online,
             state.number,
             contacts,
+            state.outbox.where((m) => !saved.contains(m.token)).toList(),
           );
         }
         if (page.length == 200) {
@@ -148,10 +176,50 @@ class DirectChat extends Notifier<ChatState> {
     await refreshInbox();
   }
 
+  void markRead(Message message) {
+    if (message.recipient == state.number) {
+      _receipts.advance(message, ReceiptKind.read);
+    }
+  }
+
   Future<void> sendTo(int number, String text, String token) async {
     if (!_ready) throw const FormatException('Disconnected');
     final session = _session;
-    await _transport.sendTo(number, token, text);
-    unawaited(_refresh(session));
+    final owner = state.number!;
+    if (!state.messages.any((m) => m.sender == owner && m.token == token) &&
+        !state.outbox.any((m) => m.token == token)) {
+      state = state.withOutbox([
+        ...state.outbox,
+        Message(
+          0,
+          owner,
+          text,
+          DateTime.now(),
+          recipient: number,
+          token: token,
+        ),
+      ]);
+    }
+    try {
+      final id = await _transport.sendTo(number, token, text);
+      if (!ref.mounted) return;
+      if (state.outbox.any((m) => m.token == token)) {
+        state = state.withOutbox([
+          for (final m in state.outbox)
+            if (m.token == token)
+              Message(id, owner, text, m.time, recipient: number, token: token)
+            else
+              m,
+        ]);
+      }
+      unawaited(_refresh(session));
+    } on Exception {
+      if (ref.mounted) {
+        state = state.withOutbox(
+          state.outbox.where((m) => m.token != token).toList(),
+        );
+      }
+      rethrow;
+    }
   }
 }

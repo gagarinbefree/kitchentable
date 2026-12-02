@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,14 +22,72 @@ class RetryTransport extends DirectFake {
   }
 
   @override
-  Future<void> sendTo(int number, String token, String text) async {
+  Future<int> sendTo(int number, String token, String text) async {
     tokens.add(token);
     if (tokens.length == 1) throw Exception('ack lost');
-    await super.sendTo(number, token, text);
+    return super.sendTo(number, token, text);
   }
 }
 
+class SlowTransport extends DirectFake {
+  final allowSend = Completer<void>();
+  final receipts = StreamController<ReceiptProgress>.broadcast();
+  @override
+  Stream<ReceiptProgress> watchReceipts(int owner, int peer) => receipts.stream;
+  @override
+  Future<int> sendTo(int number, String token, String text) async {
+    await allowSend.future;
+    return super.sendTo(number, token, text);
+  }
+
+  bool holdHistory = true;
+  @override
+  Future<List<Message>> history(int after) async =>
+      holdHistory ? [] : super.history(after);
+}
+
 void main() {
+  testWidgets(
+    'a single outgoing bubble advances only on recipient confirmations',
+    (tester) async {
+      final direct = SlowTransport();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [directTransportProvider.overrideWithValue(direct)],
+          child: const MyApp(home: ChatPage(peer: 100002)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pumpAndSettle();
+      Finder status(String label) =>
+          find.byWidgetPredicate((w) => w is Icon && w.semanticLabel == label);
+      await tester.enterText(find.byType(TextField), 'hello');
+      await tester.pump();
+      await tester.tap(find.text('Отправить'));
+      await tester.pump();
+      expect(status('Отправляется'), findsOneWidget);
+      direct.allowSend.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('hello'), findsOneWidget);
+      expect(status('Отправлено'), findsOneWidget);
+      direct.holdHistory = false;
+      direct.changed();
+      direct.receipts.add(const ReceiptProgress(delivered: 1));
+      await tester.pumpAndSettle();
+      expect(status('Доставлено'), findsOneWidget);
+      final deliveredColor = tester.widget<Icon>(status('Доставлено')).color;
+      direct.receipts.add(const ReceiptProgress(delivered: 1, read: 1));
+      await tester.pumpAndSettle();
+      expect(status('Прочитано'), findsOneWidget);
+      expect(
+        tester.widget<Icon>(status('Прочитано')).color,
+        isNot(deliveredColor),
+      );
+      expect(find.text('hello'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await direct.receipts.close();
+    },
+  );
   testWidgets(
     'retry uses the same token; push and reconnect load missing messages',
     (tester) async {
