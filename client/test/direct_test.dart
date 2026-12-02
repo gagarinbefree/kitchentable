@@ -1,4 +1,4 @@
-import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
@@ -77,6 +77,26 @@ void main() {
       await tester.tap(find.text('Абонент 100002'));
       await tester.pumpAndSettle();
       expect(find.text('Абонент 100002'), findsOneWidget);
+      final button = find.descendant(
+        of: find.widgetWithText(FilledButton, 'Отправить'),
+        matching: find.byType(Material),
+      );
+      void expectAlignedComposer() {
+        final outline = InputDecorator.containerOf(
+          tester.element(find.byType(EditableText)),
+        )!;
+        final bounds = outline.localToGlobal(Offset.zero) & outline.size;
+        expect(bounds.top, closeTo(tester.getRect(button).top, 0.01));
+        expect(bounds.bottom, closeTo(tester.getRect(button).bottom, 0.01));
+      }
+
+      expectAlignedComposer();
+      await tester.enterText(
+        find.byType(TextField),
+        'Первая строка\nВторая строка',
+      );
+      await tester.pumpAndSettle();
+      expectAlignedComposer();
       await tester.enterText(
         find.byWidgetPredicate((w) => w is EditableText && !w.readOnly),
         'Только тебе',
