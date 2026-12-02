@@ -69,6 +69,14 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/fonts/readme.txt
+  fonts:
+    - family: ZX Spectrum-7
+      fonts:
+        - asset: assets/fonts/zx_spectrum-7.ttf
+        - asset: assets/fonts/zx_spectrum-7_bold.ttf
+          weight: 700
 
   # To add assets to your application, add an assets section, like this:
   # assets:

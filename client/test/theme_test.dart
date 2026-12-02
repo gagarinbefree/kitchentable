@@ -56,6 +56,14 @@ void main() {
         expect(find.text('Тема ZX Spectrum'), findsNothing);
         final theme = Theme.of(tester.element(find.byType(SettingsPage)));
         expect(theme.colorScheme.surface, expected);
+        for (final style in [
+          theme.textTheme.titleLarge,
+          theme.textTheme.bodyMedium,
+          theme.textTheme.labelLarge,
+          theme.primaryTextTheme.bodyLarge,
+        ]) {
+          expect(style!.fontFamily, 'ZX Spectrum-7');
+        }
         final defaults = ThemeData(colorScheme: theme.colorScheme);
         expect(
           theme.textTheme.bodyMedium!.fontSize,

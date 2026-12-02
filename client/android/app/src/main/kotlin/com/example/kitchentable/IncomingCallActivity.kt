@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -35,6 +36,9 @@ class IncomingCallActivity : Activity() {
         Log.d("KitchenTableCalls", "Incoming-call screen opened")
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        val fontDir = "flutter_assets/assets/fonts"
+        val regular = Typeface.createFromAsset(assets, "$fontDir/zx_spectrum-7.ttf")
+        val bold = Typeface.createFromAsset(assets, "$fontDir/zx_spectrum-7_bold.ttf")
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -42,19 +46,23 @@ class IncomingCallActivity : Activity() {
         }
         layout.addView(TextView(this).apply {
             text = "Входящий видеозвонок"
+            typeface = bold
             textSize = 24f
             gravity = Gravity.CENTER
         })
         layout.addView(TextView(this).apply {
             text = "Абонент ${CallNotifications.caller(this@IncomingCallActivity)}"
+            typeface = regular
             textSize = 20f
             gravity = Gravity.CENTER
         })
         layout.addView(Button(this).apply {
+            typeface = regular
             text = "Принять"
             setOnClickListener { accept() }
         })
         layout.addView(Button(this).apply {
+            typeface = regular
             text = "Отклонить"
             setOnClickListener {
                 sendBroadcast(Intent(this@IncomingCallActivity, CallActionReceiver::class.java).putExtras(intent))
