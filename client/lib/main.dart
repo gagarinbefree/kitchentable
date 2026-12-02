@@ -171,6 +171,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return byTime;
         });
     final colors = Theme.of(context).colorScheme;
+    final textStyle = Theme.of(context).textTheme.bodyLarge!;
+    final lineHeight =
+        MediaQuery.textScalerOf(context).scale(textStyle.fontSize!) *
+        (textStyle.height ?? 1.0);
+    final composerHeight = max(40.0, lineHeight + 8);
     final status = switch (chat.connection) {
       Connection.connecting => 'Подключение…',
       Connection.online => 'На связи',
@@ -266,18 +271,25 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Expanded(
                         child: TextField(
                           controller: _draft,
-                          decoration: const InputDecoration(
+                          textAlignVertical: TextAlignVertical.center,
+                          decoration: InputDecoration(
+                            constraints: BoxConstraints.tightFor(
+                              height: composerHeight,
+                            ),
+                            isDense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                            ),
                             hintText: 'Сообщение',
-                            border: OutlineInputBorder(),
+                            border: const OutlineInputBorder(),
                             counterText: '',
                           ),
-                          minLines: 1,
-                          maxLines: 5,
+                          expands: true,
+                          maxLines: null,
                           maxLength: 2000,
                         ),
                       ),
@@ -285,6 +297,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ValueListenableBuilder<TextEditingValue>(
                         valueListenable: _draft,
                         builder: (context, value, _) => FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: Size(64, composerHeight),
+                          ),
                           onPressed: value.text.trim().isEmpty || _sending
                               ? null
                               : _send,
