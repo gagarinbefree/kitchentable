@@ -142,6 +142,40 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     return snapshot.docs.map((doc) => firebaseMessage(doc.data())).toList();
   }
 
+  CollectionReference<Map<String, dynamic>> _progress(
+    int sender,
+    int recipient,
+  ) => FirebaseFirestore.instance
+      .collection('subscribers')
+      .doc('$sender')
+      .collection('receipts')
+      .doc('$recipient')
+      .collection('progress');
+
+  @override
+  Stream<ReceiptProgress> watchReceipts(int owner, int peer) =>
+      _progress(owner, peer).snapshots().map((snapshot) {
+        final ids = {
+          for (final doc in snapshot.docs) doc.id: doc.data()['id'] as int,
+        };
+        return ReceiptProgress(
+          delivered: ids['delivered'] ?? 0,
+          read: ids['read'] ?? 0,
+        );
+      });
+
+  @override
+  Future<void> acknowledge(Message message, ReceiptKind kind) async {
+    if (message.recipient != number || message.token == null) return;
+    final reference = _progress(message.sender, number).doc(kind.name);
+    await database.runTransaction((tx) async {
+      final previous = await tx.get(reference);
+      if ((previous.data()?['id'] as int? ?? 0) < message.id) {
+        tx.set(reference, {'id': message.id, 'token': message.token});
+      }
+    });
+  }
+
   DocumentReference<Map<String, dynamic>> _contact(int owner, int peer) =>
       database
           .collection('subscribers')
@@ -256,7 +290,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   }
 
   @override
-  Future<void> sendTo(int peer, String token, String text) async {
+  Future<int> sendTo(int peer, String token, String text) async {
     final body = text.trim();
     if (peer <= 0 ||
         peer == number ||
@@ -268,17 +302,17 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final subscriber = database.collection('subscribers').doc('$number');
     final request = subscriber.collection('sent').doc(token);
     final counter = database.collection('system').doc('messageCounter');
-    for (var attempt = 0; attempt < 5; attempt++) {
+    for (var attempt = 0; ; attempt++) {
       int? proposedId;
       try {
-        await database.runTransaction((transaction) async {
+        return await database.runTransaction((transaction) async {
           final previous = await transaction.get(request);
           if (previous.exists) {
             final data = previous.data()!;
             if (data['recipient'] != peer || data['body'] != body) {
               throw const FormatException('Conflicting message token');
             }
-            return;
+            return data['id'] as int;
           }
           final first = await transaction.get(_contact(number, peer));
           final state = await transaction.get(counter);
@@ -312,8 +346,8 @@ class FirebaseDirect implements DirectTransport, VideoWire {
             data,
           );
           transaction.update(_contact(peer, number), {'hidden': false});
+          return id;
         });
-        return;
       } on FirebaseException catch (error) {
         if (error.code != 'permission-denied' || attempt == 4) rethrow;
         final previous = await request.get(
@@ -324,7 +358,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           if (data['recipient'] != peer || data['body'] != body) {
             throw const FormatException('Conflicting message token');
           }
-          return;
+          return data['id'] as int;
         }
         final latest = await counter.get(
           const GetOptions(source: Source.server),

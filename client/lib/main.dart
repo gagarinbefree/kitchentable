@@ -84,11 +84,46 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   late final UnreadLedger _unread;
   late final AppLifecycleListener _lifecycle;
   bool _currentRoute = false;
+  final _listKey = GlobalKey();
+  final _scroll = ScrollController();
+  final _incoming = <int, (BuildContext, Message)>{};
+  bool _readCheckScheduled = false;
+
+  void _checkVisibleMessages() {
+    if (_readCheckScheduled) return;
+    _readCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _readCheckScheduled = false;
+      if (!mounted ||
+          !_currentRoute ||
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        return;
+      }
+      final viewport =
+          _listKey.currentContext?.findRenderObject() as RenderBox?;
+      if (viewport == null || !viewport.hasSize) return;
+      final bounds = viewport.localToGlobal(Offset.zero) & viewport.size;
+      _incoming.removeWhere((_, item) => !item.$1.mounted);
+      Message? latest;
+      for (final (context, message) in _incoming.values) {
+        final box = context.findRenderObject() as RenderBox?;
+        if (box == null || !box.attached || !box.hasSize) continue;
+        if (bounds.overlaps(box.localToGlobal(Offset.zero) & box.size) &&
+            (latest == null || latest.id < message.id)) {
+          latest = message;
+        }
+      }
+      if (latest != null) {
+        ref.read(directChatProvider.notifier).markRead(latest);
+      }
+    });
+  }
 
   @override
   void initState() {
     super.initState();
     _unread = ref.read(unreadProvider);
+    _scroll.addListener(_checkVisibleMessages);
     _lifecycle = AppLifecycleListener(
       onStateChange: (_) => _updateVisibility(),
     );
@@ -107,6 +142,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     if (_currentRoute &&
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
       _unread.showConversation(widget.peer);
+      _checkVisibleMessages();
+      WidgetsBinding.instance.ensureVisualUpdate();
     } else {
       _unread.hideConversation(widget.peer);
     }
@@ -116,6 +153,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   void dispose() {
     _lifecycle.dispose();
     _unread.hideConversation(widget.peer);
+    _scroll.dispose();
     _draft.dispose();
     super.dispose();
   }
@@ -150,6 +188,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
     final owner = chat.number;
+    final progress = owner == null
+        ? const ReceiptProgress()
+        : ref.watch(messageReceiptsProvider(peer)).value ??
+              const ReceiptProgress();
     final directions = [
       if (owner != null)
         for (final outgoing in [false, true])
@@ -162,6 +204,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ...chat.messages.where(
             (row) => row.sender == peer || row.recipient == peer,
           ),
+          ...chat.outbox.where((m) => m.recipient == peer),
           for (final history in directions) ...?history.value,
         ]..sort((a, b) {
           final byTime = a.time.compareTo(b.time);
@@ -239,6 +282,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           ),
                         )
                       : ListView.builder(
+                          key: _listKey,
+                          controller: _scroll,
                           reverse: true,
                           padding: const EdgeInsets.all(16),
                           itemCount: entries.length,
@@ -249,10 +294,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             }
                             final message = entry as Message;
                             final mine = message.sender == chat.number;
-                            return _Bubble(
+                            final bubble = _Bubble(
+                              status: mine ? progress.status(message.id) : null,
                               message: message,
                               mine: mine,
                               author: mine ? (names[null] ?? 'Вы') : peerName,
+                            );
+                            if (mine) return bubble;
+                            return Builder(
+                              key: ValueKey(message.id),
+                              builder: (context) {
+                                _incoming[message.id] = (context, message);
+                                _checkVisibleMessages();
+                                return bubble;
+                              },
                             );
                           },
                         ),
@@ -360,12 +415,38 @@ class _CallBubble extends StatelessWidget {
   }
 }
 
+class _StatusIcon extends StatelessWidget {
+  const _StatusIcon({required this.status, required this.ink});
+  final MessageStatus status;
+  final Color ink;
+
+  @override
+  Widget build(BuildContext context) {
+    final (icon, label) = switch (status) {
+      MessageStatus.sending => (Icons.schedule, 'Отправляется'),
+      MessageStatus.sent => (Icons.done, 'Отправлено'),
+      MessageStatus.delivered => (Icons.done_all, 'Доставлено'),
+      MessageStatus.read => (Icons.done_all, 'Прочитано'),
+    };
+    return Icon(
+      icon,
+      semanticLabel: label,
+      size: 16,
+      color: status == MessageStatus.read
+          ? const Color(0xFF00FFFF)
+          : ink.withValues(alpha: .65),
+    );
+  }
+}
+
 class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.message,
     required this.mine,
     required this.author,
+    required this.status,
   });
+  final MessageStatus? status;
   final String author;
   final Message message;
   final bool mine;
@@ -400,10 +481,21 @@ class _Bubble extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '$author · $clock',
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: ink),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        '$author · $clock',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: ink),
+                      ),
+                    ),
+                    if (status != null) ...[
+                      const SizedBox(width: 4),
+                      _StatusIcon(status: status!, ink: ink),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 3),
                 SelectionArea(

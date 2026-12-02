@@ -16,6 +16,7 @@ class Message implements ChatEntry {
     this.text,
     this.time, {
     required this.recipient,
+    this.token,
   });
   factory Message.fromJson(Map<String, dynamic> json) => Message(
     json['id'] as int,
@@ -23,7 +24,9 @@ class Message implements ChatEntry {
     json['body'] as String,
     DateTime.parse(json['sentAt'] as String).toLocal(),
     recipient: json['recipient'] as int,
+    token: json['token'] as String?,
   );
+  final String? token;
   final int recipient;
   final int id;
   final int sender;
@@ -32,7 +35,26 @@ class Message implements ChatEntry {
   final DateTime time;
 }
 
+enum ReceiptKind { delivered, read }
+
+enum MessageStatus { sending, sent, delivered, read }
+
+class ReceiptProgress {
+  const ReceiptProgress({this.delivered = 0, this.read = 0});
+  final int delivered;
+  final int read;
+
+  MessageStatus status(int id) {
+    if (id == 0) return MessageStatus.sending;
+    if (id <= read) return MessageStatus.read;
+    if (id <= delivered) return MessageStatus.delivered;
+    return MessageStatus.sent;
+  }
+}
+
 abstract interface class DirectTransport {
+  Stream<ReceiptProgress> watchReceipts(int owner, int peer);
+  Future<void> acknowledge(Message message, ReceiptKind kind);
   Future<void> connect(VoidCallback onMessage, VoidCallback onClose);
   Future<List<Message>> history(int after);
   Future<void> close();
@@ -42,7 +64,7 @@ abstract interface class DirectTransport {
   Future<int> previewInvite(String token);
   Future<int> acceptInvite(String token);
   Future<void> hideContact(int peer);
-  Future<void> sendTo(int number, String token, String text);
+  Future<int> sendTo(int number, String token, String text);
 }
 
 abstract interface class VideoWire {

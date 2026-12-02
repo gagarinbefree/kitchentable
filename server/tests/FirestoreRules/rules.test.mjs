@@ -91,6 +91,27 @@ async function startCall(db, caller = a, callee = b, id = callId) {
   return batch.commit();
 }
 
+test('only the recipient can acknowledge a committed message to the sender', async () => {
+  const id = await send(client(a));
+  for (const kind of ['delivered', 'read']) {
+    const path = `subscribers/${a}/receipts/${b}/progress/${kind}`;
+    const value = { id, token };
+    await assertFails(setDoc(doc(client(a), path), value));
+    await assertFails(setDoc(doc(client(c), path), value));
+    await assertFails(setDoc(doc(client(b), path), { id: id + 1, token }));
+    await assertFails(setDoc(doc(client(b), path + 'x'), value));
+    await assertFails(setDoc(doc(client(c), path.replace('/' + b + '/', '/' + c + '/')), value));
+    await assertSucceeds(setDoc(doc(client(b), path), value));
+    await assertSucceeds(getDoc(doc(client(a), path)));
+    await assertFails(getDoc(doc(client(c), path)));
+    await assertFails(deleteDoc(doc(client(b), path)));
+    await assertFails(updateDoc(doc(client(b), path), { id: 0 }));
+  }
+  const progress = `subscribers/${a}/receipts/${b}/progress`;
+  await assertSucceeds(getDocs(collection(client(a), progress)));
+  await assertFails(getDocs(collection(client(c), progress)));
+});
+
 test('contact lists, installation credentials and QR pointers stay private', async () => {
   const db = client(a);
   await assertSucceeds(getDocs(collection(db, `subscribers/${a}/contacts`)));
