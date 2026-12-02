@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, writeBatch,
-  runTransaction, serverTimestamp, onSnapshot } from 'firebase/firestore';
+  runTransaction, serverTimestamp, onSnapshot, query, where } from 'firebase/firestore';
 
 let environment;
 const a = 100001, b = 100004, c = 100009;
@@ -173,6 +173,33 @@ test('calls require mutual visibility and acceptance before signaling', async ()
   await assertFails(startCall(client(a), a, b, '33333333-3333-4333-8333-333333333333'));
   await assertSucceeds(updateDoc(doc(client(b), call), { state: 'ended', endedAt: serverTimestamp() }));
   await assertFails(setDoc(doc(client(a), `${call}/signals/late`), signal));
+});
+
+test('call history query is private and only the ringing callee can decline', async () => {
+  await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
+  await startCall(client(a));
+  for (const participant of [a, b, c]) {
+    const pair = query(collection(client(participant), 'calls'),
+      where('caller', '==', a), where('callee', '==', b));
+    if (participant === c) await assertFails(getDocs(pair));
+    else assert.equal((await assertSucceeds(getDocs(pair))).size, 1);
+  }
+  await assertFails(getDocs(collection(client(a), 'calls')));
+  const decline = { state: 'ended', endedAt: serverTimestamp(), declined: true };
+  await assertFails(updateDoc(doc(client(a), 'calls/' + callId), decline));
+  await assertSucceeds(updateDoc(doc(client(b), 'calls/' + callId), decline));
+  await assertFails(updateDoc(doc(client(b), 'calls/' + callId), { connectedAt: serverTimestamp() }));
+});
+
+test('connection time is server-stamped once after acceptance', async () => {
+  await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
+  await startCall(client(a));
+  const call = doc(client(a), 'calls/' + callId);
+  await assertFails(updateDoc(call, { connectedAt: serverTimestamp() }));
+  await updateDoc(doc(client(b), 'calls/' + callId), { state: 'accepted', acceptedAt: serverTimestamp() });
+  await assertFails(updateDoc(call, { connectedAt: new Date(0) }));
+  await assertSucceeds(updateDoc(call, { connectedAt: serverTimestamp() }));
+  await assertFails(updateDoc(call, { connectedAt: serverTimestamp() }));
 });
 
 test('a participant can refresh or release only their own call slot', async () => {

@@ -342,7 +342,14 @@ async def run_firebase(args):
         android = await hub.invoke('AcceptInvite', qr)
         print(f'QR accepted: Android {android}', flush=True)
         if args.actions_only or args.lock_only:
-            return await background_actions(hub, android, device, owner, lock_only=args.lock_only)
+            await background_actions(hub, android, device, owner, lock_only=args.lock_only)
+            await asyncio.to_thread(ui.launch, device, owner, cold=True)
+            await asyncio.to_thread(ui.open_existing, device, str(peer))
+            await asyncio.to_thread(ui.displayed, device, 'Входящий звонок · Отклонён')
+            if not args.lock_only:
+                await asyncio.to_thread(ui.displayed, device, 'Входящий звонок · Пропущен')
+            print('Call history after cold start verified.', flush=True)
+            return
         if args.background:
             await asyncio.to_thread(ui.shell, device, 'cmd', 'appops', 'set', '--user', owner,
                                     ui.PACKAGE, 'USE_FULL_SCREEN_INTENT', 'deny')
@@ -355,6 +362,10 @@ async def run_firebase(args):
                                         ui.PACKAGE, 'USE_FULL_SCREEN_INTENT', 'default')
         await asyncio.to_thread(ui.open_existing, device, str(peer))
         await conversation(hub, android, device, android_calls=True, relay=args.relay)
+        for direction in ['Входящий', 'Исходящий']:
+            pattern = re.compile(direction + r' звонок · \d+:\d{2}')
+            await asyncio.to_thread(ui.wait_for, device, lambda node: pattern.search(ui.label(node)), direction)
+        print('Both call directions have conversation durations in chat.', flush=True)
     finally:
         if hub.active_call is not None:
             try: await asyncio.wait_for(hub.invoke('VideoEnd', hub.active_call), 6)

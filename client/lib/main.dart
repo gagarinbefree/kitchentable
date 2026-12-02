@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'call_history.dart';
 import 'inbox.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
@@ -148,9 +149,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final names = ref.watch(profileNamesProvider);
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
-    final messages = chat.messages
-        .where((row) => row.sender == peer || row.recipient == peer)
-        .toList();
+    final owner = chat.number;
+    final directions = [
+      if (owner != null)
+        for (final outgoing in [false, true])
+          ref.watch(
+            callHistoryProvider((owner: owner, peer: peer, outgoing: outgoing)),
+          ),
+    ];
+    final entries =
+        <ChatEntry>[
+          ...chat.messages.where(
+            (row) => row.sender == peer || row.recipient == peer,
+          ),
+          for (final history in directions) ...?history.value,
+        ]..sort((a, b) {
+          final byTime = a.time.compareTo(b.time);
+          if (byTime == 0 && a is Message && b is Message) {
+            return a.id.compareTo(b.id);
+          }
+          return byTime;
+        });
     final colors = Theme.of(context).colorScheme;
     final status = switch (chat.connection) {
       Connection.connecting => 'Подключение…',
@@ -206,7 +225,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: messages.isEmpty
+                  child: entries.isEmpty
                       ? Center(
                           child: Text(
                             chat.connection == Connection.online
@@ -217,10 +236,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       : ListView.builder(
                           reverse: true,
                           padding: const EdgeInsets.all(16),
-                          itemCount: messages.length,
+                          itemCount: entries.length,
                           itemBuilder: (context, index) {
-                            final message =
-                                messages[messages.length - 1 - index];
+                            final entry = entries[entries.length - 1 - index];
+                            if (entry is CallEntry) {
+                              return _CallBubble(call: entry);
+                            }
+                            final message = entry as Message;
                             final mine = message.sender == chat.number;
                             return _Bubble(
                               message: message,
@@ -231,6 +253,8 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ),
                 ),
                 const Divider(height: 1),
+                if (directions.any((history) => history.hasError))
+                  const Text('Не удалось загрузить историю звонков'),
                 if (_sendFailed)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
@@ -272,6 +296,48 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CallBubble extends StatelessWidget {
+  const _CallBubble({required this.call});
+  final CallEntry call;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(call.time),
+      alwaysUse24HourFormat: true,
+    );
+    return Align(
+      alignment: call.outgoing ? Alignment.centerRight : Alignment.centerLeft,
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                call.outgoing ? Icons.north_east : Icons.south_west,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(call.label),
+                    Text(time, style: theme.textTheme.labelSmall),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),

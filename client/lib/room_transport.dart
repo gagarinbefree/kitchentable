@@ -5,7 +5,11 @@ const chatServer = String.fromEnvironment(
   defaultValue: 'http://192.168.31.84:8787',
 );
 
-class Message {
+abstract interface class ChatEntry {
+  DateTime get time;
+}
+
+class Message implements ChatEntry {
   const Message(
     this.id,
     this.sender,
@@ -24,6 +28,7 @@ class Message {
   final int id;
   final int sender;
   final String text;
+  @override
   final DateTime time;
 }
 
