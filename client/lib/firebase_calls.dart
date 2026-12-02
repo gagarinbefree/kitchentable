@@ -152,20 +152,22 @@ class FirebaseCalls {
     _accepted.remove(id);
   }
 
-  Future<void> _end(String id) async {
-    try {
-      await database.runTransaction((transaction) async {
-        final call = await transaction.get(_reference(id));
-        if (call.exists && call.data()?['state'] != 'ended') {
-          transaction.update(_reference(id), {
-            'state': 'ended',
-            'endedAt': FieldValue.serverTimestamp(),
-          });
-        }
+  Future<void> _end(String id, {bool decline = false}) async {
+    final ended = await database.runTransaction((transaction) async {
+      final reference = _reference(id);
+      final data = (await transaction.get(reference)).data();
+      if (data == null || data['state'] == 'ended') return true;
+      if (decline && (data['state'] != 'ringing' || data['callee'] != number)) {
+        return false;
+      }
+      transaction.update(reference, {
+        'state': 'ended',
+        'endedAt': FieldValue.serverTimestamp(),
+        if (decline) 'declined': true,
       });
-    } finally {
-      await _clearSlot(id);
-    }
+      return true;
+    });
+    if (ended) await _clearSlot(id);
   }
 
   Future<Object?> video(String method, List<Object> args) async {
@@ -224,8 +226,20 @@ class FirebaseCalls {
       });
       return null;
     }
-    if (method == 'VideoEnd') {
-      await _end(id);
+    if (method == 'VideoConnected') {
+      await database.runTransaction((transaction) async {
+        final call = _reference(id);
+        final data = (await transaction.get(call)).data();
+        if (data?['state'] == 'accepted' && data?['connectedAt'] == null) {
+          transaction.update(call, {
+            'connectedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      });
+      return null;
+    }
+    if (method == 'VideoEnd' || method == 'VideoDecline') {
+      await _end(id, decline: method == 'VideoDecline');
       return null;
     }
     if (method == 'VideoIce') {

@@ -211,7 +211,7 @@ service cloud.firestore {
       allow delete: if own(owner);
     }
     match /calls/{id} {
-      allow get: if callParticipant(resource.data);
+      allow get, list: if callParticipant(resource.data);
       allow create: if signedIn() && id.matches('^[0-9a-f-]{36}$')
         && request.resource.data.keys().hasOnly(['caller', 'callee', 'state', 'createdAt'])
         && request.resource.data.keys().hasAll(['caller', 'callee', 'state', 'createdAt'])
@@ -232,6 +232,13 @@ service cloud.firestore {
             && resource.data.createdAt + duration.value(45, 's') > request.time
             && request.resource.data.state == 'accepted' && request.resource.data.acceptedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'acceptedAt']))
+          || (resource.data.state == 'accepted' && !('connectedAt' in resource.data)
+            && request.resource.data.connectedAt == request.time
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['connectedAt']))
+          || (resource.data.state == 'ringing' && me() == resource.data.callee
+            && request.resource.data.state == 'ended' && request.resource.data.endedAt == request.time
+            && request.resource.data.declined == true
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'endedAt', 'declined']))
           || (resource.data.state in ['ringing', 'accepted'] && request.resource.data.state == 'ended'
             && request.resource.data.endedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'endedAt'])));

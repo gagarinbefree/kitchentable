@@ -190,7 +190,7 @@ class CallActionReceiver : BroadcastReceiver() {
             val current = transaction.get(call)
             val ownSlot = transaction.get(slot)
             if (current.getLong("callee")?.toString() == uid && current.getString("state") == "ringing") {
-                transaction.update(call, mapOf("state" to "ended", "endedAt" to FieldValue.serverTimestamp()))
+                transaction.update(call, mapOf("state" to "ended", "endedAt" to FieldValue.serverTimestamp(), "declined" to true))
                 if (ownSlot.getString("id") == id) transaction.delete(slot)
             }
         }.addOnCompleteListener { finish() }

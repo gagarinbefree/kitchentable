@@ -22,7 +22,7 @@ void main() {
     wire.onVideo!({'id': 'other', 'kind': 'ended'});
     expect(calls.current!.peer, 2);
     await calls.hangUp();
-    expect(wire.sent, ['VideoEnd']);
+    expect(wire.sent, ['VideoDecline']);
     expect(calls.current, isNull);
     calls.dispose();
   });

@@ -62,7 +62,7 @@ void main() {
       expect(find.text('Вызываем…'), findsOneWidget);
       await tester.tap(find.text('Завершить'));
       await tester.pumpAndSettle();
-      expect(peer.requests, ['VideoEnd', 'VideoStart', 'VideoEnd']);
+      expect(peer.requests, ['VideoDecline', 'VideoStart', 'VideoEnd']);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

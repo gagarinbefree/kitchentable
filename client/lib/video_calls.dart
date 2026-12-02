@@ -36,6 +36,7 @@ class VideoSession {
   RTCVideoRenderer? remote;
   final candidates = <RTCIceCandidate>[];
   bool remoteDescription = false;
+  Future<Object?>? reportConnection;
   Future<void> work = Future.value();
   Timer? deadline;
 
@@ -140,13 +141,20 @@ class VideoController extends ChangeNotifier {
 
   Future<void> hangUp() async {
     final call = current;
-    if (call != null) await _finish(call, null, signal: true);
+    if (call == null) return;
+    await _finish(
+      call,
+      null,
+      signal: true,
+      decline: call.phase == VideoPhase.incoming,
+    );
   }
 
   Future<void> _finish(
     VideoSession call,
     String? message, {
     bool signal = false,
+    bool decline = false,
   }) async {
     if (current != call) return;
     current = null;
@@ -157,7 +165,8 @@ class VideoController extends ChangeNotifier {
     notifyListeners();
     if (signal) {
       try {
-        await _wire!.video('VideoEnd', [call.id]);
+        await call.reportConnection;
+        await _wire!.video(decline ? 'VideoDecline' : 'VideoEnd', [call.id]);
       } catch (_) {}
     }
   }
@@ -227,7 +236,7 @@ class VideoController extends ChangeNotifier {
 
   Future<void> _decline(String id) async {
     try {
-      await _wire!.video('VideoEnd', [id]);
+      await _wire!.video('VideoDecline', [id]);
     } catch (_) {}
   }
 
@@ -326,6 +335,10 @@ class VideoController extends ChangeNotifier {
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
         call.deadline?.cancel();
         call.phase = VideoPhase.connected;
+        call.reportConnection ??= _wire
+            .video('VideoConnected', [call.id])
+            .timeout(const Duration(seconds: 3))
+            .catchError((Object _) => null);
         notifyListeners();
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
         unawaited(_finish(call, 'Связь прервалась', signal: true));
