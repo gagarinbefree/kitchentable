@@ -1,6 +1,6 @@
 // Numeric Firebase UID = preserved subscriber number. Subscribers read only their
 // own contacts/messages/sent records. QR hashes are unguessable bearer invitations;
-// owner pointers are private, and acceptance creates both contacts atomically.
+// owner pointers are private. Only the approval service may create contacts or claim QR codes.
 // A send increments messageCounter and writes a private commit, idempotency record
 // and identical sender/recipient copies in one transaction. Call participants alone
 // access calls/signals; callSlots are private, with a 70-second occupancy lease.
@@ -20,24 +20,6 @@ service cloud.firestore {
       return data.keys().hasAll(['peer', 'hidden'])
         && data.keys().hasOnly(['peer', 'hidden', 'invite'])
         && data.peer is int && data.peer > 0 && data.hidden is bool;
-    }
-    function freshInvite(data) {
-      return ('createdAt' in data && data.createdAt is timestamp
-          && data.createdAt + duration.value(5, 'm') > request.time)
-        || ('expiresAt' in data && data.expiresAt is timestamp && data.expiresAt > request.time);
-    }
-    function acceptedContact(owner, peer, data) {
-      let invite = /databases/$(database)/documents/contactInvites/$(data.invite);
-      let before = get(invite).data;
-      let after = getAfter(invite).data;
-      return signedIn() && data.invite is string
-        && data.hidden == false && data.peer == peer && owner != peer
-        && before.claimedBy == 0 && after.claimedBy == me()
-        && freshInvite(before) && before.owner != me()
-        && ((owner == me() && peer == before.owner) || (peer == me() && owner == before.owner))
-        && getAfter(contactPath(peer, owner)).data.peer == owner
-        && getAfter(contactPath(peer, owner)).data.hidden == false
-        && getAfter(contactPath(peer, owner)).data.invite == data.invite;
     }
     function counterPath() {
       return /databases/$(database)/documents/system/messageCounter;
@@ -110,13 +92,13 @@ service cloud.firestore {
     }
     match /subscribers/{owner}/contacts/{peer} {
       allow read: if own(owner);
-      allow create: if validContact(request.resource.data)
-        && acceptedContact(int(owner), int(peer), request.resource.data);
       allow update: if validContact(request.resource.data)
         && request.resource.data.peer == int(peer)
-        && ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
-             && (own(owner) || (request.resource.data.hidden == false && incomingRestore(int(owner), int(peer)))))
-          || acceptedContact(int(owner), int(peer), request.resource.data));
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
+        && (own(owner) || (request.resource.data.hidden == false && incomingRestore(int(owner), int(peer))));
+    }
+    match /subscribers/{owner}/approval/current {
+      allow get: if own(owner);
     }
     match /contactInvites/{digest} {
       allow get: if signedIn();
@@ -127,14 +109,6 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(/databases/$(database)/documents/contactInviteOwners/$(request.auth.uid)).data.digest == digest;
       allow delete: if signedIn() && resource.data.owner == me();
-      allow update: if signedIn() && resource.data.owner != me() && freshInvite(resource.data)
-        && resource.data.claimedBy == 0 && request.resource.data.claimedBy == me()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['claimedBy'])
-        && get(/databases/$(database)/documents/contactInviteOwners/$(string(resource.data.owner))).data.digest == digest
-        && getAfter(contactPath(resource.data.owner, me())).data.invite == digest
-        && getAfter(contactPath(me(), resource.data.owner)).data.invite == digest
-        && getAfter(contactPath(resource.data.owner, me())).data.hidden == false
-        && getAfter(contactPath(me(), resource.data.owner)).data.hidden == false;
     }
     match /contactInviteOwners/{owner} {
       allow get: if own(owner);

@@ -52,6 +52,16 @@ class ReceiptProgress {
   }
 }
 
+class ContactApproval {
+  const ContactApproval(this.id, this.peer, this.status, this.expiresAt);
+  final String id;
+  final int peer;
+  final String status;
+  final DateTime expiresAt;
+  ContactApproval get expired =>
+      ContactApproval(id, peer, 'expired', expiresAt);
+}
+
 abstract interface class DirectTransport {
   Stream<ReceiptProgress> watchReceipts(int owner, int peer);
   Future<void> acknowledge(Message message, ReceiptKind kind);
@@ -61,8 +71,8 @@ abstract interface class DirectTransport {
   Future<int> myNumber();
   Future<List<int>> contacts();
   Future<String> createInvite();
-  Future<int> previewInvite(String token);
-  Future<int> acceptInvite(String token);
+  Future<ContactApproval> requestApproval(String token);
+  Stream<ContactApproval?> watchApproval(int owner);
   Future<void> hideContact(int peer);
   Future<int> sendTo(int number, String token, String text);
 }

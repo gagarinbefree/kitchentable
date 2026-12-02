@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Заявка KitchenTable</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.7.0/daisyui.css">
+<style>body{font:1rem system-ui;margin:0;padding:2rem 1rem}main{max-width:32rem;margin:8vh auto;padding:1.5rem;border:1px solid #aaa}h1{font-size:1.5rem}p,button,#signin{margin-top:1rem}button{min-height:44px;padding:0 1rem}</style>
+<main class="card"><h1>Добавление абонента</h1><p role="status" id="status">Войдите в Google под аккаунтом администратора.</p>
+<div id="signin"></div><button type="button" class="btn" id="decide" hidden disabled></button></main>
+<script>
+const [id, secret, action] = location.hash.slice(1).split('/');
+history.replaceState(null, '', location.pathname);
+const statusText = document.querySelector('#status'), button = document.querySelector('#decide');
+let credential;
+function start() {
+  if (![id, secret].every(v => /^[0-9a-f]{64}$/.test(v)) || !['approve','reject'].includes(action)) {
+    statusText.textContent = 'Откройте ссылку из письма.'; return;
+  }
+  google.accounts.id.initialize({client_id:'__CLIENT_ID__', callback: result => {
+    credential = result.credential;
+    button.hidden = false; button.disabled = false;
+    statusText.textContent = 'Подтвердите выбранное действие.';
+  }});
+  google.accounts.id.renderButton(document.querySelector('#signin'), {theme:'outline',size:'large'});
+  button.textContent = action === 'approve' ? 'Подтвердить добавление' : 'Отклонить добавление';
+}
+button.onclick = async () => {
+  button.disabled = true;
+  try {
+    const r = await fetch('/contacts/decision',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id,secret,action,credential})});
+    statusText.textContent = r.ok ? (action === 'approve' ? 'Контакт добавлен у обоих абонентов.' : 'Заявка отклонена.') :
+      r.status === 410 ? 'Заявка уже закрыта или истёк срок.' :
+      [401,403].includes(r.status) ? 'Требуется аккаунт администратора.' : 'Не удалось выполнить действие.';
+    button.disabled = r.ok || r.status === 410;
+    if(button.disabled) document.querySelector('#signin').hidden = true;
+  } catch { statusText.textContent = 'Проверьте соединение и повторите.'; button.disabled=false; }
+};
+</script>
+<script async src="https://accounts.google.com/gsi/client" onload="start()"></script></html>

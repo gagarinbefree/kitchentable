@@ -124,22 +124,25 @@ test('contact lists, installation credentials and QR pointers stay private', asy
   await assertFails(getDocs(collection(environment.unauthenticatedContext().firestore(), `subscribers/${a}/contacts`)));
 });
 
-test('QR acceptance creates both contacts before the first message', async () => {
+test('scanning clients cannot create a contact or approve their own request', async () => {
   await makeInvite(client(a), a);
-  await assertSucceeds(accept(client(c), c));
-  const first = await getDoc(doc(client(a), ownContact(a, c)));
-  const second = await getDoc(doc(client(c), ownContact(c, a)));
-  assert.equal(first.data().hidden, false);
-  assert.equal(second.data().hidden, false);
-  assert.equal((await getDocs(collection(client(c), `subscribers/${c}/messages`))).size, 0);
-  await assertFails(accept(client(b), b));
+  await assertFails(accept(client(c), c));
+  const status = `subscribers/${c}/approval/current`;
+  await assertSucceeds(getDoc(doc(client(c), status)));
+  await assertFails(getDoc(doc(client(a), status)));
+  await assertFails(setDoc(doc(client(c), status), { status: 'approved' }));
+  await assertFails(getDoc(doc(client(c), 'approvalMail/' + digest)));
 });
 
 test('an accepted QR cannot be reused to restore a privately hidden contact', async () => {
   await makeInvite(client(a), a);
-  await accept(client(c), c);
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db, ownContact(a, c)), { peer: c, hidden: false, invite: digest });
+    await setDoc(doc(db, ownContact(c, a)), { peer: a, hidden: false, invite: digest });
+  });
   await updateDoc(doc(client(a), ownContact(a, c)), { hidden: true });
-  await accept(client(c), c);
+  await assertFails(accept(client(c), c));
   assert.equal((await getDoc(doc(client(a), ownContact(a, c)))).data().hidden, true);
   const db = client(c);
   const batch = writeBatch(db);

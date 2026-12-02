@@ -13,5 +13,5 @@ digest=$(docker inspect "$image" --format '{{range .RepoDigests}}{{println .}}{{
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
 printf '%s\n' "$DEPLOY_KEY" | tr -d '\r' > "$DOCKER_CONFIG/key"
 printf '%s\n' "$DEPLOY_HOST_KEYS" > "$DOCKER_CONFIG/hosts"
-printf '%s\n' "$digest" "$GITHUB_ACTOR" "$GH_TOKEN" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile="$DOCKER_CONFIG/hosts" -i "$DOCKER_CONFIG/key" kitchentable-deploy@157.22.180.167 deploy
+printf '%s\n' "$digest" "$GITHUB_ACTOR" "$GH_TOKEN" "${RESEND_API_KEY:?Missing Resend key}" | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o UserKnownHostsFile="$DOCKER_CONFIG/hosts" -i "$DOCKER_CONFIG/key" kitchentable-deploy@157.22.180.167 deploy
 curl -fsS --retry 5 --retry-all-errors --max-time 8 https://gagarinbefree.clodocd.com:9443/health

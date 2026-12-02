@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
 import 'settings.dart';
@@ -144,6 +145,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   Widget build(BuildContext context) {
     final names = ref.watch(profileNamesProvider);
     final inbox = ref.watch(directChatProvider);
+    final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
     final previews = <int, String>{};
     for (final message in inbox.messages) {
@@ -206,6 +208,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   ),
                 ],
               ),
+              if (approval != null && approval.status != 'approved')
+                ApprovalNotice(approval),
               Text(switch (inbox.connection) {
                 Connection.connecting => 'Подключение…',
                 Connection.online => 'На связи',

@@ -51,6 +51,16 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/support")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "email") result.notImplemented()
+                else try {
+                    startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:gagarinbefree@gmail.com")))
+                    result.success(null)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    result.error("mail", "No email app installed", null)
+                }
+            }
         callsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/calls").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {

@@ -163,12 +163,8 @@ class DirectChat extends Notifier<ChatState> {
 
   Future<void> refreshInbox() => _refresh(_session);
   Future<String> createInvite() => _transport.createInvite();
-  Future<int> previewInvite(String token) => _transport.previewInvite(token);
-  Future<int> acceptInvite(String token) async {
-    final peer = await _transport.acceptInvite(token);
-    await refreshInbox();
-    return peer;
-  }
+  Future<ContactApproval> requestApproval(String token) =>
+      _transport.requestApproval(token);
 
   Future<void> hideContact(int peer) async {
     if (!_ready) throw const FormatException('Disconnected');

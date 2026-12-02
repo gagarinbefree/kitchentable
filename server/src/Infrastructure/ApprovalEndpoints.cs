@@ -1,0 +1,71 @@
+using System.Security.Cryptography;
+using Google.Apis.Auth;
+using Google.Cloud.Firestore;
+using KitchenTable.Application;
+using MediatR;
+
+namespace KitchenTable.Infrastructure;
+
+public static class ApprovalEndpoints
+{
+    public record Scan(string Token);
+    public record Decision(string Id, string Secret, string Action, string Credential);
+    private static bool HexKey(string? value) => value?.Length == 64 && value.All(char.IsAsciiHexDigit);
+
+    public static void AddContactApprovals(this WebApplicationBuilder builder)
+    {
+        var services = builder.Services;
+        var options = builder.Configuration.GetSection("Approval").Get<ApprovalOptions>() ?? new();
+        services.AddSingleton(options);
+        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton(sp => sp.GetRequiredService<TurnAccess>().Database);
+        services.AddTransient<ISender>(sp => new Mediator(sp));
+        services.AddTransient<IRequestHandler<SubmitApproval, ApprovalView>, FirestoreApprovals>();
+        services.AddTransient<IRequestHandler<DecideApproval, string>, FirestoreApprovals>();
+        if (options.Ready) services.AddHostedService<ApprovalMail>();
+    }
+
+    public static void MapContactApprovals(this WebApplication app)
+    {
+        app.MapPost("/contacts/requests", async (Scan body, HttpContext http, FirestoreDb db, ISender sender, ApprovalOptions config, CancellationToken ct) =>
+        {
+            if (!config.Ready) return Results.StatusCode(503);
+            var key = TurnAccess.KeyDigest(http.Request.Headers.Authorization.ToString());
+            if (key is null) return Results.Unauthorized();
+            if (!HexKey(body.Token)) return Results.BadRequest();
+            var device = await db.Document($"deviceCredentials/{key}").GetSnapshotAsync(ct);
+            if (!device.Exists) return Results.Unauthorized();
+            var digest = Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(body.Token)));
+            try { return Results.Ok(await sender.Send(new SubmitApproval(device.GetValue<long>("number"), digest), ct)); }
+            catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
+        }).RequireRateLimiting("turn");
+
+        app.MapGet("/contacts/review", (HttpContext http, ApprovalOptions config, IWebHostEnvironment env) =>
+        {
+            http.Response.Headers.CacheControl = "no-store";
+            http.Response.Headers["Referrer-Policy"] = "no-referrer";
+            http.Response.Headers["X-Frame-Options"] = "DENY";
+            http.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin-allow-popups";
+            if (!config.Ready) return Results.StatusCode(503);
+            return Results.Content(File.ReadAllText(Path.Combine(env.ContentRootPath, "ApprovalPage.html"))
+                .Replace("__CLIENT_ID__", System.Net.WebUtility.HtmlEncode(config.GoogleClientId)), "text/html; charset=utf-8");
+        });
+        app.MapPost("/contacts/decision", async (Decision body, ISender sender, ApprovalOptions config, CancellationToken ct) =>
+        {
+            if (!config.Ready) return Results.StatusCode(503);
+            if (!HexKey(body.Id) || !HexKey(body.Secret) || body.Action is not ("approve" or "reject") ||
+                string.IsNullOrEmpty(body.Credential) || body.Credential.Length > 8192) return Results.BadRequest();
+            GoogleJsonWebSignature.Payload identity;
+            try
+            {
+                identity = await GoogleJsonWebSignature.ValidateAsync(body.Credential,
+                    new GoogleJsonWebSignature.ValidationSettings { Audience = [config.GoogleClientId] });
+            }
+            catch (InvalidJwtException) { return Results.Unauthorized(); }
+            if (!identity.EmailVerified || !StringComparer.OrdinalIgnoreCase.Equals(config.AdminEmail, identity.Email))
+                return Results.StatusCode(403);
+            try { return Results.Ok(await sender.Send(new DecideApproval(body.Id, body.Secret, body.Action == "approve"), ct)); }
+            catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
+        }).RequireRateLimiting("turn");
+    }
+}
