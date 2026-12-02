@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/contact_invite.dart';
+import 'package:kitchentable/approval_status.dart';
+import 'package:kitchentable/room_transport.dart';
 import 'package:kitchentable/profiles.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -49,13 +51,28 @@ void main() {
         barcodes: [Barcode(rawValue: contactInviteCode('a' * 64, 'Аня'))],
       ),
     );
-    await tester.pumpAndSettle();
-    expect(find.text('Добавить абонента Аня (100002)?'), findsOneWidget);
-    await tester.tap(find.text('Добавить в контакты'));
-    await tester.pumpAndSettle();
-    expect(preferences.values['100002'], 'Аня');
-    expect(direct.peers, contains(100002));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Ожидайте подтверждения администратора'), findsOneWidget);
+    expect(direct.peers, isNot(contains(100002)));
+    expect(preferences.values.values, contains('Аня'));
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('rejected and expired requests show administrator guidance', (
+    tester,
+  ) async {
+    final rejected = ContactApproval('id', 100002, 'rejected', DateTime(2026));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: ApprovalNotice(rejected))),
+    );
+    expect(find.textContaining('Не удалось подтвердить'), findsOneWidget);
+    expect(find.text('gagarinbefree@gmail.com'), findsOneWidget);
+    final expired = ContactApproval('id', 100002, 'expired', DateTime(2026));
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: ApprovalNotice(expired))),
+    );
+    expect(find.textContaining('Время подтверждения истекло'), findsOneWidget);
   });
 
   testWidgets('a named QR can be switched to the older format', (tester) async {

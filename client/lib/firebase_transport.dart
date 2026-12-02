@@ -182,34 +182,6 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           .doc('$owner')
           .collection('contacts')
           .doc('$peer');
-  String _digest(String token) {
-    if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(token)) {
-      throw const FormatException('Invalid QR');
-    }
-    final bytes = [
-      for (var i = 0; i < token.length; i += 2)
-        int.parse(token.substring(i, i + 2), radix: 16),
-    ];
-    return sha256.convert(bytes).toString();
-  }
-
-  bool _available(Map<String, dynamic> data) {
-    final created = data['createdAt'];
-    final expires = data['expiresAt'];
-    final deadline = created is Timestamp
-        ? created.toDate().add(const Duration(minutes: 5))
-        : expires is Timestamp
-        ? expires.toDate()
-        : null;
-    final owner = data['owner'];
-    final claimed = data['claimedBy'];
-    return owner is int &&
-        owner != number &&
-        deadline != null &&
-        deadline.isAfter(DateTime.now()) &&
-        (claimed == 0 || claimed == number);
-  }
-
   @override
   Future<String> createInvite() async {
     final random = Random.secure();
@@ -217,7 +189,11 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       32,
       (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
     ).join();
-    final digest = _digest(token);
+    final bytes = [
+      for (var i = 0; i < token.length; i += 2)
+        int.parse(token.substring(i, i + 2), radix: 16),
+    ];
+    final digest = sha256.convert(bytes).toString();
     final marker = database.collection('contactInviteOwners').doc('$number');
     final invitation = database.collection('contactInvites').doc(digest);
     await database.runTransaction((transaction) async {
@@ -239,44 +215,49 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   }
 
   @override
-  Future<int> previewInvite(String token) async {
-    final snapshot = await database
-        .collection('contactInvites')
-        .doc(_digest(token))
-        .get(const GetOptions(source: Source.server));
-    final data = snapshot.data();
-    if (data == null || !_available(data)) {
-      throw const FormatException('QR invitation unavailable');
+  Future<ContactApproval> requestApproval(String token) async {
+    final response = await http
+        .post(
+          Uri.parse('$chatServer/contacts/requests'),
+          headers: {
+            'Authorization': 'Bearer $credential',
+            'Content-Type': 'application/json',
+          },
+          body: jsonEncode({'token': token}),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw FormatException(switch (response.statusCode) {
+        410 => 'Срок действия QR-кода истёк. Попросите новый код.',
+        429 => 'Слишком много заявок. Повторите позже.',
+        409 => 'Этот код уже использован или есть другая заявка.',
+        _ => 'Не удалось отправить заявку. Проверьте соединение и повторите.',
+      });
     }
-    return data['owner'] as int;
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return ContactApproval(
+      data['id'] as String,
+      data['peer'] as int,
+      data['status'] as String,
+      DateTime.parse(data['expiresAt'] as String),
+    );
   }
 
   @override
-  Future<int> acceptInvite(String token) {
-    final digest = _digest(token);
-    final invitation = database.collection('contactInvites').doc(digest);
-    return database.runTransaction((transaction) async {
-      final snapshot = await transaction.get(invitation);
-      final data = snapshot.data();
-      if (data == null || !_available(data)) {
-        throw const FormatException('QR invitation unavailable');
-      }
-      final owner = data['owner'] as int;
-      if (data['claimedBy'] == number) return owner;
-      transaction.update(invitation, {'claimedBy': number});
-      transaction.set(_contact(owner, number), {
-        'peer': number,
-        'hidden': false,
-        'invite': digest,
+  Stream<ContactApproval?> watchApproval(int owner) => FirebaseFirestore
+      .instance
+      .doc('subscribers/$owner/approval/current')
+      .snapshots()
+      .map((doc) {
+        final data = doc.data();
+        if (data == null) return null;
+        return ContactApproval(
+          data['id'] as String,
+          data['peer'] as int,
+          data['status'] as String,
+          (data['expiresAt'] as Timestamp).toDate(),
+        );
       });
-      transaction.set(_contact(number, owner), {
-        'peer': owner,
-        'hidden': false,
-        'invite': digest,
-      });
-      return owner;
-    });
-  }
 
   @override
   Future<void> hideContact(int peer) async {

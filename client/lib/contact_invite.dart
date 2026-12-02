@@ -6,6 +6,11 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'chat.dart';
+import 'approval_status.dart';
+import 'room_transport.dart';
+
+import 'package:crypto/crypto.dart';
+
 import 'profiles.dart';
 
 final _contactToken = RegExp(r'^[0-9a-f]{64}$');
@@ -64,9 +69,8 @@ class ContactInvitePage extends ConsumerStatefulWidget {
 
 class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
   String? _ownToken;
-  String? _scannedToken;
+  ContactApproval? _submitted;
   String? _scannedName;
-  int? _peer;
   String? _error;
   bool _scanning = false;
   bool _busy = true;
@@ -91,9 +95,8 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
       _busy = true;
       _error = null;
       _ownToken = null;
-      _scannedToken = null;
+      _submitted = null;
       _scannedName = null;
-      _peer = null;
       _scanning = false;
     });
     try {
@@ -118,9 +121,8 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
   void _scan() {
     setState(() {
       _error = null;
-      _scannedToken = null;
+      _submitted = null;
       _scannedName = null;
-      _peer = null;
       _scanning = true;
     });
   }
@@ -136,47 +138,32 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     if (invite == null) return;
     final token = invite.token;
     try {
-      final peer = await ref
-          .read(directChatProvider.notifier)
-          .previewInvite(token);
-      if (mounted) {
-        setState(() {
-          _scannedToken = token;
-          _scannedName = invite.name;
-          _peer = peer;
-        });
+      final name = invite.name;
+      if (name != null) {
+        final bytes = [
+          for (var i = 0; i < token.length; i += 2)
+            int.parse(token.substring(i, i + 2), radix: 16),
+        ];
+        await ref
+            .read(profilePreferencesProvider)
+            .setString('approvalName.${sha256.convert(bytes)}', name);
       }
+      if (!mounted) return;
+      final a = await ref
+          .read(directChatProvider.notifier)
+          .requestApproval(token);
+      if (!mounted) return;
+      setState(() {
+        _submitted = a;
+        _scannedName = name;
+      });
+      if (a.status == 'approved') Navigator.of(context).pop();
+    } on FormatException catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } on Exception {
       if (mounted) {
         setState(
-          () => _error =
-              'Приглашение недоступно. Попросите собеседника обновить QR-код.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _accept() async {
-    if (_busy || _scannedToken == null) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final peer = await ref
-          .read(directChatProvider.notifier)
-          .acceptInvite(_scannedToken!);
-      final name = _scannedName;
-      if (name != null && ref.read(profileNamesProvider)[peer] == null) {
-        await ref.read(profileNamesProvider.notifier).save(peer, name);
-      }
-      if (mounted) Navigator.of(context).pop();
-    } on Exception {
-      if (mounted) {
-        setState(
-          () => _error = 'Не удалось добавить абонента. Проверьте соединение или отсканируйте новый QR-код.',
+          () => _error = 'Не удалось отправить заявку. Проверьте соединение.',
         );
       }
     } finally {
@@ -192,7 +179,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     ) {
       if (!_busy &&
           !_scanning &&
-          _scannedToken == null &&
+          _submitted == null &&
           _ownToken != null &&
           previous != null &&
           next.any((peer) => !previous.contains(peer)) &&
@@ -200,6 +187,38 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
         Navigator.of(context).pop();
       }
     });
+    final latest = ref.watch(currentApprovalProvider).value;
+    ref.listen(currentApprovalProvider, (_, next) {
+      final a = next.value;
+      if (a != null &&
+          a.status == 'approved' &&
+          a.id == _submitted?.id &&
+          ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.pop(context);
+      }
+    });
+    final approval = latest?.id == _submitted?.id
+        ? latest ?? _submitted
+        : _submitted;
+    if (approval != null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Добавить абонента')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(_scannedName ?? 'Абонент ${approval.peer}'),
+              ApprovalNotice(approval),
+              if (approval.status != 'pending')
+                OutlinedButton(
+                  onPressed: _generate,
+                  child: const Text('Показать мой QR'),
+                ),
+            ],
+          ),
+        ),
+      );
+    }
     final ownName = ref.watch(profileNamesProvider)[null];
     final ownCode = _ownToken == null
         ? null
@@ -222,15 +241,8 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
                   ),
                 ),
               )
-            else if (_busy && _peer == null)
+            else if (_busy)
               const Center(child: CircularProgressIndicator())
-            else if (_peer != null)
-              Text(
-                _scannedName == null
-                    ? 'Добавить абонента $_peer?'
-                    : 'Добавить абонента $_scannedName ($_peer)?',
-                style: Theme.of(context).textTheme.titleLarge,
-              )
             else if (ownCode != null && ownCode.length <= 2800)
               Center(
                 child: QrImageView(
@@ -245,16 +257,9 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
               const Text(
                 'Имя слишком длинное для QR-кода. Сократите его в профиле.',
               ),
-            if (ownCode == null &&
-                _error == null &&
-                !_scanning &&
-                !_busy &&
-                _peer == null)
+            if (ownCode == null && _error == null && !_scanning && !_busy)
               const Text('Срок действия QR-кода истёк.'),
-            if (!_scanning &&
-                _peer == null &&
-                ownCode != null &&
-                ownCode.length <= 2800)
+            if (!_scanning && ownCode != null && ownCode.length <= 2800)
               const Center(
                 child: Text('Покажите код собеседнику. Он действует 5 минут.'),
               ),
@@ -264,23 +269,12 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
                 child: Text(_error!),
               ),
             const SizedBox(height: 20),
-            if (_peer != null)
+            if (!_scanning)
               FilledButton(
-                onPressed: _busy ? null : _accept,
-                child: const Text('Добавить в контакты'),
-              ),
-            if (!_scanning && _peer == null)
-              FilledButton(
-                onPressed: _busy ? null : _scan,
-                child: const Text('Сканировать QR'),
-              )
-            else if (!_scanning)
-              OutlinedButton(
                 onPressed: _busy ? null : _scan,
                 child: const Text('Сканировать QR'),
               ),
             if (!_scanning &&
-                _peer == null &&
                 _ownToken != null &&
                 ownName != null &&
                 ownName.isNotEmpty)
@@ -293,11 +287,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
             const SizedBox(height: 8),
             OutlinedButton(
               onPressed: _busy ? null : _generate,
-              child: Text(
-                _scanning || _peer != null
-                    ? 'Показать мой QR'
-                    : 'Обновить мой QR',
-              ),
+              child: Text(_scanning ? 'Показать мой QR' : 'Обновить мой QR'),
             ),
           ],
         ),

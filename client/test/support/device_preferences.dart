@@ -5,6 +5,8 @@ class DevicePreferences extends Fake implements SharedPreferencesAsync {
   final values = <String, String>{};
 
   @override
+  Future<String?> getString(String key) async => values[key];
+  @override
   Future<Map<String, Object?>> getAll({Set<String>? allowList}) async =>
       Map.of(values);
 

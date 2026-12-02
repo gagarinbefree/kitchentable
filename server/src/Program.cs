@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.AddContactApprovals();
 builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddHttpClient("fcm", client => client.Timeout = TimeSpan.FromSeconds(8));
@@ -16,6 +17,7 @@ builder.Services.AddRateLimiter(options => options.AddPolicy("turn", context =>
         })));
 var turnApp = builder.Build();
 turnApp.UseRateLimiter();
+turnApp.MapContactApprovals();
 turnApp.MapGet("/health", () => Results.Ok());
 turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess access, FirebaseSubscriberTokens tokens) =>
 {

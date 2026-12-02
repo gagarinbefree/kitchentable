@@ -8,7 +8,16 @@ flock -w 120 9
 read -r digest
 read -r registry_user
 read -r registry_token
+read -r resend_key
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ && $registry_user =~ ^[A-Za-z0-9_-]+(\[bot\])?$ && -n $registry_token ]]
+[[ $resend_key =~ ^re_[A-Za-z0-9_]+$ ]]
+install -d -m 0700 /etc/kitchentable-secrets
+secret_tmp=$(mktemp /etc/kitchentable-secrets/resend.XXXXXXXX)
+printf '%s' "$resend_key" > "$secret_tmp"
+chown 1654:1654 "$secret_tmp"
+chmod 0400 "$secret_tmp"
+mv -f "$secret_tmp" /etc/kitchentable-secrets/resend-api-key
+unset resend_key
 repository=ghcr.io/gagarinbefree/kitchentable
 export DOCKER_CONFIG
 DOCKER_CONFIG=$(mktemp -d)

@@ -104,6 +104,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_HOST_KEYS: ${{ secrets.DEPLOY_HOST_KEYS }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
 
   release:
     name: Publish Android release

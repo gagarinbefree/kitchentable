@@ -27,13 +27,15 @@ class DirectFake implements DirectTransport {
   @override
   Future<String> createInvite() async => 'a' * 64;
   @override
-  Future<int> previewInvite(String token) async => 100002;
+  Future<ContactApproval> requestApproval(String token) async =>
+      ContactApproval(
+        token,
+        100002,
+        'pending',
+        DateTime.now().add(const Duration(minutes: 10)),
+      );
   @override
-  Future<int> acceptInvite(String token) async {
-    if (!peers.contains(100002)) peers.add(100002);
-    changed();
-    return 100002;
-  }
+  Stream<ContactApproval?> watchApproval(int owner) => Stream.value(null);
 
   @override
   Future<void> hideContact(int peer) async {
