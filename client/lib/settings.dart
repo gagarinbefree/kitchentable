@@ -80,6 +80,7 @@ ThemeData _theme(bool dark) {
     borderRadius: BorderRadius.all(Radius.circular(4)),
   );
   return ThemeData(
+    fontFamily: 'ZX Spectrum-7',
     colorScheme: scheme,
     scaffoldBackgroundColor: surface,
     filledButtonTheme: FilledButtonThemeData(
