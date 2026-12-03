@@ -123,8 +123,21 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
             if (_busy)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
-                child: LinearProgressIndicator(
-                  value: _client == null || _progress == 0 ? null : _progress,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _client == null
+                          ? 'Проверяем обновления…'
+                          : _progress >= 1
+                          ? 'Проверяем обновление…'
+                          : 'Загрузка обновления: ${(_progress * 100).floor()}%',
+                    ),
+                    const SizedBox(height: 8),
+                    LinearProgressIndicator(
+                      value: _client == null ? null : _progress,
+                    ),
+                  ],
                 ),
               ),
             if (_message != null)
