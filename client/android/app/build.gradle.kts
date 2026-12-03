@@ -24,6 +24,7 @@ android {
     }
 
     defaultConfig {
+        resValue("string", "app_check_site_key", firebaseDefines["KT_APPCHECK_SITE_KEY"].orEmpty())
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.example.kitchentable"
         // You can update the following values to match your application needs.
@@ -77,4 +78,5 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging")
     implementation("com.google.firebase:firebase-auth")
     implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-appcheck-recaptcha")
 }
