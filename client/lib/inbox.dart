@@ -201,7 +201,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   ),
                   IconButton(
                     tooltip: 'Мой профиль',
-                    icon: const Icon(Icons.edit_outlined),
+                    icon: const Icon(Icons.more_vert),
                     onPressed: () => _edit(
                       ProfileEditor(number: inbox.number, isMine: true),
                     ),
@@ -264,7 +264,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                                 ),
                                 IconButton(
                                   tooltip: 'Редактировать имя абонента $peer',
-                                  icon: const Icon(Icons.edit_outlined),
+                                  icon: const Icon(Icons.more_vert),
                                   onPressed: () =>
                                       _edit(ProfileEditor(number: peer)),
                                 ),
