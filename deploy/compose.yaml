@@ -2,6 +2,7 @@ services:
   server:
     image: ${CHAT_IMAGE:?}
     environment:
+      Proxy__TrustedAddress: ${KITCHENTABLE_PROXY_ADDRESS:-}
       Turn__Host: ${TURN_HOST:-}
       Turn__Secret: ${TURN_SECRET:-}
       Firebase__ServiceAccount: ${FIREBASE_SERVICE_ACCOUNT:?}

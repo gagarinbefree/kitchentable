@@ -26,6 +26,8 @@ printf '%s' "$registry_token" | docker login ghcr.io -u "$registry_user" --passw
 unset registry_token
 docker pull "$repository@$digest"
 printf 'CHAT_IMAGE=%s@%s\n' "$repository" "$digest" > .candidate
+gateway=$(docker network inspect kitchentable_default --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true)
+if [[ -n $gateway ]]; then printf 'KITCHENTABLE_PROXY_ADDRESS=%s\n' "$gateway" >> .candidate; fi
 compose() {
     docker compose --project-name kitchentable --env-file .env --env-file "$1" -f "${2:-compose.yaml}" up -d --no-build --pull missing
 }
