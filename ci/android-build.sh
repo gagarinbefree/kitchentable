@@ -17,6 +17,7 @@ case "${1:?expected debug or release}" in
     unset KT_STORE_BASE64 KT_FIREBASE_BASE64
     flutter build apk --release --no-pub --build-name="1.0.$GITHUB_RUN_NUMBER" \
         --build-number="$GITHUB_RUN_NUMBER" --dart-define-from-file="$KT_FIREBASE_FILE" \
+        --dart-define=KT_APPCHECK_SITE_KEY=6Ld-Ej4uAAAAAPB2PLPNo3cTxXrO3CkSp6ciUZpF \
         --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
     apk=build/app/outputs/flutter-apk/app-release.apk
     build_tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
