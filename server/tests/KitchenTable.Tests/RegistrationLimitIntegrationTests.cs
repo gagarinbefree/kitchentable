@@ -46,5 +46,15 @@ public class RegistrationLimitIntegrationTests
         await Assert.ThrowsAsync<RegistrationLimitException>(() =>
             FirebaseRegistrations.Identify(db, new string('d', 64), "198.51.100.44", CancellationToken.None));
         Assert.Equal(100001, await FirebaseRegistrations.Identify(db, first, address, CancellationToken.None));
+
+        var restarted = new RegistrationAdmission(() => DateTimeOffset.UtcNow);
+        await FirebaseRegistrations.RestoreAdmission(db, restarted, default);
+        var calls = 0;
+        Task<RegistrationResult> Lookup(CancellationToken unused) { calls++; return Task.FromResult(new RegistrationResult(100001)); }
+        await Assert.ThrowsAsync<RegistrationLimitException>(() =>
+            restarted.Identify(new string('e', 64), FirebaseRegistrations.AddressHash(address), Lookup, default));
+        Assert.Equal(0, calls);
+        Assert.Equal(100001, await restarted.Identify(first, FirebaseRegistrations.AddressHash(address), Lookup, default));
+        Assert.Equal(1, calls);
     }
 }

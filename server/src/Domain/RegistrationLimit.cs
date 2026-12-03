@@ -12,4 +12,8 @@ public static class RegistrationLimit
         now >= start.AddDays(1) || count < GlobalDaily;
 }
 
-public sealed class RegistrationLimitException : Exception;
+public sealed class RegistrationLimitException(bool global, DateTimeOffset reset) : Exception
+{
+    public bool Global { get; } = global;
+    public DateTimeOffset Reset { get; } = reset;
+}

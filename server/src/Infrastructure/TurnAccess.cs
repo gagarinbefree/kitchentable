@@ -1,14 +1,16 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using KitchenTable.Domain;
 using Google.Apis.Auth.OAuth2;
 using Google.Cloud.Firestore;
 
 namespace KitchenTable.Infrastructure;
 
-public sealed class TurnAccess
+public sealed class TurnAccess : IHostedService
 {
     private readonly FirestoreDb database;
+    private readonly RegistrationAdmission admission;
     private readonly IConfiguration configuration;
     private readonly GoogleCredential googleCredential;
     internal FirestoreDb Database => database;
@@ -35,6 +37,7 @@ public sealed class TurnAccess
             ProjectId = project,
             GoogleCredential = googleCredential
         }.Build();
+        admission = new RegistrationAdmission(() => DateTimeOffset.UtcNow);
     }
 
     public static string? KeyDigest(string header)
@@ -50,8 +53,16 @@ public sealed class TurnAccess
         }
     }
 
-    public Task<long> Identify(string digest, string clientAddress, CancellationToken ct) =>
-        FirebaseRegistrations.Identify(database, digest, clientAddress, ct);
+    public Task StartAsync(CancellationToken ct) => FirebaseRegistrations.RestoreAdmission(database, admission, ct);
+
+    public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+
+    public Task<long> Identify(string digest, string clientAddress, CancellationToken ct)
+    {
+        var hash = FirebaseRegistrations.AddressHash(clientAddress);
+        return admission.Identify(digest, hash,
+            token => FirebaseRegistrations.IdentifyWithQuota(database, digest, hash, token), ct);
+    }
 
     public Task<bool> HasVisibleContacts(long number, CancellationToken ct) =>
         FirebaseRegistrations.HasVisibleContacts(database, number, ct);

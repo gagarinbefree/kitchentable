@@ -11,7 +11,7 @@ const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const server = process.argv[3];
 const key = randomBytes(32).toString('hex');
 const access = await fetch(server + '/turn/credentials', {
-  method: 'POST', headers: { Authorization: 'Bearer ' + key }
+  method: 'POST', headers: { Authorization: 'Bearer ' + key, 'X-Firebase-AppCheck': process.env.KT_TEST_APP_CHECK_TOKEN ?? '' }
 }).then(async response => {
   if (!response.ok) throw new Error('TURN bootstrap: ' + response.status);
   return response.json();
