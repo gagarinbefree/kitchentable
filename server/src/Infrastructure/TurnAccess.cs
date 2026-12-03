@@ -50,22 +50,11 @@ public sealed class TurnAccess
         }
     }
 
-    public async Task<long> Identify(string digest, CancellationToken ct)
-    {
-        var reference = database.Collection("deviceCredentials").Document(digest);
-        var counter = database.Collection("system").Document("subscriberCounter");
-        return await database.RunTransactionAsync(async transaction =>
-        {
-            var existing = await transaction.GetSnapshotAsync(reference, ct);
-            if (existing.Exists) return existing.GetValue<long>("number");
-            var state = await transaction.GetSnapshotAsync(counter, ct);
-            if (!state.Exists) throw new InvalidOperationException("Subscriber credentials have not been migrated.");
-            var number = checked(state.GetValue<long>("lastNumber") + 1);
-            transaction.Update(counter, new Dictionary<string, object> { ["lastNumber"] = number });
-            transaction.Create(reference, new Dictionary<string, object> { ["number"] = number });
-            return number;
-        }, cancellationToken: ct);
-    }
+    public Task<long> Identify(string digest, string clientAddress, CancellationToken ct) =>
+        FirebaseRegistrations.Identify(database, digest, clientAddress, ct);
+
+    public Task<bool> HasVisibleContacts(long number, CancellationToken ct) =>
+        FirebaseRegistrations.HasVisibleContacts(database, number, ct);
 
     public object[] IceServers(long number)
     {

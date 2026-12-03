@@ -1,4 +1,6 @@
 using KitchenTable.Infrastructure;
+using KitchenTable.Domain;
+using System.Net;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 
@@ -9,12 +11,17 @@ builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddHttpClient("fcm", client => client.Timeout = TimeSpan.FromSeconds(8));
 if (builder.Configuration.GetValue<bool>("Firebase:EnableCallPush"))
     builder.Services.AddHostedService<CallPushWorker>();
-builder.Services.AddRateLimiter(options => options.AddPolicy("turn", context =>
-    RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-        _ => new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
-        })));
+var trustedGateway = IPAddress.TryParse(builder.Configuration["Proxy:TrustedAddress"], out var gateway) ? gateway : null;
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("turn", context =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60, Window = TimeSpan.FromMinutes(1), QueueLimit = 0
+            }));
+});
 var turnApp = builder.Build();
 turnApp.UseRateLimiter();
 turnApp.MapContactApprovals();
@@ -24,9 +31,12 @@ turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess acce
     context.Response.Headers.CacheControl = "no-store";
     var digest = TurnAccess.KeyDigest(context.Request.Headers.Authorization.ToString());
     if (digest is null) return Results.Unauthorized();
-    var number = await access.Identify(digest, context.RequestAborted);
+    long number;
+    try { number = await access.Identify(digest, ClientAddress.Get(context, trustedGateway), context.RequestAborted); }
+    catch (RegistrationLimitException) { return Results.StatusCode(StatusCodes.Status429TooManyRequests); }
     var token = tokens.ForSubscriber(number);
     if (token is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-    return Results.Ok(new { number, firebaseToken = token, iceServers = access.IceServers(number) });
+    var iceServers = await access.HasVisibleContacts(number, context.RequestAborted) ? access.IceServers(number) : [];
+    return Results.Ok(new { number, firebaseToken = token, iceServers });
 }).RequireRateLimiting("turn");
 await turnApp.RunAsync();
