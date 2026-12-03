@@ -6,7 +6,10 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddContactApprovals();
+builder.Services.AddHttpClient("app-check", client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<TurnAccess>());
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddHttpClient("fcm", client => client.Timeout = TimeSpan.FromSeconds(8));
 if (builder.Configuration.GetValue<bool>("Firebase:EnableCallPush"))
@@ -38,5 +41,5 @@ turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess acce
     if (token is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     var iceServers = await access.HasVisibleContacts(number, context.RequestAborted) ? access.IceServers(number) : [];
     return Results.Ok(new { number, firebaseToken = token, iceServers });
-}).RequireRateLimiting("turn");
+}).AddEndpointFilter<AppCheckFilter>().RequireRateLimiting("turn");
 await turnApp.RunAsync();

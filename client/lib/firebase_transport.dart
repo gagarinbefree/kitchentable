@@ -6,7 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'firebase_contacts.dart';
@@ -40,11 +40,25 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       _database ?? (throw const FormatException('Disconnected'));
   int get number => _number ?? (throw const FormatException('Disconnected'));
 
+  Future<Map<String, String>> _apiHeaders() async {
+    const channel = MethodChannel('kitchentable/app-check');
+    final token = await channel
+        .invokeMethod<String>('token')
+        .timeout(const Duration(seconds: 30));
+    if (token == null || token.isEmpty) {
+      throw const FormatException('App Check unavailable');
+    }
+    return {
+      'Authorization': 'Bearer $credential',
+      'X-Firebase-AppCheck': token,
+    };
+  }
+
   Future<Map<String, dynamic>> turnAccess() async {
     final response = await http
         .post(
           Uri.parse('$chatServer/turn/credentials'),
-          headers: {'Authorization': 'Bearer $credential'},
+          headers: await _apiHeaders(),
         )
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
@@ -219,10 +233,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final response = await http
         .post(
           Uri.parse('$chatServer/contacts/requests'),
-          headers: {
-            'Authorization': 'Bearer $credential',
-            'Content-Type': 'application/json',
-          },
+          headers: {...await _apiHeaders(), 'Content-Type': 'application/json'},
           body: jsonEncode({'token': token}),
         )
         .timeout(const Duration(seconds: 20));

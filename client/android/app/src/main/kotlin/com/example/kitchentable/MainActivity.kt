@@ -51,6 +51,13 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/app-check")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "token") result.notImplemented()
+                else com.google.firebase.appcheck.FirebaseAppCheck.getInstance().getAppCheckToken(false)
+                    .addOnSuccessListener { result.success(it.token) }
+                    .addOnFailureListener { result.error("attestation", "App Check unavailable", null) }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/support")
             .setMethodCallHandler { call, result ->
                 if (call.method != "email") result.notImplemented()

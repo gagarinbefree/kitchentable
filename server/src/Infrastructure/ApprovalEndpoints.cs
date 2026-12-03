@@ -38,7 +38,7 @@ public static class ApprovalEndpoints
             var digest = Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(body.Token)));
             try { return Results.Ok(await sender.Send(new SubmitApproval(device.GetValue<long>("number"), digest), ct)); }
             catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
-        }).RequireRateLimiting("turn");
+        }).AddEndpointFilter<AppCheckFilter>().RequireRateLimiting("turn");
 
         app.MapGet("/contacts/review", (HttpContext http, ApprovalOptions config, IWebHostEnvironment env) =>
         {

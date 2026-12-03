@@ -14,6 +14,10 @@ Android-клиент использует Flutter, Riverpod и Material 3. Fireb
 
 ## Локальные параметры Firebase
 
+Мобильные запросы к `/turn/credentials` и `/contacts/requests` требуют заголовка `X-Firebase-AppCheck`. Для локальных TurnLive и видеотестов передайте свежий токен тестового Android-приложения в переменной окружения `KT_TEST_APP_CHECK_TOKEN` тестового процесса. Релизные клиенты предыдущих версий должны обновиться для обращения к этим двум маршрутам.
+
+При запуске единственный экземпляр API считывает идентификаторы зарегистрированных устройств и действующие окна квот из Firestore. Индекс позволяет вернуть 429 для нового устройства до обращения к базе. Для известного устройства сервер всегда проверяет ключ в Firestore. Если вручную импортировали новые устройства, перезапустите API для обновления индекса.
+
 `client/config/firebase-test.json` и `firebase-prod.json` исключены из Git. Поля: `KT_FIREBASE_API_KEY`, `KT_FIREBASE_APP`, `KT_FIREBASE_SENDER`, `KT_FIREBASE_PROJECT`. Это публичная конфигурация SDK; доступ к данным ограничивают Firebase Auth и `firestore.rules`. Закрытый ключ подписанта и секрет TURN в APK не включаются.
 
 Проекты: `kitchentable-1473277610-test` и `kitchentable-1473277610-prod`, Firestore в `europe-west4`. Перед публикацией правил проверяем их локально и сначала применяем к тестовому проекту.
@@ -26,7 +30,7 @@ $env:GRADLE_USER_HOME = 'D:\windows\Gradle'
 & D:\windows\flutter\bin\flutter.bat pub get --enforce-lockfile
 & D:\windows\flutter\bin\flutter.bat analyze --no-pub
 & D:\windows\flutter\bin\flutter.bat test --no-pub
-& D:\windows\flutter\bin\flutter.bat build apk --debug --dart-define-from-file=config/firebase-test.json --dart-define=CHAT_SERVER=http://127.0.0.1:8788
+& D:\windows\flutter\bin\flutter.bat build apk --debug --dart-define-from-file=config/firebase-test.json --dart-define=KT_APPCHECK_SITE_KEY=6LdEMT4uAAAAADF1g1dg0UjkB2fw665srPtkMndJ --dart-define=CHAT_SERVER=http://127.0.0.1:8788
 ```
 
 Локальный API на Linux слушает `127.0.0.1:28790`. С Windows откройте SSH-туннель `-L 127.0.0.1:28790:127.0.0.1:28790`, затем `adb -s emulator-5580 reverse tcp:8788 tcp:28790`. Установка APK через `adb install -r` сохраняет данные. Не очищайте данные приложения при проверке переноса существующего абонента.
@@ -57,7 +61,7 @@ ADB_SERVER_SOCKET=tcp:127.0.0.1:15037 ADB=$HOME/kitchentable/.tools/platform-too
 
 ```sh
 docker --context default build --network host -f client/test/video-smoke.Dockerfile -t kt-firebase-video .
-docker --context default run --rm --network host -v "$PWD/client/config/firebase-test.json:/work/firebase.json:ro" kt-firebase-video emulator-5580 --server http://127.0.0.1:28790 --firebase-config /work/firebase.json --relay --background
+docker --context default run --rm --network host -e KT_TEST_APP_CHECK_TOKEN -v "$PWD/client/config/firebase-test.json:/work/firebase.json:ro" kt-firebase-video emulator-5580 --server http://127.0.0.1:28790 --firebase-config /work/firebase.json --relay --background
 ```
 
 Он добавляет отдельного тестового абонента по QR, завершает фоновый Android-процесс через am kill (без force-stop), проверяет получение настоящего FCM, ответ из системного уведомления, реальные аудио/видеокадры через TURN, исходящий звонок и выключение микрофона. Для проверки уведомления тест временно запрещает полноэкранное открытие и восстанавливает app-op в finally.

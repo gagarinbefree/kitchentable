@@ -24,6 +24,10 @@ public class TurnLiveTests
             Assert.Equal(HttpStatusCode.NotFound, signalR.StatusCode);
         http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue(
             "Bearer", Convert.ToHexString(RandomNumberGenerator.GetBytes(32)));
+        using (var unattested = await http.PostAsync("/turn/credentials", null))
+            Assert.Equal(HttpStatusCode.Unauthorized, unattested.StatusCode);
+        http.DefaultRequestHeaders.Add("X-Firebase-AppCheck", Environment.GetEnvironmentVariable("KT_TEST_APP_CHECK_TOKEN")
+            ?? throw new InvalidOperationException("Set KT_TEST_APP_CHECK_TOKEN for the test Android app."));
         async Task<(long Number, string Token)> Session()
         {
             using var response = await http.PostAsync("/turn/credentials", null);
