@@ -14,6 +14,7 @@ class FirebaseCalls {
   Timer? _heartbeat;
   String? _id;
   String? _phase;
+  int _nextIce = 0;
   String? _outgoing;
   bool _closed = false;
   final _seen = <String>{};
@@ -71,6 +72,7 @@ class FirebaseCalls {
     await _unwatch();
     if (_closed) return;
     _id = id;
+    _nextIce = 0;
     _call = _reference(id).snapshots().listen((snapshot) {
       if (_closed || _id != id) return;
       final data = snapshot.data();
@@ -251,9 +253,13 @@ class FirebaseCalls {
       return (await credentials())['iceServers'];
     }
     if (method == 'VideoSignal') {
-      await _reference(id).collection('signals').add({
+      if (_id != id) throw StateError('Call is no longer active');
+      final kind = args[1] as String;
+      if (kind == 'ice' && _nextIce >= 128) return null;
+      final slot = kind == 'ice' ? '${number}_ice${_nextIce++}' : kind;
+      await _reference(id).collection('signals').doc(slot).set({
         'sender': number,
-        'kind': args[1],
+        'kind': kind,
         'data': args[2],
         'createdAt': FieldValue.serverTimestamp(),
       });
