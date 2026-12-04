@@ -8,15 +8,15 @@ import 'android_calls.dart';
 
 const _themeKey = 'appearance.spectrumTheme';
 final themePreferencesProvider = Provider((ref) => SharedPreferencesAsync());
-final initialThemeModeProvider = Provider((ref) => ThemeMode.light);
+final initialThemeModeProvider = Provider((ref) => ThemeMode.dark);
 final themeModeProvider = NotifierProvider<SpectrumThemeMode, ThemeMode>(
   SpectrumThemeMode.new,
 );
 
 Future<ThemeMode> readThemeMode(SharedPreferencesAsync prefs) async =>
-    await prefs.getString(_themeKey) == 'dark'
-    ? ThemeMode.dark
-    : ThemeMode.light;
+    await prefs.getString(_themeKey) == 'light'
+    ? ThemeMode.light
+    : ThemeMode.dark;
 
 class SpectrumThemeMode extends Notifier<ThemeMode> {
   Future<void> _pending = Future.value();

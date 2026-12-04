@@ -1,11 +1,20 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" class="starting">
 <head>
   <base href="$FLUTTER_BASE_HREF">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Личная переписка с вашими QR-контактами в KitchenTable.">
   <meta name="theme-color" content="#000000">
+  <script>
+    // Match readThemeMode before the first paint, including on a fresh installation.
+    try {
+      if (JSON.parse(localStorage.getItem('appearance.spectrumTheme')) === 'light') {
+        document.documentElement.classList.add('startup-light');
+        document.querySelector('meta[name="theme-color"]').content = '#ffffff';
+      }
+    } catch { /* Storage may be unavailable during startup. */ }
+  </script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="KitchenTable">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
@@ -13,6 +22,19 @@
   <link rel="manifest" href="manifest.json">
   <title>KitchenTable</title>
   <style>
+    html.starting {
+      color-scheme: dark;
+      --surface: #000;
+      --accent: #0ff;
+      --outline: #cdcdcd;
+      background: var(--surface);
+    }
+    html.starting.startup-light {
+      color-scheme: light;
+      --surface: #fff;
+      --accent: #0000cd;
+      --outline: #000;
+    }
     #startup {
       position: fixed;
       inset: 0;
@@ -22,10 +44,6 @@
       justify-items: center;
       gap: 16px;
       padding: 24px;
-      --surface: #fff;
-      --accent: #0000cd;
-      --track: #cdcdcd;
-      --outline: #000;
       --stripes: linear-gradient(90deg, #f00 0 25%, #ff0 25% 50%, #00cd00 50% 75%, #0ff 75% 100%);
       background: var(--surface);
       color: var(--accent);
@@ -33,21 +51,15 @@
       text-align: center;
     }
     #startup p { margin: 0; }
-    #startup[data-theme="dark"] {
-      --surface: #000;
-      --accent: #0ff;
-      --track: #000;
-      --outline: #cdcdcd;
-    }
     #startup img { image-rendering: pixelated; }
     #startup progress {
       appearance: none;
       width: min(15rem, 80vw);
       height: 12px;
       border: 2px solid var(--outline);
-      background: var(--track);
+      background: var(--surface);
     }
-    #startup progress::-webkit-progress-bar { background: var(--track); }
+    #startup progress::-webkit-progress-bar { background: var(--surface); }
     #startup progress::-webkit-progress-value { background: var(--stripes); }
     #startup progress::-moz-progress-bar { background: var(--stripes); }
     #startup button {
@@ -67,12 +79,6 @@
     <button type="button" id="startup-retry" hidden>Повторить</button>
   </div>
   <script>
-    try {
-      if (JSON.parse(localStorage.getItem('appearance.spectrumTheme')) === 'dark') {
-        document.getElementById('startup').dataset.theme = 'dark';
-      }
-    } catch { /* Use the default light theme when storage is unavailable. */ }
-
     // The release manifest supplies the actual font URL and decoded file sizes.
     window.startupAssetSizes = fetch('precache_manifest.json')
       .then(response => response.ok ? response.json() : {})
@@ -98,6 +104,7 @@
     }
     window.addEventListener('error', onScriptError, true);
     window.addEventListener('flutter-first-frame', () => {
+      document.documentElement.classList.remove('starting', 'startup-light');
       document.getElementById('startup')?.remove();
       window.removeEventListener('error', onScriptError, true);
     }, {once: true});
