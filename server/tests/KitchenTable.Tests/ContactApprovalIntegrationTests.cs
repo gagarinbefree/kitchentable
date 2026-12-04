@@ -2,6 +2,10 @@ using Google.Api.Gax;
 using Google.Cloud.Firestore;
 using KitchenTable.Application;
 using KitchenTable.Infrastructure;
+using MediatR;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Xunit;
 
 namespace KitchenTable.Tests;
@@ -24,8 +28,60 @@ public class ContactApprovalIntegrationTests
         var mail = await db.Document($"approvalMail/{id}").GetSnapshotAsync();
         Assert.True(mail.Exists);
         var secret = mail.GetValue<string>("secret");
-        var handler = new FirestoreApprovals(db, TimeProvider.System);
+        using var wakeup = new ApprovalMailWakeup();
+        var handler = new FirestoreApprovals(db, TimeProvider.System, wakeup);
         Assert.Equal("approved", await handler.Handle(new DecideApproval(id, secret, true), CancellationToken.None));
+    }
+
+    [Fact, Trait("Category", "ApprovalIntegration")]
+    public async Task Worker_recovers_queued_jobs_on_startup_and_wakes_after_a_new_scan()
+    {
+        var db = new FirestoreDbBuilder { ProjectId = "demo-kitchentable-mail", EmulatorDetection = EmulatorDetection.EmulatorOnly }.Build();
+        var builder = WebApplication.CreateBuilder();
+        builder.Configuration["Approval:SmtpHost"] = "127.0.0.1";
+        builder.Configuration["Approval:SmtpPort"] = "1";
+        builder.Configuration["Approval:SmtpUser"] = "";
+        builder.AddContactApprovals();
+        builder.Services.AddSingleton(db);
+        await using var provider = builder.Services.BuildServiceProvider();
+        var worker = provider.GetServices<IHostedService>().OfType<ApprovalMail>().Single();
+        var sender = provider.GetRequiredService<ISender>();
+        var token = CancellationToken.None;
+
+        // Expired jobs allow startup recovery to be observed without sending email.
+        var mail = db.Collection("approvalMail");
+        var expired = Enumerable.Range(0, 12).Select(i => mail.Document($"expired-{i}")).ToArray();
+        var batch = db.StartBatch();
+        var yesterday = Timestamp.FromDateTime(DateTime.UtcNow.AddDays(-1));
+        foreach (var item in expired)
+            batch.Set(item, new { due = yesterday, expiresAt = yesterday });
+        await batch.CommitAsync();
+
+        const long owner = 310001, scanner = 310002;
+        var digest = new string('e', 64);
+        await db.Document($"contactInvites/{digest}").SetAsync(new { owner, claimedBy = 0, createdAt = Timestamp.GetCurrentTimestamp() });
+        await db.Document($"contactInviteOwners/{owner}").SetAsync(new { digest });
+
+        await worker.StartAsync(token);
+        try
+        {
+            await WaitUntil(async () => (await db.GetAllSnapshotsAsync(expired)).All(d => !d.Exists));
+            await sender.Send(new SubmitApproval(scanner, digest), token);
+            // A loopback SMTP failure leaves the job leased for retry.
+            await WaitUntil(async () => (await mail.Document(digest).GetSnapshotAsync())
+                .GetValue<Timestamp>("due").ToDateTime() > DateTime.UtcNow);
+        }
+        finally
+        {
+            await worker.StopAsync(token);
+        }
+    }
+
+    private static async Task WaitUntil(Func<Task<bool>> condition)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(6));
+        while (!await condition().WaitAsync(deadline.Token))
+            await Task.Delay(50, deadline.Token);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
@@ -47,12 +103,13 @@ public class ContactApprovalIntegrationTests
                 ["owner"] = owner, ["claimedBy"] = 0, ["createdAt"] = Timestamp.FromDateTimeOffset(start)
             });
             await db.Document($"contactInviteOwners/{owner}").SetAsync(new Dictionary<string, object> { ["digest"] = digest });
-            var handler = new FirestoreApprovals(db, new FixedClock(start));
+            using var wakeup = new ApprovalMailWakeup();
+            var handler = new FirestoreApprovals(db, new FixedClock(start), wakeup);
             var request = await handler.Handle(new SubmitApproval(scanner, digest), CancellationToken.None);
             var secret = (await db.Document($"approvalMail/{digest}").GetSnapshotAsync()).GetValue<string>("secret");
             if (expired)
             {
-                var late = new FirestoreApprovals(db, new FixedClock(new DateTimeOffset(request.ExpiresAt).AddMinutes(0)));
+                var late = new FirestoreApprovals(db, new FixedClock(new DateTimeOffset(request.ExpiresAt).AddMinutes(0)), wakeup);
                 await Assert.ThrowsAsync<ApprovalFailure>(() => late.Handle(new DecideApproval(digest, secret, true), CancellationToken.None));
             }
             else
@@ -76,10 +133,13 @@ public class ContactApprovalIntegrationTests
             ["owner"] = owner, ["claimedBy"] = 0, ["createdAt"] = Timestamp.GetCurrentTimestamp()
         });
         await db.Document($"contactInviteOwners/{owner}").SetAsync(new Dictionary<string, object> { ["digest"] = digest });
-        var handler = new FirestoreApprovals(db, TimeProvider.System);
+        using var wakeup = new ApprovalMailWakeup();
+        var handler = new FirestoreApprovals(db, TimeProvider.System, wakeup);
         var first = await handler.Handle(new SubmitApproval(scanner, digest), CancellationToken.None);
+        Assert.True(await wakeup.WaitAsync(TimeSpan.Zero, CancellationToken.None));
         var second = await handler.Handle(new SubmitApproval(scanner, digest), CancellationToken.None);
         Assert.Equal(first, second);
+        Assert.False(await wakeup.WaitAsync(TimeSpan.Zero, CancellationToken.None));
         Assert.False((await db.Document($"subscribers/{scanner}/contacts/{owner}").GetSnapshotAsync()).Exists);
         Assert.False((await db.Document($"subscribers/{owner}/contacts/{scanner}").GetSnapshotAsync()).Exists);
         await Assert.ThrowsAsync<ApprovalFailure>(() => handler.Handle(new SubmitApproval(110003, digest), CancellationToken.None));

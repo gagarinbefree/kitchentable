@@ -19,25 +19,64 @@ public sealed class ApprovalOptions
         Uri.TryCreate(Origin, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 }
 
-public sealed class ApprovalMail(FirestoreDb db, ApprovalOptions options, TimeProvider clock, ILogger<ApprovalMail> log) : BackgroundService
+public sealed class ApprovalMailWakeup : IDisposable
 {
+    private readonly SemaphoreSlim pending = new(0, 1);
+
+    public void Notify()
+    {
+        lock (pending)
+        {
+            if (pending.CurrentCount == 0) pending.Release();
+        }
+    }
+
+    public Task<bool> WaitAsync(TimeSpan timeout, CancellationToken ct) => pending.WaitAsync(timeout, ct);
+    public void Dispose() => pending.Dispose();
+}
+
+public sealed class ApprovalMail(FirestoreDb db, ApprovalOptions options, TimeProvider clock,
+    ApprovalMailWakeup wakeup, ILogger<ApprovalMail> log) : BackgroundService
+{
+    private const int BatchSize = 10;
+    private static readonly TimeSpan IdleInterval = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(1);
+
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
+            var delay = IdleInterval;
             try
             {
-                var now = clock.GetUtcNow().UtcDateTime;
-                var due = await db.Collection("approvalMail").WhereLessThanOrEqualTo("due", Timestamp.FromDateTime(now))
-                    .Limit(10).GetSnapshotAsync(ct);
-                foreach (var item in due.Documents)
-                    await Deliver(item.Reference, ct);
+                var due = db.Collection("approvalMail").WhereLessThanOrEqualTo("due", Timestamp.FromDateTimeOffset(clock.GetUtcNow()))
+                    .OrderBy("due").Limit(BatchSize);
+                var query = due;
+                while (true)
+                {
+                    var page = await query.GetSnapshotAsync(ct);
+                    foreach (var item in page.Documents)
+                    {
+                        try
+                        {
+                            await Deliver(item.Reference, ct);
+                        }
+                        catch (Exception error) when (!ct.IsCancellationRequested)
+                        {
+                            log.LogWarning("Approval mail will retry delivery ({ErrorType})", error.GetType().Name);
+                            delay = RetryInterval;
+                        }
+                    }
+                    if (page.Count < BatchSize) break;
+                    query = due.StartAfter(page.Documents[^1]);
+                }
             }
             catch (Exception error) when (!ct.IsCancellationRequested)
             {
-                log.LogWarning("Approval mail will retry ({ErrorType})", error.GetType().Name);
+                log.LogWarning("Approval mail will retry queue lookup ({ErrorType})", error.GetType().Name);
+                delay = RetryInterval;
             }
-            await Task.Delay(TimeSpan.FromSeconds(15), ct);
+            await wakeup.WaitAsync(delay, ct);
         }
     }
 
