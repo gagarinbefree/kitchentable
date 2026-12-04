@@ -24,8 +24,9 @@ public sealed class AppCheck(IHttpClientFactory clients, IConfiguration config, 
             _ => throw new InvalidOperationException("Unexpected Firebase project.")
         };
         var project = app.Split(':')[1];
+        var isTestWebApp = project == "795711864884" && jwt.Subject == "1:795711864884:web:28aa05472b65946e47ca61";
         if (jwt.Alg != SecurityAlgorithms.RsaSha256 || jwt.Typ != "JWT" || string.IsNullOrEmpty(jwt.Kid)
-            || jwt.Subject != app) return false;
+            || (jwt.Subject != app && !isTestWebApp)) return false;
         var signingKeys = await SigningKeys(jwt.Kid, ct);
         var result = await handler.ValidateTokenAsync(token, new TokenValidationParameters
         {

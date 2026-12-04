@@ -82,6 +82,9 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final app = await Firebase.initializeApp(
       options: const FirebaseOptions(
         apiKey: String.fromEnvironment('KT_FIREBASE_API_KEY'),
+        authDomain: kIsWeb
+            ? String.fromEnvironment('KT_FIREBASE_AUTH_DOMAIN')
+            : null,
         appId: String.fromEnvironment('KT_FIREBASE_APP'),
         messagingSenderId: String.fromEnvironment('KT_FIREBASE_SENDER'),
         projectId: String.fromEnvironment('KT_FIREBASE_PROJECT'),
