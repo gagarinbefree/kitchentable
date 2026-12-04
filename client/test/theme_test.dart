@@ -46,8 +46,8 @@ void main() {
       Color surface(String label) =>
           Theme.of(tester.element(find.text(label).last)).colorScheme.surface;
       await launch();
-      expect(surface('Абоненты'), Colors.white);
-      for (final dark in [true, false]) {
+      expect(surface('Абоненты'), Colors.black);
+      for (final dark in [false, true]) {
         final expected = dark ? Colors.black : Colors.white;
         await tester.tap(find.byTooltip('Настройки'));
         await tester.pumpAndSettle();
