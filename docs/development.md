@@ -22,6 +22,18 @@ Android-клиент использует Flutter, Riverpod и Material 3. Fireb
 
 Проекты: `kitchentable-1473277610-test` и `kitchentable-1473277610-prod`, Firestore в `europe-west4`. Перед публикацией правил проверяем их локально и сначала применяем к тестовому проекту.
 
+## Тестовая PWA
+
+В проекте `kitchentable-1473277610-test` зарегистрировано отдельное веб-приложение KitchenTable PWA test. После входа в gcloud выполните из корня проекта:
+
+```powershell
+python deploy/firebase/web_test_config.py
+cd client
+flutter build web --release --no-web-resources-cdn --web-content-hash --dart-define-from-file=config/firebase-web-test.json
+```
+
+Веб-клиент обращается к API на своём origin. На тестовом Linux конфигурация `deploy/firebase/test-web.nginx.conf` обслуживает `client/build/web` из `/usr/share/nginx/html` на loopback-порту 38808 и передаёт запросы к тестовому API на loopback-порт 28808. Для проверки на Windows пробросьте порт 38808 по SSH и откройте `http://localhost:38808/`. Этот домен разрешён отдельным тестовым ключом reCAPTCHA Enterprise. У Android и PWA собственные App ID и ключи установки.
+
 ## Android на Windows
 
 ```powershell

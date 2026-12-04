@@ -13,6 +13,7 @@ namespace KitchenTable.Tests;
 public class AppCheckTests
 {
     private const string Project = "795711864884";
+    private const string WebApp = "1:795711864884:web:28aa05472b65946e47ca61";
     private const string App = "1:795711864884:android:75becf2065a4db2747ca61";
 
     private sealed class Keys(string json) : HttpMessageHandler, IHttpClientFactory
@@ -52,7 +53,9 @@ public class AppCheckTests
         int lookups = 0;
         ValueTask<object?> Lookup(EndpointFilterInvocationContext _) { lookups++; return ValueTask.FromResult<object?>(42); }
         foreach (var token in new[] { "", "invalid", Token(unrelated), Token(signing, project:"other"),
-            Token(signing, audience:"other"), Token(signing, app:"other"), Token(signing, ttl:-1) })
+            Token(signing, audience:"other"), Token(signing, app:"other"), Token(signing, ttl:-1),
+            Token(signing, app:"1:795711864884:web:unregistered"), Token(unrelated, app:WebApp),
+            Token(signing, project:"733048532247", audience:"733048532247", app:WebApp) })
         {
             if (token.Length != 0) ctx.HttpContext.Request.Headers["X-Firebase-AppCheck"] = token;
             var result = await filter.InvokeAsync(ctx, Lookup);
@@ -61,7 +64,9 @@ public class AppCheckTests
         Assert.Equal(0, lookups);
         ctx.HttpContext.Request.Headers["X-Firebase-AppCheck"] = Token(signing);
         Assert.Equal(42, await filter.InvokeAsync(ctx, Lookup));
-        Assert.Equal(1, lookups);
+        ctx.HttpContext.Request.Headers["X-Firebase-AppCheck"] = Token(signing, app:WebApp);
+        Assert.Equal(42, await filter.InvokeAsync(ctx, Lookup));
+        Assert.Equal(2, lookups);
         Assert.Equal(1, keys.Reads);
     }
 }
