@@ -45,6 +45,25 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub --reporter expanded test/unit
+      - name: Build PWA for GitHub Pages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        working-directory: client
+        env:
+          PAGES_CONFIG: ${{ vars.FIREBASE_PAGES_CONFIG }}
+        run: |
+          set -euo pipefail
+          config="$RUNNER_TEMP/firebase-pages.json"
+          printf '%s' "${PAGES_CONFIG:?Missing Firebase Pages configuration}" > "$config"
+          jq -e '.KT_FIREBASE_PROJECT == "kitchentable-1473277610-prod" and
+            (.KT_FIREBASE_APP | startswith("1:733048532247:web:")) and
+            ([.KT_FIREBASE_API_KEY, .KT_WEB_APPCHECK_SITE_KEY, .KT_FIREBASE_AUTH_DOMAIN] | all(type == "string" and length > 0))' "$config" >/dev/null
+          flutter build web --release --no-pub --no-web-resources-cdn --web-content-hash \
+            --base-href=/kitchentable/ --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define-from-file="$config" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: client/build/web
       - if: github.ref != 'refs/heads/main' || github.event_name == 'pull_request'
         run: bash ci/android-build.sh debug
       - uses: actions/upload-artifact@v4
@@ -105,6 +124,21 @@ jobs:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_HOST_KEYS: ${{ secrets.DEPLOY_HOST_KEYS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+
+  pages:
+    name: Publish PWA to GitHub Pages
+    needs: [android, deploy]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {pages: write, id-token: write}
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish tested web build
+        id: publish
+        uses: actions/deploy-pages@v4
 
   release:
     name: Publish Android release

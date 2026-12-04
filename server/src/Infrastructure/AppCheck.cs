@@ -17,16 +17,17 @@ public sealed class AppCheck(IHttpClientFactory clients, IConfiguration config, 
         JsonWebToken jwt;
         try { jwt = handler.ReadJsonWebToken(token); }
         catch (ArgumentException) { return false; }
-        var app = config["Firebase:NativeProject"] switch
+        var (androidApp, webApp) = config["Firebase:NativeProject"] switch
         {
-            "kitchentable-1473277610-prod" => "1:733048532247:android:42c9f207d44052fe325b52",
-            "kitchentable-1473277610-test" => "1:795711864884:android:75becf2065a4db2747ca61",
+            "kitchentable-1473277610-prod" =>
+                ("1:733048532247:android:42c9f207d44052fe325b52", "1:733048532247:web:2f6fdcf1f22ffeb5325b52"),
+            "kitchentable-1473277610-test" =>
+                ("1:795711864884:android:75becf2065a4db2747ca61", "1:795711864884:web:28aa05472b65946e47ca61"),
             _ => throw new InvalidOperationException("Unexpected Firebase project.")
         };
-        var project = app.Split(':')[1];
-        var isTestWebApp = project == "795711864884" && jwt.Subject == "1:795711864884:web:28aa05472b65946e47ca61";
+        var project = androidApp.Split(':')[1];
         if (jwt.Alg != SecurityAlgorithms.RsaSha256 || jwt.Typ != "JWT" || string.IsNullOrEmpty(jwt.Kid)
-            || (jwt.Subject != app && !isTestWebApp)) return false;
+            || (jwt.Subject != androidApp && jwt.Subject != webApp)) return false;
         var signingKeys = await SigningKeys(jwt.Kid, ct);
         var result = await handler.ValidateTokenAsync(token, new TokenValidationParameters
         {

@@ -4,9 +4,13 @@
 
 <h1 align="center">KitchenTable</h1>
 
-<p align="center">Мессенджер для личной переписки на Android.<br>Покажите другу свой QR-код, чтобы добавить друг друга и начать разговор.</p>
+<p align="center">Мессенджер для личной переписки на Android и в браузере.<br>Покажите другу свой QR-код, чтобы добавить друг друга и начать разговор.</p>
 
 <p align="center"><strong><a href="https://github.com/gagarinbefree/kitchentable/releases/latest/download/KitchenTable-Android.apk">Скачать KitchenTable для Android</a></strong></p>
+
+[Открыть KitchenTable в браузере](https://gagarinbefree.github.io/kitchentable/)
+
+Чтобы установить веб-версию, откройте ссылку в Chrome на Android и выберите установку приложения в меню браузера. В Safari на iPhone выберите «Поделиться» → «На экран “Домой”». При первом запуске веб-версия получает собственный номер абонента.
 
 ## Как добавить друг друга
 

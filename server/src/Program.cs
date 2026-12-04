@@ -6,6 +6,10 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddContactApprovals();
+builder.Services.AddCors(options => options.AddPolicy("pages", policy => policy
+    .WithOrigins("https://gagarinbefree.github.io")
+    .WithMethods("POST")
+    .WithHeaders("Authorization", "Content-Type", "X-Firebase-AppCheck")));
 builder.Services.AddHttpClient("app-check", client => client.Timeout = TimeSpan.FromSeconds(5));
 builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();
@@ -26,6 +30,8 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 var turnApp = builder.Build();
+turnApp.UseWhen(context => context.Request.Path == "/turn/credentials" || context.Request.Path == "/contacts/requests",
+    branch => branch.UseCors("pages"));
 turnApp.UseRateLimiter();
 turnApp.MapContactApprovals();
 turnApp.MapGet("/health", () => Results.Ok());
