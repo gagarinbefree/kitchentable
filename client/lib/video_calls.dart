@@ -11,13 +11,14 @@ import 'room_transport.dart';
 import 'android_calls.dart';
 
 final videoProvider = Provider<VideoController>((ref) {
-  if (kIsWeb) return VideoController(null);
   final transport = ref.watch(directTransportProvider);
   final controller = VideoController(
     transport is VideoWire ? transport as VideoWire : null,
   );
-  final actions = AndroidCallActions(controller.openIncoming)..start();
-  ref.onDispose(actions.dispose);
+  if (!kIsWeb) {
+    final actions = AndroidCallActions(controller.openIncoming)..start();
+    ref.onDispose(actions.dispose);
+  }
   ref.onDispose(controller.dispose);
   return controller;
 });
@@ -127,10 +128,15 @@ class VideoController extends ChangeNotifier {
     final call = current;
     if (call == null || call.phase != VideoPhase.incoming) return;
     _connecting(call);
+    call.work = _accept(call);
+    await call.work;
+  }
+
+  Future<void> _accept(VideoSession call) async {
     try {
       await _wire!.video('VideoAccept', [call.id]);
     } catch (_) {
-      await _finish(call, 'Вызов уже завершён', signal: true);
+      await _finish(call, 'Вызов уже недоступен');
     }
   }
 
@@ -367,7 +373,7 @@ class VideoController extends ChangeNotifier {
       await pc.addTrack(track, media);
     }
     local.srcObject = media;
-    await Helper.setSpeakerphoneOn(true);
+    if (!kIsWeb) await Helper.setSpeakerphoneOn(true);
     if (current == call) notifyListeners();
     return pc;
   }
