@@ -4,6 +4,8 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
@@ -18,6 +20,11 @@ import 'room_transport.dart';
 
 class FirebaseDirect implements DirectTransport, VideoWire {
   FirebaseDirect(this.credential);
+  static const webSiteKey = String.fromEnvironment('KT_WEB_APPCHECK_SITE_KEY');
+  static const webAppId = String.fromEnvironment('KT_FIREBASE_APP');
+  static bool get configured =>
+      !kIsWeb || (webSiteKey.isNotEmpty && webAppId.contains(':web:'));
+  Future<void>? _webAppCheck;
   final String credential;
   FirebaseCalls? _calls;
   void Function(Map<String, dynamic>)? _onVideo;
@@ -42,9 +49,11 @@ class FirebaseDirect implements DirectTransport, VideoWire {
 
   Future<Map<String, String>> _apiHeaders() async {
     const channel = MethodChannel('kitchentable/app-check');
-    final token = await channel
-        .invokeMethod<String>('token')
-        .timeout(const Duration(seconds: 30));
+    final token =
+        await (kIsWeb
+                ? FirebaseAppCheck.instance.getToken()
+                : channel.invokeMethod<String>('token'))
+            .timeout(const Duration(seconds: 30));
     if (token == null || token.isEmpty) {
       throw const FormatException('App Check unavailable');
     }
@@ -78,6 +87,15 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         projectId: String.fromEnvironment('KT_FIREBASE_PROJECT'),
       ),
     );
+    if (kIsWeb) {
+      try {
+        await (_webAppCheck ??= FirebaseAppCheck.instanceFor(app: app)
+            .activate(providerWeb: ReCaptchaEnterpriseProvider(webSiteKey)));
+      } catch (_) {
+        _webAppCheck = null;
+        rethrow;
+      }
+    }
     final auth = FirebaseAuth.instanceFor(app: app);
     if (auth.currentUser == null) {
       final session = await turnAccess();
@@ -125,6 +143,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           .snapshots()
           .listen(changed, onError: failed),
     );
+    if (kIsWeb) return;
     _calls = FirebaseCalls(database, number, turnAccess)
       ..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();

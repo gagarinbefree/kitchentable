@@ -1,5 +1,7 @@
 import 'dart:async';
-import 'dart:math';
+import 'dart:math' show max;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'call_history.dart';
+import 'device_services.dart';
 import 'inbox.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
@@ -18,19 +21,11 @@ import 'video_calls.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = SharedPreferencesAsync();
-  var credential = await prefs.getString('direct.deviceKey');
-  if (credential == null) {
-    final random = Random.secure();
-    credential = List.generate(
-      32,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
-    await prefs.setString('direct.deviceKey', credential);
-  }
+  final credential = await installationKey(prefs);
   final mode = await readThemeMode(prefs);
   final profilePrefs = openProfilePreferences();
   final names = await readProfileNames(profilePrefs);
-  final unread = await loadAndroidUnread();
+  final unread = await loadUnread(prefs);
   runApp(
     ProviderScope(
       overrides: [
@@ -220,6 +215,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         (textStyle.height ?? 1.0);
     final composerHeight = max(40.0, lineHeight + 8);
     final status = switch (chat.connection) {
+      Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
       Connection.connecting => 'Подключение…',
       Connection.online => 'На связи',
       Connection.offline => 'Соединение потеряно · повторяем',
@@ -261,13 +257,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           ],
                         ),
                       ),
-                      IconButton(
-                        tooltip: 'Видеозвонок',
-                        icon: const Icon(Icons.videocam_outlined),
-                        onPressed: chat.connection == Connection.online
-                            ? () => ref.read(videoProvider).dial(peer)
-                            : null,
-                      ),
+                      if (!kIsWeb)
+                        IconButton(
+                          tooltip: 'Видеозвонок',
+                          icon: const Icon(Icons.videocam_outlined),
+                          onPressed: chat.connection == Connection.online
+                              ? () => ref.read(videoProvider).dial(peer)
+                              : null,
+                        ),
                     ],
                   ),
                 ),

@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show kReleaseMode;
+import 'package:flutter/foundation.dart' show kReleaseMode, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,8 +11,7 @@ import 'settings.dart';
 import 'unread.dart';
 import 'video_calls.dart';
 import 'video_page.dart';
-import 'update_page.dart';
-import 'updates.dart';
+import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 
 class InboxPage extends ConsumerStatefulWidget {
   const InboxPage({
@@ -85,7 +84,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     super.initState();
     if (widget.checkUpdatesOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _offerUpdate();
+        if (mounted) offerUpdate(context, ref);
       });
     }
     _video = ref.read(videoProvider)
@@ -102,7 +101,14 @@ class _InboxPageState extends ConsumerState<InboxPage> {
           _video.foreground = true;
         }
       },
-      onResume: () => ref.read(directChatProvider.notifier).refreshInbox(),
+      onResume: () {
+        ref.read(directChatProvider.notifier).refreshInbox();
+        if (kIsWeb &&
+            widget.checkUpdatesOnStart &&
+            ModalRoute.isCurrentOf(context) == true) {
+          offerUpdate(context, ref);
+        }
+      },
     );
   }
 
@@ -113,22 +119,6 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     _video.removeListener(_showVideo);
     _lifecycle.dispose();
     super.dispose();
-  }
-
-  Future<void> _offerUpdate() async {
-    try {
-      final check = await ref.read(updatesProvider).check();
-      if (mounted &&
-          check.available != null &&
-          ModalRoute.of(context)?.isCurrent == true) {
-        await Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => UpdatePage(initial: check)),
-        );
-      }
-    } on Exception {
-      // The messenger can start offline. Manual checks show a retry action.
-    }
   }
 
   void _open(int peer) {
@@ -211,6 +201,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               if (approval != null && approval.status != 'approved')
                 ApprovalNotice(approval),
               Text(switch (inbox.connection) {
+                Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
                 Connection.connecting => 'Подключение…',
                 Connection.online => 'На связи',
                 Connection.offline => 'Соединение потеряно · повторяем',

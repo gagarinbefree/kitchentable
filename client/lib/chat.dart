@@ -25,7 +25,7 @@ final messageReceiptsProvider = StreamProvider.autoDispose
       return ref.watch(directTransportProvider).watchReceipts(owner, peer);
     });
 
-enum Connection { connecting, online, offline }
+enum Connection { connecting, online, offline, unconfigured }
 
 class ChatState {
   const ChatState(
@@ -59,6 +59,9 @@ class DirectChat extends Notifier<ChatState> {
     _transport = ref.watch(directTransportProvider);
     _receipts = ReceiptWriter(_transport.acknowledge);
     ref.onDispose(_receipts.dispose);
+    if (_transport is FirebaseDirect && !FirebaseDirect.configured) {
+      return const ChatState([], Connection.unconfigured);
+    }
     _retry = Timer(Duration.zero, _connect);
     ref.onDispose(() {
       _session++;
