@@ -22,28 +22,71 @@
       justify-items: center;
       gap: 16px;
       padding: 24px;
-      color-scheme: light dark;
-      background: Canvas;
-      color: CanvasText;
-      font: 1rem/1.5 system-ui, sans-serif;
+      --surface: #fff;
+      --accent: #0000cd;
+      --track: #cdcdcd;
+      --outline: #000;
+      --stripes: linear-gradient(90deg, #f00 0 25%, #ff0 25% 50%, #00cd00 50% 75%, #0ff 75% 100%);
+      background: var(--surface);
+      color: var(--accent);
+      font: 1.25rem/1.5 "ZX Spectrum-7", monospace;
       text-align: center;
     }
     #startup p { margin: 0; }
-    #startup progress { width: min(15rem, 80vw); accent-color: #007c87; }
-    #startup button { padding: 8px 20px; font: inherit; }
-    @media (prefers-color-scheme: dark) {
-      #startup progress { accent-color: #00d7df; }
+    #startup[data-theme="dark"] {
+      --surface: #000;
+      --accent: #0ff;
+      --track: #000;
+      --outline: #cdcdcd;
+    }
+    #startup img { image-rendering: pixelated; }
+    #startup progress {
+      appearance: none;
+      width: min(15rem, 80vw);
+      height: 12px;
+      border: 2px solid var(--outline);
+      background: var(--track);
+    }
+    #startup progress::-webkit-progress-bar { background: var(--track); }
+    #startup progress::-webkit-progress-value { background: var(--stripes); }
+    #startup progress::-moz-progress-bar { background: var(--stripes); }
+    #startup button {
+      padding: 8px 20px;
+      font: inherit;
+      color: var(--accent);
+      background: var(--surface);
+      border: 2px solid currentColor;
     }
   </style>
 </head>
 <body>
   <div id="startup">
     <img src="icons/Icon-192.png" width="64" height="64" alt="">
-    <p id="startup-label" role="status">1 из 3 · Загрузка KitchenTable</p>
-    <progress id="startup-progress" max="3" aria-labelledby="startup-label"></progress>
+    <p id="startup-label">0%</p>
+    <progress id="startup-progress" max="100" value="0" aria-label="Загрузка KitchenTable"></progress>
     <button type="button" id="startup-retry" hidden>Повторить</button>
   </div>
   <script>
+    try {
+      if (JSON.parse(localStorage.getItem('appearance.spectrumTheme')) === 'dark') {
+        document.getElementById('startup').dataset.theme = 'dark';
+      }
+    } catch { /* Use the default light theme when storage is unavailable. */ }
+
+    // The release manifest supplies the actual font URL and decoded file sizes.
+    window.startupAssetSizes = fetch('precache_manifest.json')
+      .then(response => response.ok ? response.json() : {})
+      .catch(() => ({}))
+      .then(manifest => {
+        const sizes = new Map((manifest.entries || []).map(asset => [asset.url, asset.size]));
+        const fontPath = [...sizes.keys()].find(path =>
+          /^assets\/assets\/fonts\/zx_spectrum-7(?:\.[a-f0-9]+)?\.ttf$/.test(path)
+        ) || 'assets/assets/fonts/zx_spectrum-7.ttf';
+        const font = new FontFace('ZX Spectrum-7', 'url(' + fontPath + ')');
+        document.fonts.add(font);
+        font.load().catch(() => {});
+        return sizes;
+      });
     function showStartupError() {
       if (!document.getElementById('startup')) return;
       document.getElementById('startup-label').textContent = 'Не удалось загрузить KitchenTable.';
