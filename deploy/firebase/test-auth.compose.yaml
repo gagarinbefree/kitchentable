@@ -9,8 +9,12 @@ services:
       Firebase__PrivateKeyFile: /run/secrets/firebase-test.pem
       Firebase__ContactsProject: kitchentable-1473277610-test
       Turn__Host: ${TURN_HOST:-}
-      Turn__Secret: ${TURN_SECRET:-}
     volumes:
+      - type: bind
+        source: ${KT_TURN_CONFIG_DIR:-/etc/kitchentable-secrets/turn}/api.json
+        target: /app/appsettings.Production.json
+        read_only: true
+        bind: {create_host_path: false}
       - /etc/kitchentable-firebase-test/signer-2048.pem:/run/secrets/firebase-test.pem:ro
     ports:
       - "127.0.0.1:28788:8080"

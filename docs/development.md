@@ -37,7 +37,7 @@ $env:GRADLE_USER_HOME = 'D:\windows\Gradle'
 
 ## Сервер и проверки на Linux
 
-Серверные сборки и интеграционные проверки выполняем на `192.168.31.84`. Основной Compose требует `FIREBASE_NATIVE_PROJECT`, `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_SIGNING_KEY_HOST`, `TURN_HOST`, `TURN_SECRET` в локальном `.env` с правами 600. Файл ключа доступен только UID контейнера 1654, режим 0400; монтируется только для чтения. Тестовый пример — `deploy/firebase/test-turn.compose.yaml`.
+Серверные сборки и интеграционные проверки выполняем на `192.168.31.84`. Основной Compose требует `FIREBASE_NATIVE_PROJECT`, `FIREBASE_SERVICE_ACCOUNT`, `FIREBASE_SIGNING_KEY_HOST`, `TURN_HOST`, `KT_TURN_CONFIG_DIR` в локальном `.env` с правами 600. Файл ключа доступен только UID контейнера 1654, режим 0400; монтируется только для чтения. Тестовый пример — `deploy/firebase/test-turn.compose.yaml`.
 
 ```sh
 docker --context default compose up -d --build server
@@ -82,7 +82,7 @@ Push в main собирает подписанный APK, отправляет �
 
 Секреты подписи APK и деплоя находятся в GitHub Environments `android-signing` и `production`. Публичная Firebase-конфигурация SDK передаётся сборке через `FIREBASE_ANDROID_CONFIG`. Постоянный закрытый ключ Google в GitHub не хранится: доступ публикации правил подготовлен через OIDC, ограниченный репозиторием, веткой и окружением. Правила Firestore публикуются отдельно после локальной проверки; обычный серверный деплой их не изменяет.
 
-coturn запускается отдельным Compose-проектом `kitchentable-media` из `deploy/turn.compose.yaml`. Порты TCP/UDP 3479 и UDP 49200–49263 открыты для ретрансляции; `TURN_SECRET` должен совпадать с настройкой API.
+coturn запускается отдельным Compose-проектом `kitchentable-media` из `deploy/turn.compose.yaml`. Порты TCP/UDP 3479 и UDP 49200–49263 открыты для ретрансляции; Для первой настройки выполните под root `python3 deploy/create-turn-config.py /etc/kitchentable-secrets/turn`. Для ротации создайте новую папку с помощью той же команды, задайте её абсолютный путь в `KT_TURN_CONFIG_DIR` обоих проектов и пересоздайте контейнеры API и coturn. Файлы монтируются только для чтения. API загружает `api.json` как настройки среды Production, coturn читает `turnserver.conf`. Проверьте /health и выделение TURN-реле с новым ключом; ранее выданные реквизиты потребуется запросить заново.
 
 
 ## Фоновые звонки Android
