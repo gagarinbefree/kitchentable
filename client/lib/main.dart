@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:math' show max;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -257,14 +255,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                           ],
                         ),
                       ),
-                      if (!kIsWeb)
-                        IconButton(
-                          tooltip: 'Видеозвонок',
-                          icon: const Icon(Icons.videocam_outlined),
-                          onPressed: chat.connection == Connection.online
-                              ? () => ref.read(videoProvider).dial(peer)
-                              : null,
-                        ),
+                      IconButton(
+                        tooltip: 'Видеозвонок',
+                        icon: const Icon(Icons.videocam_outlined),
+                        onPressed: chat.connection == Connection.online
+                            ? () => ref.read(videoProvider).dial(peer)
+                            : null,
+                      ),
                     ],
                   ),
                 ),

@@ -146,11 +146,10 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           .snapshots()
           .listen(changed, onError: failed),
     );
-    if (kIsWeb) return;
     _calls = FirebaseCalls(database, number, turnAccess)
       ..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();
-    unawaited(registerAndroidCalls());
+    if (!kIsWeb) unawaited(registerAndroidCalls());
   }
 
   @override

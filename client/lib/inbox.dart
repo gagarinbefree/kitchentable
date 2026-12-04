@@ -33,6 +33,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   bool _ringing = false;
 
   Future<void> _androidVideo(String method, [bool? value]) async {
+    if (kIsWeb) return;
     try {
       await const MethodChannel('kitchentable/video')
           .invokeMethod<void>(method, value);
