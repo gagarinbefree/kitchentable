@@ -57,9 +57,13 @@ jobs:
           jq -e '.KT_FIREBASE_PROJECT == "kitchentable-1473277610-prod" and
             (.KT_FIREBASE_APP | startswith("1:733048532247:web:")) and
             ([.KT_FIREBASE_API_KEY, .KT_WEB_APPCHECK_SITE_KEY, .KT_FIREBASE_AUTH_DOMAIN] | all(type == "string" and length > 0))' "$config" >/dev/null
+          font_hash=$(sha256sum assets/fonts/zx_spectrum-7.ttf | cut -c1-8)
+          startup_font="assets/assets/fonts/zx_spectrum-7.$font_hash.ttf"
           flutter build web --release --no-pub --no-web-resources-cdn --web-content-hash \
+            --web-define="KT_STARTUP_FONT_URL=$startup_font" \
             --base-href=/kitchentable/ --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER" \
             --dart-define-from-file="$config" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
+          test -f "build/web/$startup_font"
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:

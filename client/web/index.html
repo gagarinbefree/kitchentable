@@ -1,8 +1,28 @@
 <!DOCTYPE html>
 <html lang="ru" class="starting">
 <head>
-  <base href="$FLUTTER_BASE_HREF">
   <meta charset="UTF-8">
+  <base href="$FLUTTER_BASE_HREF">
+  <script>
+    function loadStartupFont(path) {
+      const face = new FontFace('ZX Spectrum-7', 'url(' + path + ')');
+      document.fonts.add(face);
+      return face.load();
+    }
+    // Pages supplies the hashed URL at build time, so the font request starts here.
+    const startupFontUrl = '{{KT_STARTUP_FONT_URL}}';
+    const releaseFont = startupFontUrl.startsWith('{') ? null : loadStartupFont(startupFontUrl);
+    window.startupAssetSizes = fetch('precache_manifest.json')
+      .then(response => response.ok ? response.json() : {})
+      .catch(() => ({}))
+      .then(manifest => new Map((manifest.entries || []).map(asset => [asset.url, asset.size])));
+    // Local Flutter builds also work with either hashed or ordinary asset names.
+    const startupFontReady = (releaseFont || window.startupAssetSizes.then(sizes =>
+      loadStartupFont([...sizes.keys()].find(path =>
+        /^assets\/assets\/fonts\/zx_spectrum-7(?:\.[a-f0-9]+)?\.ttf$/.test(path)
+      ) || 'assets/assets/fonts/zx_spectrum-7.ttf')
+    )).then(() => true, () => false);
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Личная переписка с вашими QR-контактами в KitchenTable.">
   <meta name="theme-color" content="#000000">
@@ -50,6 +70,7 @@
       font: 1.25rem/1.5 "ZX Spectrum-7", monospace;
       text-align: center;
     }
+    #startup.awaiting-font :is(#startup-label, #startup-progress) { visibility: hidden; }
     #startup p { margin: 0; }
     #startup img { image-rendering: pixelated; }
     #startup progress {
@@ -72,27 +93,13 @@
   </style>
 </head>
 <body>
-  <div id="startup">
+  <div id="startup" class="awaiting-font">
     <img src="icons/Icon-192.png" width="64" height="64" alt="">
     <p id="startup-label">0%</p>
     <progress id="startup-progress" max="100" value="0" aria-label="Загрузка KitchenTable"></progress>
     <button type="button" id="startup-retry" hidden>Повторить</button>
   </div>
   <script>
-    // The release manifest supplies the actual font URL and decoded file sizes.
-    window.startupAssetSizes = fetch('precache_manifest.json')
-      .then(response => response.ok ? response.json() : {})
-      .catch(() => ({}))
-      .then(manifest => {
-        const sizes = new Map((manifest.entries || []).map(asset => [asset.url, asset.size]));
-        const fontPath = [...sizes.keys()].find(path =>
-          /^assets\/assets\/fonts\/zx_spectrum-7(?:\.[a-f0-9]+)?\.ttf$/.test(path)
-        ) || 'assets/assets/fonts/zx_spectrum-7.ttf';
-        const font = new FontFace('ZX Spectrum-7', 'url(' + fontPath + ')');
-        document.fonts.add(font);
-        font.load().catch(() => {});
-        return sizes;
-      });
     function showStartupError() {
       if (!document.getElementById('startup')) return;
       document.getElementById('startup-label').textContent = 'Не удалось загрузить KitchenTable.';
@@ -109,7 +116,16 @@
       window.removeEventListener('error', onScriptError, true);
     }, {once: true});
     document.getElementById('startup-retry').addEventListener('click', () => location.reload());
+    startupFontReady.then(loaded => {
+      document.getElementById('startup').classList.remove('awaiting-font');
+      if (!loaded) {
+        showStartupError();
+        return;
+      }
+      const bootstrap = document.createElement('script');
+      bootstrap.src = 'flutter_bootstrap.js';
+      document.body.append(bootstrap);
+    });
   </script>
-  <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
