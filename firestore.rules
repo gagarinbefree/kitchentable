@@ -232,17 +232,18 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'endedAt'])));
       match /signals/{signal} {
         allow read: if callParticipant(get(callPath(id)).data);
-        allow create: if callParticipant(get(callPath(id)).data)
-          && get(callPath(id)).data.state == 'accepted'
-          && request.resource.data.keys().hasOnly(['sender', 'kind', 'data', 'createdAt'])
-          && request.resource.data.keys().hasAll(['sender', 'kind', 'data', 'createdAt'])
-          && request.resource.data.sender == me() && request.resource.data.createdAt == request.time
-          && request.resource.data.data is string && request.resource.data.data.size() > 0
-          && ((request.resource.data.kind == 'offer' && me() == get(callPath(id)).data.caller
-                && request.resource.data.data.size() <= 49152)
-            || (request.resource.data.kind == 'answer' && me() == get(callPath(id)).data.callee
-                && request.resource.data.data.size() <= 49152)
-            || (request.resource.data.kind == 'ice' && request.resource.data.data.size() <= 4096));
+        function validSignal(call, data) {
+          return callParticipant(call) && call.state == 'accepted'
+            && request.time < call.acceptedAt + duration.value(120, 's')
+            && data.keys().hasOnly(['sender', 'kind', 'data', 'createdAt'])
+            && data.sender == me() && data.createdAt == request.time
+            && data.data is string && data.data.size() > 0
+            && ((signal == 'offer' && data.kind == 'offer' && me() == call.caller && data.data.size() <= 49152)
+              || (signal == 'answer' && data.kind == 'answer' && me() == call.callee && data.data.size() <= 49152)
+              || (data.kind == 'ice' && data.data.size() <= 4096
+                && signal.matches('^' + string(me()) + '_ice([0-9]|[1-9][0-9]|1[01][0-9]|12[0-7])$')));
+        }
+        allow create: if validSignal(get(callPath(id)).data, request.resource.data);
       }
     }
 

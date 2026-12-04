@@ -2,7 +2,7 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithCustomToken } from 'firebase/auth';
 import { getFirestore, doc, getDoc, onSnapshot, collection, query, orderBy,
-  runTransaction, writeBatch, serverTimestamp, addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+  runTransaction, writeBatch, serverTimestamp, setDoc, updateDoc, deleteDoc } from 'firebase/firestore';
 import { readFileSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
@@ -25,6 +25,7 @@ const slot = doc(db, 'callSlots/' + number);
 const output = data => process.stdout.write(JSON.stringify(data) + '\n');
 const event = data => output({ event: data });
 let active, phase;
+let nextIce = 0;
 let unwatch = [];
 const seen = new Set();
 async function clear(id) {
@@ -38,7 +39,7 @@ onSnapshot(slot, { includeMetadataChanges: true }, snapshot => {
   if (active === id) return;
   unwatch.forEach(stop => stop());
   unwatch = [];
-  active = id; phase = undefined; seen.clear();
+  active = id; phase = undefined; nextIce = 0; seen.clear();
   if (!id) return;
   const reference = doc(db, 'calls/' + id);
   unwatch.push(onSnapshot(reference, current => {
@@ -101,7 +102,10 @@ async function invoke(method, args) {
   }
   if (method === 'VideoIce') return access.iceServers;
   if (method === 'VideoSignal') {
-    await addDoc(collection(reference, 'signals'), {
+    if (active !== id) throw new Error('Call is no longer active');
+    if (args[1] === 'ice' && nextIce >= 128) return null;
+    const signal = args[1] === 'ice' ? number + '_ice' + nextIce++ : args[1];
+    await setDoc(doc(reference, 'signals', signal), {
       sender: number, kind: args[1], data: args[2], createdAt: serverTimestamp()
     }); return null;
   }

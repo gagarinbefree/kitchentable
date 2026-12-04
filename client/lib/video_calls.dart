@@ -319,7 +319,9 @@ class VideoController extends ChangeNotifier {
           _send(call, 'ice', jsonEncode(candidate.toMap())).catchError((
             Object _,
           ) {
-            unawaited(_finish(call, 'Связь прервалась', signal: true));
+            if (current == call && call.phase != VideoPhase.connected) {
+              unawaited(_finish(call, 'Связь прервалась', signal: true));
+            }
           }),
         );
       }

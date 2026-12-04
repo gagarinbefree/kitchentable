@@ -189,14 +189,43 @@ test('calls require mutual visibility and acceptance before signaling', async ()
   await assertFails(getDoc(doc(client(c), call)));
   await assertFails(updateDoc(doc(client(a), call), { state: 'accepted', acceptedAt: serverTimestamp() }));
   const signal = { sender: a, kind: 'offer', data: 'sdp', createdAt: serverTimestamp() };
-  await assertFails(setDoc(doc(client(a), `${call}/signals/early`), signal));
+  await assertFails(setDoc(doc(client(a), `${call}/signals/offer`), signal));
   await assertSucceeds(updateDoc(doc(client(b), call), { state: 'accepted', acceptedAt: serverTimestamp() }));
   await assertSucceeds(setDoc(doc(client(a), `${call}/signals/offer`), signal));
   await assertSucceeds(getDocs(collection(client(b), `${call}/signals`)));
-  await assertFails(setDoc(doc(client(c), `${call}/signals/outsider`), { ...signal, sender: c }));
+  await assertFails(setDoc(doc(client(c), `${call}/signals/${c}_ice0`), { ...signal, sender: c, kind: 'ice' }));
   await assertFails(startCall(client(a), a, b, '33333333-3333-4333-8333-333333333333'));
   await assertSucceeds(updateDoc(doc(client(b), call), { state: 'ended', endedAt: serverTimestamp() }));
-  await assertFails(setDoc(doc(client(a), `${call}/signals/late`), signal));
+  await assertFails(setDoc(doc(client(a), `${call}/signals/${a}_ice0`), { ...signal, kind: 'ice' }));
+});
+
+test('accepted calls have immutable, sender-specific signal slots and a two-minute setup window', async () => {
+  const call = 'calls/' + callId;
+  const db = client(a), peer = client(b);
+  await updateDoc(doc(peer, ownContact(b, a)), { hidden: false });
+  await startCall(db);
+  await updateDoc(doc(peer, call), { state: 'accepted', acceptedAt: serverTimestamp() });
+  const ice = sender => ({ sender, kind: 'ice', data: 'candidate', createdAt: serverTimestamp() });
+  const slot = (db, id) => doc(db, call + '/signals/' + id);
+  const batch = writeBatch(db);
+  for (let i = 0; i < 128; ++i) batch.set(slot(db, a + '_ice' + i), ice(a));
+  await assertSucceeds(batch.commit());
+  await assertFails(setDoc(slot(db, a + '_ice128'), ice(a)));
+  await assertFails(setDoc(slot(db, a + '_ice00'), ice(a)));
+  await assertFails(setDoc(slot(db, a + '_ice0'), ice(a)));
+  await assertFails(deleteDoc(slot(db, a + '_ice0')));
+  await assertFails(setDoc(slot(db, b + '_ice0'), ice(a)));
+  await assertSucceeds(setDoc(slot(peer, b + '_ice0'), ice(b)));
+  await assertSucceeds(setDoc(slot(db, 'offer'), { ...ice(a), kind: 'offer' }));
+  await assertSucceeds(setDoc(slot(peer, 'answer'), { ...ice(b), kind: 'answer' }));
+  await assertFails(setDoc(slot(db, 'another-offer'), { ...ice(a), kind: 'offer' }));
+  // Simulate elapsed server time, then reconnect the listener with a new Firestore client.
+  await environment.withSecurityRulesDisabled(ctx =>
+    updateDoc(doc(ctx.firestore(), call), { acceptedAt: new Date(Date.now() - 125000) }));
+  const reconnect = client(b);
+  assert.equal((await getDocs(collection(reconnect, call + '/signals'))).size, 131);
+  await assertFails(setDoc(slot(reconnect, b + '_ice1'), ice(b)));
+  await assertSucceeds(updateDoc(doc(reconnect, call), { state: 'ended', endedAt: serverTimestamp() }));
 });
 
 test('call history query is private and only the ringing callee can decline', async () => {
