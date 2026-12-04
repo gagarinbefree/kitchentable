@@ -17,6 +17,7 @@ public static class ApprovalEndpoints
         var services = builder.Services;
         var options = builder.Configuration.GetSection("Approval").Get<ApprovalOptions>() ?? new();
         services.AddSingleton(options);
+        services.AddSingleton<ApprovalMailWakeup>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton(sp => sp.GetRequiredService<TurnAccess>().Database);
         services.AddTransient<ISender>(sp => new Mediator(sp));

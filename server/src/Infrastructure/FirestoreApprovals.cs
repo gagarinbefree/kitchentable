@@ -6,7 +6,7 @@ using MediatR;
 
 namespace KitchenTable.Infrastructure;
 
-public sealed class FirestoreApprovals(FirestoreDb db, TimeProvider clock) :
+public sealed class FirestoreApprovals(FirestoreDb db, TimeProvider clock, ApprovalMailWakeup wakeup) :
     IRequestHandler<SubmitApproval, ApprovalView>, IRequestHandler<DecideApproval, string>
 {
     private DocumentReference Current(long scanner) => db.Document($"subscribers/{scanner}/approval/current");
@@ -15,13 +15,13 @@ public sealed class FirestoreApprovals(FirestoreDb db, TimeProvider clock) :
     private static Dictionary<string, object> ViewData(string id, long owner, string status, DateTime deadline) =>
         new() { ["id"] = id, ["peer"] = owner, ["status"] = status, ["expiresAt"] = Timestamp.FromDateTime(deadline) };
 
-    public Task<ApprovalView> Handle(SubmitApproval cmd, CancellationToken ct)
+    public async Task<ApprovalView> Handle(SubmitApproval cmd, CancellationToken ct)
     {
         var request = db.Collection("contactApprovals").Document(cmd.Digest);
         var invite = db.Collection("contactInvites").Document(cmd.Digest);
         var current = Current(cmd.Scanner);
         var secret = RandomNumberGenerator.GetBytes(32);
-        return db.RunTransactionAsync(async tx =>
+        var (view, queued) = await db.RunTransactionAsync(async tx =>
         {
             var now = clock.GetUtcNow().UtcDateTime;
             var previous = await tx.GetSnapshotAsync(request, ct);
@@ -30,8 +30,8 @@ public sealed class FirestoreApprovals(FirestoreDb db, TimeProvider clock) :
                 if (previous.GetValue<long>("scanner") != cmd.Scanner) throw new ApprovalFailure(409, "QR already used");
                 var status = previous.GetValue<string>("status");
                 var end = Deadline(previous);
-                return new ApprovalView(request.Id, previous.GetValue<long>("owner"),
-                    status == "pending" && end <= now ? "expired" : status, end);
+                return (new ApprovalView(request.Id, previous.GetValue<long>("owner"),
+                    status == "pending" && end <= now ? "expired" : status, end), false);
             }
             var qr = await tx.GetSnapshotAsync(invite, ct);
             if (!qr.Exists || qr.GetValue<long>("claimedBy") != 0 ||
@@ -57,16 +57,18 @@ public sealed class FirestoreApprovals(FirestoreDb db, TimeProvider clock) :
                 tx.Set(quota.Reference, new Dictionary<string, object> { ["start"] = Timestamp.FromDateTime(sameWindow ? window : now), ["count"] = count + 1 });
             }
             var deadline = new DateTime((now + ContactApprovalPolicy.Lifetime).Ticks / 10 * 10, DateTimeKind.Utc);
-            var view = ViewData(cmd.Digest, owner, "pending", deadline);
+            var pending = ViewData(cmd.Digest, owner, "pending", deadline);
             tx.Create(request, new Dictionary<string, object> { ["owner"] = owner, ["scanner"] = cmd.Scanner, ["status"] = "pending",
                 ["expiresAt"] = Timestamp.FromDateTime(deadline), ["secretHash"] = SHA256.HashData(secret) });
             tx.Update(invite, "claimedBy", cmd.Scanner);
-            tx.Set(current, view);
+            tx.Set(current, pending);
             tx.Create(db.Document($"approvalMail/{request.Id}"), new Dictionary<string, object> { ["owner"] = owner, ["scanner"] = cmd.Scanner,
                 ["secret"] = Convert.ToHexStringLower(secret), ["due"] = Timestamp.FromDateTime(now),
                 ["expiresAt"] = Timestamp.FromDateTime(deadline) });
-            return new ApprovalView(request.Id, owner, "pending", deadline);
+            return (new ApprovalView(request.Id, owner, "pending", deadline), true);
         }, cancellationToken: ct);
+        if (queued) wakeup.Notify();
+        return view;
     }
 
     public Task<string> Handle(DecideApproval cmd, CancellationToken ct)
