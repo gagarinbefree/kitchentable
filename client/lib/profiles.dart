@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -5,14 +6,17 @@ import 'package:shared_preferences_android/shared_preferences_android.dart';
 
 import 'chat.dart';
 
-SharedPreferencesAsync openProfilePreferences() => SharedPreferencesAsync(
-  options: const SharedPreferencesAsyncAndroidOptions(
-    backend: SharedPreferencesAndroidBackendLibrary.SharedPreferences,
-    originalSharedPreferencesOptions: AndroidSharedPreferencesStoreOptions(
-      fileName: 'local_profile_names',
-    ),
-  ),
-);
+SharedPreferencesAsync openProfilePreferences() => kIsWeb
+    ? SharedPreferencesAsync()
+    : SharedPreferencesAsync(
+        options: const SharedPreferencesAsyncAndroidOptions(
+          backend: SharedPreferencesAndroidBackendLibrary.SharedPreferences,
+          originalSharedPreferencesOptions:
+              AndroidSharedPreferencesStoreOptions(
+                fileName: 'local_profile_names',
+              ),
+        ),
+      );
 
 final profilePreferencesProvider = Provider((ref) => openProfilePreferences());
 final initialProfileNamesProvider = Provider((ref) => const <int?, String>{});

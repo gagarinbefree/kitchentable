@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'device_services.dart' show emailSupport;
 import 'profiles.dart';
 import 'room_transport.dart';
 
@@ -69,8 +70,7 @@ class ApprovalNotice extends StatelessWidget {
         TextButton(
           onPressed: () async {
             try {
-              await const MethodChannel('kitchentable/support')
-                  .invokeMethod<void>('email');
+              await emailSupport();
             } on PlatformException {
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(

@@ -11,6 +11,7 @@ import 'room_transport.dart';
 import 'android_calls.dart';
 
 final videoProvider = Provider<VideoController>((ref) {
+  if (kIsWeb) return VideoController(null);
   final transport = ref.watch(directTransportProvider);
   final controller = VideoController(
     transport is VideoWire ? transport as VideoWire : null,

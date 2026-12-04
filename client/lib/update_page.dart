@@ -5,6 +5,22 @@ import 'package:material_ui/material_ui.dart';
 
 import 'updates.dart';
 
+Future<void> offerUpdate(BuildContext context, WidgetRef ref) async {
+  try {
+    final check = await ref.read(updatesProvider).check();
+    if (context.mounted &&
+        check.available != null &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(builder: (_) => UpdatePage(initial: check)),
+      );
+    }
+  } on Exception {
+    // The messenger can start offline. Manual checks show a retry action.
+  }
+}
+
 class UpdatePage extends ConsumerStatefulWidget {
   const UpdatePage({this.initial, super.key});
   final UpdateCheck? initial;

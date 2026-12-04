@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart';
 
 const chatServer = String.fromEnvironment(
   'CHAT_SERVER',
-  defaultValue: 'http://192.168.31.84:8787',
+  defaultValue: kIsWeb ? '' : 'http://192.168.31.84:8787',
 );
 
 abstract interface class ChatEntry {

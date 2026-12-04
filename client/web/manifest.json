@@ -1,12 +1,14 @@
 {
-    "name": "kitchentable",
-    "short_name": "kitchentable",
-    "start_url": ".",
+    "name": "KitchenTable",
+    "short_name": "KitchenTable",
+    "id": "./",
+    "scope": "./",
+    "lang": "ru",
+    "start_url": "./",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#000000",
+    "theme_color": "#000000",
+    "description": "Личная переписка с вашими QR-контактами в KitchenTable.",
     "prefer_related_applications": false,
     "icons": [
         {

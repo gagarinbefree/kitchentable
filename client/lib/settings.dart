@@ -1,8 +1,9 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'update_page.dart';
+import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 import 'android_calls.dart';
 
 const _themeKey = 'appearance.spectrumTheme';
@@ -138,12 +139,15 @@ class SettingsPage extends ConsumerWidget {
                 MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.notifications_active_outlined),
-              title: const Text('Входящие звонки'),
-              subtitle: const Text('Разрешения звука и экрана вызова Android'),
-              onTap: openAndroidCallSettings,
-            ),
+            if (!kIsWeb)
+              ListTile(
+                leading: const Icon(Icons.notifications_active_outlined),
+                title: const Text('Входящие звонки'),
+                subtitle: const Text(
+                  'Разрешения звука и экрана вызова Android',
+                ),
+                onTap: openAndroidCallSettings,
+              ),
             SegmentedButton<ThemeMode>(
               segments: const [
                 ButtonSegment(value: ThemeMode.light, label: Text('Светлая')),
