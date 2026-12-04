@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 class FirebaseCalls {
   FirebaseCalls(this.database, this.number, this.credentials);
@@ -17,6 +18,7 @@ class FirebaseCalls {
   int _nextIce = 0;
   String? _outgoing;
   bool _closed = false;
+  bool _owns(String id) => _outgoing == id || _accepted.contains(id);
   final _seen = <String>{};
   final _accepted = <String>{};
   Future<void> _slotWork = Future.value();
@@ -103,11 +105,15 @@ class FirebaseCalls {
                 .add(const Duration(seconds: 45))
                 .millisecondsSinceEpoch,
         });
-      } else if (phase == 'accepted' &&
-          (_outgoing == id || _accepted.contains(id))) {
+      } else if (phase == 'accepted' && _owns(id)) {
         onVideo?.call({'id': id, 'kind': 'accepted'});
       } else if (_outgoing != id) {
-        _background(_end(id));
+        if (kIsWeb) {
+          // Another tab of this installation can own the same Firestore call.
+          onVideo?.call({'id': id, 'kind': 'ended'});
+        } else {
+          _background(_end(id));
+        }
       }
     }, onError: (Object _) => onVideo?.call({'kind': 'offline'}));
     _signals = _reference(id)
@@ -128,6 +134,7 @@ class FirebaseCalls {
           }
         }, onError: (Object _) => onVideo?.call({'kind': 'offline'}));
     _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (kIsWeb && !_owns(id)) return;
       unawaited(
         _renew(id).catchError((Object _) {
           onVideo?.call({'kind': 'offline'});
@@ -159,6 +166,7 @@ class FirebaseCalls {
       final reference = _reference(id);
       final data = (await transaction.get(reference)).data();
       if (data == null || data['state'] == 'ended') return true;
+      if (kIsWeb && !_owns(id) && data['state'] != 'ringing') return false;
       if (decline && (data['state'] != 'ringing' || data['callee'] != number)) {
         return false;
       }
@@ -213,19 +221,24 @@ class FirebaseCalls {
     }
     if (method == 'VideoAccept') {
       _accepted.add(id);
-      await database.runTransaction((transaction) async {
-        final call = await transaction.get(_reference(id));
-        final data = call.data();
-        if (data == null ||
-            data['callee'] != number ||
-            data['state'] != 'ringing') {
-          throw const FormatException('Call unavailable');
-        }
-        transaction.update(_reference(id), {
-          'state': 'accepted',
-          'acceptedAt': FieldValue.serverTimestamp(),
+      try {
+        await database.runTransaction((transaction) async {
+          final call = await transaction.get(_reference(id));
+          final data = call.data();
+          if (data == null ||
+              data['callee'] != number ||
+              data['state'] != 'ringing') {
+            throw const FormatException('Call unavailable');
+          }
+          transaction.update(_reference(id), {
+            'state': 'accepted',
+            'acceptedAt': FieldValue.serverTimestamp(),
+          });
         });
-      });
+      } catch (_) {
+        _accepted.remove(id);
+        rethrow;
+      }
       return null;
     }
     if (method == 'VideoConnected') {
@@ -273,7 +286,7 @@ class FirebaseCalls {
     final id = _id;
     onVideo?.call({'kind': 'offline'});
     await _slot?.cancel();
-    if (id != null) {
+    if (id != null && (!kIsWeb || _owns(id))) {
       try {
         await _end(id).timeout(const Duration(seconds: 3));
       } on Exception {
