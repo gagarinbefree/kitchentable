@@ -16,6 +16,7 @@ import 'firebase_identity.dart';
 import 'firebase_history.dart';
 import 'firebase_calls.dart';
 import 'android_calls.dart';
+import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 import 'room_transport.dart';
 
 class FirebaseDirect implements DirectTransport, VideoWire {
@@ -149,7 +150,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     _calls = FirebaseCalls(database, number, turnAccess)
       ..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();
-    if (!kIsWeb) unawaited(registerAndroidCalls());
+    unawaited(kIsWeb ? syncWebCalls() : registerAndroidCalls());
   }
 
   @override

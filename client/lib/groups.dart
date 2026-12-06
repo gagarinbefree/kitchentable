@@ -7,11 +7,52 @@ import 'chat.dart';
 import 'firebase_transport.dart';
 
 class GroupEntry {
-  const GroupEntry(this.id, {this.inviter, this.invitedAt});
+  const GroupEntry(
+    this.id, {
+    this.inviter,
+    this.invitedAt,
+    this.session,
+    this.readAt,
+    this.readId,
+  });
+  final GroupSession? session;
+  final Timestamp? readAt;
+  final String? readId;
   final String id;
   final int? inviter;
   final DateTime? invitedAt;
 }
+
+typedef GroupSession = ({String id, Timestamp joinedAt, String name});
+typedef GroupPost = ({
+  String id,
+  int sender,
+  String author,
+  String body,
+  Timestamp? sentAt,
+});
+typedef GroupHistory = ({GroupSession session, int limit});
+
+final groupHistoryProvider = StreamProvider.autoDispose
+    .family<List<GroupPost>, GroupHistory>(
+      (ref, request) =>
+          ref
+              .watch(groupStoreProvider)
+              ?.history(request.session, request.limit) ??
+          const Stream.empty(),
+    );
+
+typedef UnreadRange = ({
+  GroupSession session,
+  Timestamp? since,
+  String? sinceId,
+  Timestamp end,
+  String endId,
+});
+final groupUnreadProvider = FutureProvider.autoDispose.family<int, UnreadRange>(
+  (ref, range) =>
+      ref.watch(groupStoreProvider)?.unread(range) ?? Future.value(0),
+);
 
 // Two contact reads per guest, plus group and membership checks in one commit.
 const maxInitialGuests = 8;
@@ -19,6 +60,10 @@ bool validGroupName(String name) =>
     name.trim().isNotEmpty && utf8.encode(name.trim()).length <= 256;
 
 abstract interface class GroupStore {
+  Stream<List<GroupPost>> history(GroupSession session, int limit);
+  Future<void> send(GroupSession session, String id, String body);
+  Future<void> markRead(GroupSession session, GroupPost post);
+  Future<int> unread(UnreadRange range);
   String newId();
   Stream<List<GroupEntry>> entries();
   Stream<String> title(String id);
@@ -70,6 +115,15 @@ class FirebaseGroups implements GroupStore {
           for (final d in s.docs)
             GroupEntry(
               d.reference.parent.parent!.id,
+              session: d.data()['state'] == 'active'
+                  ? (
+                      id: d.reference.parent.parent!.id,
+                      joinedAt: d.data()['joinedAt'] as Timestamp,
+                      name: d.data()['displayName'] as String,
+                    )
+                  : null,
+              readAt: d.data()['readAt'] as Timestamp?,
+              readId: d.data()['readId'] as String?,
               inviter: d.data()['invitedBy'] as int?,
               invitedAt: (d.data()['invitedAt'] as Timestamp?)?.toDate(),
             ),
@@ -93,6 +147,100 @@ class FirebaseGroups implements GroupStore {
             d.data()['number'] as int: d.data()['displayName'] as String,
         },
       );
+
+  Query<Map<String, dynamic>> _timeline(GroupSession s) => _groups
+      .doc(s.id)
+      .collection('messages')
+      .where('sentAt', isGreaterThanOrEqualTo: s.joinedAt)
+      .orderBy('sentAt', descending: true)
+      .orderBy(FieldPath.documentId, descending: true);
+
+  @override
+  Stream<List<GroupPost>> history(GroupSession session, int limit) =>
+      _timeline(session)
+          .limit(limit)
+          .snapshots(includeMetadataChanges: true)
+          .where((s) => !s.metadata.isFromCache)
+          .map(
+            (s) => [
+              for (final doc in s.docs)
+                (
+                  id: doc.id,
+                  sender: doc.get('sender') as int,
+                  author: doc.get('authorName') as String,
+                  body: doc.get('body') as String,
+                  sentAt: doc.data()['sentAt'] as Timestamp?,
+                ),
+            ],
+          );
+
+  @override
+  Future<void> send(GroupSession session, String id, String body) async {
+    if (body.trim().isEmpty || body.length > 2000) {
+      throw const FormatException('Invalid message');
+    }
+    final group = _groups.doc(session.id);
+    final doc = group.collection('messages').doc(id);
+    try {
+      await database.runTransaction((tx) async {
+        final member = (await tx.get(
+          group.collection('groupMembers').doc('$number'),
+        )).data();
+        if (member?['joinedAt'] != session.joinedAt) {
+          throw const FormatException('Membership changed');
+        }
+        tx.set(doc, {
+          'sender': number,
+          'authorName': session.name,
+          'body': body,
+          'sentAt': FieldValue.serverTimestamp(),
+        });
+      });
+    } on FirebaseException {
+      final stored = (await doc.get(const GetOptions(source: Source.server)))
+          .data();
+      if (stored?['sender'] != number ||
+          stored?['body'] != body ||
+          stored?['authorName'] != session.name) {
+        rethrow;
+      }
+    }
+  }
+
+  @override
+  Future<void> markRead(GroupSession session, GroupPost post) async {
+    final stamp = post.sentAt;
+    if (stamp == null) return;
+    final member = _groups
+        .doc(session.id)
+        .collection('groupMembers')
+        .doc('$number');
+    await database.runTransaction((tx) async {
+      final data = (await tx.get(member)).data();
+      if (data?['joinedAt'] != session.joinedAt) return;
+      final last = data?['readAt'] as Timestamp?;
+      if (last != null &&
+          (last.compareTo(stamp) > 0 ||
+              (last == stamp &&
+                  (data!['readId'] as String).compareTo(post.id) >= 0))) {
+        return;
+      }
+      tx.update(member, {'readAt': stamp, 'readId': post.id});
+    });
+  }
+
+  @override
+  Future<int> unread(UnreadRange range) async {
+    var query = _timeline(range.session).startAt([range.end, range.endId]);
+    if (range.since != null) {
+      query = query.endBefore([range.since, range.sinceId]);
+    }
+    final result = await Future.wait([
+      query.count().get(),
+      query.where('sender', isEqualTo: number).count().get(),
+    ]);
+    return (result.first.count ?? 0) - (result.last.count ?? 0);
+  }
 
   Map<String, dynamic> _member(String name) => {
     'number': number,

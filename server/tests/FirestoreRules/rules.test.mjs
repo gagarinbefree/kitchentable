@@ -32,6 +32,18 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('web call subscriptions are private to their installation', async () => {
+  const path = `subscribers/${a}/push/web`;
+  const value = { endpoint: 'https://web.push.apple.com/subscription', updatedAt: serverTimestamp() };
+  const mine = doc(client(a), path);
+  await assertSucceeds(setDoc(mine, value));
+  await assertFails(getDoc(doc(client(b), path)));
+  await assertFails(setDoc(doc(client(b), path), value));
+  await assertFails(setDoc(mine, { ...value, endpoint: 'https://localhost/private' }));
+  await assertFails(setDoc(mine, { ...value, extra: true }));
+  await assertSucceeds(deleteDoc(mine));
+});
+
 async function makeInvite(db, owner, value = digest) {
   const batch = writeBatch(db);
   batch.set(doc(db, `contactInvites/${value}`), { owner, claimedBy: 0, createdAt: serverTimestamp() });

@@ -15,6 +15,7 @@ services:
         target: /app/appsettings.Production.json
         read_only: true
         bind: {create_host_path: false}
+      - "/etc/kitchentable-secrets/web-push.pem:/run/secrets/web-push.pem:ro"
       - "${FIREBASE_SIGNING_KEY_HOST:?}:/run/secrets/firebase-signing.pem:ro"
       - "/etc/kitchentable-secrets/resend-api-key:/run/secrets/resend-api-key:ro"
     ports:

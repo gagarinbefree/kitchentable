@@ -83,14 +83,19 @@ service cloud.firestore {
     }
 
     match /subscribers/{owner}/push/{platform} {
-      allow get: if own(owner) && platform == 'android';
+      allow get: if own(owner) && platform in ['android', 'web'];
       allow create, update: if own(owner) && platform == 'android'
         && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
         && request.resource.data.keys().hasAll(['token', 'updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096
         && request.resource.data.updatedAt == request.time;
-      allow delete: if own(owner) && platform == 'android';
+      allow create, update: if own(owner) && platform == 'web'
+        && request.resource.data.keys().hasOnly(['endpoint', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.endpoint is string && request.resource.data.endpoint.size() <= 2048
+        && request.resource.data.endpoint.matches('https://([a-z0-9.-]+[.]push[.]apple[.]com/|fcm[.]googleapis[.]com/fcm/send/|updates[.]push[.]services[.]mozilla[.]com/)[^# ]+');
+      allow delete: if own(owner) && platform in ['android', 'web'];
     }
     match /subscribers/{owner}/contacts/{peer} {
       allow read: if own(owner);
@@ -225,6 +230,15 @@ service cloud.firestore {
           (own(entry) && active(request.resource.data) && !exists(groupPath(group))
             && getAfter(groupPath(group)).data.owner == me())
           || invitation(request.resource.data));
+        function advancesRead(data) {
+          return data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'readId'])
+            && data.readId is string && data.readId.matches('^[A-Za-z0-9]{20}$')
+            && data.readAt is timestamp && data.readAt >= resource.data.joinedAt
+            && (!('readAt' in resource.data) || data.readAt > resource.data.readAt
+              || (data.readAt == resource.data.readAt && data.readId >= resource.data.readId))
+            && get(/databases/$(database)/documents/groups/$(group)/messages/$(data.readId)).data.sentAt == data.readAt;
+        }
+        allow update: if own(entry) && resource.data.state == 'active' && advancesRead(request.resource.data);
         allow update: if own(entry) && resource.data.state == 'invited' && active(request.resource.data)
           && get(groupPath(group)).data.owner == resource.data.invitedBy
           && visibleContacts(resource.data.invitedBy, me());

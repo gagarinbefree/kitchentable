@@ -62,9 +62,6 @@ function startupFailed(error) {
 
 window.fetch = trackRenderer;
 _flutter.loader.load({
-  serviceWorkerSettings: {
-    serviceWorkerVersion: {{flutter_service_worker_version}}
-  },
   onEntrypointLoaded: async (initializer) => {
     try {
       scriptReady = true;

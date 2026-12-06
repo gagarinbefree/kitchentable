@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
@@ -11,6 +13,33 @@ import 'package:material_ui/material_ui.dart';
 import 'support/direct_fake.dart';
 
 class MemoryGroups implements GroupStore {
+  GroupSession session(String id) =>
+      (id: id, name: 'Я', joinedAt: Timestamp(1, 0));
+  final posts = <GroupPost>[];
+  @override
+  Future<int> unread(UnreadRange range) async => 0;
+  @override
+  Future<void> markRead(GroupSession s, GroupPost post) async {}
+  @override
+  Future<void> send(GroupSession s, String id, String body) async {
+    posts.insert(0, (
+      id: id,
+      sender: 100001,
+      author: s.name,
+      body: body,
+      sentAt: Timestamp.now(),
+    ));
+    changed.add(null);
+  }
+
+  @override
+  Stream<List<GroupPost>> history(GroupSession s, int limit) async* {
+    yield posts.take(limit).toList();
+    await for (final _ in changed.stream) {
+      yield posts.take(limit).toList();
+    }
+  }
+
   final records = <GroupEntry>[];
   final titles = <String, String>{};
   final changed = StreamController<void>.broadcast();
@@ -42,7 +71,7 @@ class MemoryGroups implements GroupStore {
     guests = invited;
     author = name;
     titles[id] = title;
-    records.add(GroupEntry(id));
+    records.add(GroupEntry(id, session: session(id)));
     changed.add(null);
   }
 
@@ -53,7 +82,9 @@ class MemoryGroups implements GroupStore {
       throw const FormatException('Connection interrupted');
     }
     records.remove(entry);
-    if (name != null) records.add(GroupEntry(entry.id));
+    if (name != null) {
+      records.add(GroupEntry(entry.id, session: session(entry.id)));
+    }
     changed.add(null);
   }
 }
@@ -102,6 +133,13 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await open(tester, groups);
       await tester.tap(find.text('За столом'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Участники'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Групповое сообщение');
+      await tester.tap(find.text('Отправить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Групповое сообщение'), findsOneWidget);
+      await tester.tap(find.byTooltip('Участники'));
       await tester.pumpAndSettle();
       expect(find.text('Участники'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());

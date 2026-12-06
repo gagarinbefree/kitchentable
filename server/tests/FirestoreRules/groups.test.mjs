@@ -167,6 +167,25 @@ test('messages are immutable, attributed and readable only since the latest admi
   assert.equal((await getDocs(selectHistory(guest, fresh))).size, 0);
 });
 
+test('read position belongs to the member and advances only to a visible persisted message', async () => {
+  const owner=db(alice), guest=db(bob);
+  await create(owner);
+  const oldId=await post(owner,alice,'Алиса','До вступления');
+  await invite(owner); await accept(guest);
+  const id=await post(owner,alice,'Алиса','После вступления');
+  const pos=async id=>({readId:id,readAt:(await getDoc(doc(owner,messages,id))).data().sentAt});
+  const first=await pos(id);
+  const ref=doc(guest,member(bob));
+  await assertFails(updateDoc(doc(owner,member(bob)),first));
+  await assertFails(updateDoc(ref,await pos(oldId)));
+  await assertFails(updateDoc(ref,{...first,readId:'00000000000000000000'}));
+  await assertSucceeds(updateDoc(ref,first));
+  const second=await post(guest,bob,'Боб','Ответ');
+  await assertSucceeds(updateDoc(ref,await pos(second)));
+  await assertFails(updateDoc(ref,first));
+  await assertFails(updateDoc(ref,{...first,displayName:'Изменено'}));
+});
+
 test('removal revokes a live history listener and prevents further sends', { timeout: 20000 }, async () => {
   const owner = db(alice), guest = db(bob);
   await create(owner);

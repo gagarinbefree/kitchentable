@@ -6,7 +6,7 @@ using KitchenTable.Domain;
 
 namespace KitchenTable.Infrastructure;
 
-public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients,
+public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients, WebCallPush webPush,
     ILogger<CallPushWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -65,15 +65,24 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
             if (state == "ringing" || created.AddMinutes(2) <= now) return;
         }
         else if (!CallPushPolicy.CanRing(caller, callee, state, created, now)) return;
+        var deadline = removed ? now.AddSeconds(45) : created.AddSeconds(45);
+        var devices = access.Database.Collection("subscribers").Document(callee.ToString(CultureInfo.InvariantCulture)).Collection("push");
+        var markers = access.Database.Collection("callPushes");
+        var android = SendAndroid(reference, removed, caller, callee, now, deadline, devices.Document("android"), ct);
+        if (removed) await android;
+        else await Task.WhenAll(android, webPush.Send(devices.Document("web"),
+            markers.Document(reference.Id + "_web_incoming"), deadline, ct));
+    }
+
+    private async Task SendAndroid(DocumentReference reference, bool removed, long caller, long callee,
+        DateTimeOffset now, DateTimeOffset deadline, DocumentReference device, CancellationToken ct)
+    {
         var kind = removed ? "call_ended" : "incoming_call";
         var marker = access.Database.Collection("callPushes").Document(reference.Id + "_" + kind);
         if ((await marker.GetSnapshotAsync(ct)).Exists) return;
-        var device = access.Database.Collection("subscribers").Document(callee.ToString(CultureInfo.InvariantCulture))
-            .Collection("push").Document("android");
         var registration = await device.GetSnapshotAsync(ct);
         if (!registration.Exists) return;
         var token = registration.GetValue<string>("token");
-        var deadline = removed ? now.AddSeconds(45) : created.AddSeconds(45);
         var remaining = Math.Clamp((int)(deadline - now).TotalSeconds, 1, 45);
         using var request = new HttpRequestMessage(HttpMethod.Post,
             $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
