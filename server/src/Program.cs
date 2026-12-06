@@ -15,6 +15,10 @@ builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TurnAccess>());
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
+builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(8))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<WebCallPush>();
 builder.Services.AddHttpClient("fcm", client => client.Timeout = TimeSpan.FromSeconds(8));
 if (builder.Configuration.GetValue<bool>("Firebase:EnableCallPush"))
     builder.Services.AddHostedService<CallPushWorker>();

@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 import 'android_calls.dart';
+import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 
 const _themeKey = 'appearance.spectrumTheme';
 final themePreferencesProvider = Provider((ref) => SharedPreferencesAsync());
@@ -139,6 +140,7 @@ class SettingsPage extends ConsumerWidget {
                 MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
               ),
             ),
+            if (kIsWeb) const WebCallSettings(),
             if (!kIsWeb)
               ListTile(
                 leading: const Icon(Icons.notifications_active_outlined),

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
 import 'groups.dart';
+import 'group_conversation.dart';
 import 'profiles.dart';
 
 String _myGroupName(WidgetRef ref) {
@@ -202,7 +203,7 @@ class _GroupTileState extends ConsumerState<GroupTile> {
       leading: const Icon(Icons.groups_outlined),
       title: Text(label ?? 'Загрузка группы…'),
       subtitle: inviter == null
-          ? null
+          ? (entry.session == null ? null : _GroupPreview(entry))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -226,13 +227,58 @@ class _GroupTileState extends ConsumerState<GroupTile> {
                 ),
               ],
             ),
-      onTap: inviter != null || label == null
+      onTap: entry.session == null || label == null
           ? null
           : () => Navigator.of(context).push(
               MaterialPageRoute<void>(
-                builder: (_) => _GroupMembersPage(entry.id, label),
+                builder: (_) => GroupConversation(
+                  entry.session!,
+                  label,
+                  (_) => _GroupMembersPage(entry.id, label),
+                ),
               ),
             ),
+    );
+  }
+}
+
+class _GroupPreview extends ConsumerWidget {
+  const _GroupPreview(this.entry);
+  final GroupEntry entry;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final session = entry.session!;
+    final post = ref
+        .watch(groupHistoryProvider((session: session, limit: 1)))
+        .value
+        ?.firstOrNull;
+    if (post == null) return const SizedBox.shrink();
+    final at = post.sentAt;
+    final unread = at != null && post.id != entry.readId
+        ? ref
+                  .watch(
+                    groupUnreadProvider((
+                      session: session,
+                      since: entry.readAt,
+                      sinceId: entry.readId,
+                      end: at,
+                      endId: post.id,
+                    )),
+                  )
+                  .value ??
+              0
+        : 0;
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            '${post.author}: ${post.body}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        if (unread > 0) Badge.count(count: unread),
+      ],
     );
   }
 }

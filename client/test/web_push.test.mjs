@@ -1,0 +1,69 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const script = name => readFileSync(new URL('../web/' + name, import.meta.url), 'utf8');
+const scope = 'https://example.test/kitchentable/';
+function browser({installed = true, permission = 'default'} = {}) {
+  const events = [];
+  let sub;
+  const pushManager = {
+    async getSubscription() { return sub; },
+    async subscribe(options) {
+      assert.equal(options.userVisibleOnly, true);
+      events.push('subscribe');
+      sub = {options, endpoint: 'https://web.push.apple.com/test', async unsubscribe() { sub = null; return true; }};
+      return sub;
+    }
+  };
+  const notification = {permission, async requestPermission() {
+    events.push('prompt'); this.permission = 'granted'; return 'granted';
+  }};
+  const window = {Notification: notification, PushManager: {}};
+  const context = {window, Notification: notification, document: {baseURI: scope}, URL, atob, Uint8Array,
+    navigator: {userAgent: 'iPhone', standalone: installed, serviceWorker: {
+      async register(url, opts) {
+        events.push('register');
+        assert.equal(url.href, scope + 'call-worker.js');
+        assert.equal(opts.scope, scope);
+        return {active: {scriptURL: url.href}, pushManager};
+      }}}, isSecureContext: true, matchMedia: () => ({matches: false})};
+  vm.runInNewContext(script('call-push.js'), context);
+  return {api: window.ktCallPush, events};
+}
+test('iPhone requests permission in the tap and reuses the registration on relaunch', async () => {
+  const {api, events} = browser();
+  assert.equal(await api.current(), '');
+  const enabling = api.enable('BA');
+  assert.deepEqual(events, ['prompt']);
+  assert.equal(await enabling, 'https://web.push.apple.com/test');
+  assert.equal(await api.current(), 'https://web.push.apple.com/test');
+  await api.disable();
+  assert.equal(await api.current(), '');
+  assert.equal(events.filter(x => x === 'subscribe').length, 1);
+});
+test('Safari tab and denied permission do not prompt', async () => {
+  for (const [options, status] of [[{installed: false}, 'install'], [{permission: 'denied'}, 'denied']]) {
+    const {api, events} = browser(options);
+    assert.equal(api.availability(), status);
+    assert.equal(await api.enable('BA'), '');
+    assert.deepEqual(events, []);
+  }
+});
+test('background push displays a notification and tapping opens the installed app scope', async () => {
+  const handlers = {}, seen = [];
+  let windows = [];
+  const self = {registration: {scope, async showNotification(title, options) {seen.push([title, options.body]);}},
+    clients: {async matchAll() {return windows;}, async openWindow(url) {seen.push(url);}},
+    addEventListener: (type, callback) => {handlers[type] = callback;}};
+  vm.runInNewContext(script('call-worker.js'), {self, URL});
+  let done;
+  const event = {waitUntil(p) {done = p;}, notification: {close() {}}};
+  handlers.push(event); await done;
+  windows = [{url: scope + '../other/', focus() {assert.fail('unrelated app');}}];
+  handlers.notificationclick(event); await done;
+  windows.push({url: scope, focus() {seen.push('focused');}});
+  handlers.notificationclick(event); await done;
+  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],scope,'focused']);
+});
