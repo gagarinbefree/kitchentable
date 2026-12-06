@@ -295,6 +295,28 @@ void main() {
     }
     await groups.changed.close();
   });
+  testWidgets('group message preview uses the same contact name as the chat', (
+    tester,
+  ) async {
+    final groups = MemoryGroups();
+    await groups.create('group', 'Кухня', [100002], 'Я');
+    groups.posts.add((
+      id: 'message',
+      sender: 100002,
+      author: 'Абонент 100002',
+      body: 'Привет',
+      joined: false,
+      sentAt: Timestamp.now(),
+    ));
+    await open(tester, groups);
+    expect(find.text('Миша: Привет'), findsOneWidget);
+    await tester.tap(find.text('Кухня'));
+    await tester.pumpAndSettle();
+    expect(find.text('Миша'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await groups.changed.close();
+  });
+
   testWidgets(
     'existing members see the join notice in the inbox and live conversation',
     (tester) async {
