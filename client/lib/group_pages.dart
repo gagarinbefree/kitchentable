@@ -279,9 +279,7 @@ class _GroupPreview extends ConsumerWidget {
       children: [
         Expanded(
           child: Text(
-            post.joined
-                ? '${post.body} · $author'
-                : '${post.author}: ${post.body}',
+            post.joined ? '${post.body} · $author' : '$author: ${post.body}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
