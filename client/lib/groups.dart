@@ -1,4 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -118,8 +122,8 @@ class FirebaseGroups implements GroupStore {
       .where('number', isEqualTo: number)
       .snapshots(includeMetadataChanges: true)
       .where((s) => !s.metadata.hasPendingWrites)
-      .map(
-        (s) => [
+      .map((s) {
+        final entries = [
           for (final d in s.docs)
             GroupEntry(
               d.reference.parent.parent!.id,
@@ -135,17 +139,38 @@ class FirebaseGroups implements GroupStore {
               inviter: d.data()['invitedBy'] as int?,
               invitedAt: (d.data()['invitedAt'] as Timestamp?)?.toDate(),
             ),
-        ],
-      );
-  @override
-  Stream<GroupDetails?> details(String id) =>
-      _groups.doc(id).snapshots().map((s) {
-        final data = s.data();
-        if (data == null || data['deleting'] == true || data['deleted'] == true) {
-          return null;
+        ];
+        if (!s.metadata.isFromCache &&
+            !kIsWeb &&
+            defaultTargetPlatform == TargetPlatform.android) {
+          unawaited(_syncAndroidGroupReads(entries));
         }
-        return (title: data['title'] as String, owner: data['owner'] as int);
+        return entries;
       });
+
+  Future<void> _syncAndroidGroupReads(List<GroupEntry> entries) async {
+    try {
+      await const MethodChannel('kitchentable/unread')
+          .invokeMethod<void>('groupReads', {
+            for (final entry in entries)
+              if (entry.session != null)
+                entry.id: entry.readAt?.millisecondsSinceEpoch ?? -1,
+          });
+    } on MissingPluginException {
+      // The platform notification bridge is unavailable in headless tests.
+    }
+  }
+
+  @override
+  Stream<GroupDetails?> details(String id) => _groups.doc(id).snapshots().map((
+    s,
+  ) {
+    final data = s.data();
+    if (data == null || data['deleting'] == true || data['deleted'] == true) {
+      return null;
+    }
+    return (title: data['title'] as String, owner: data['owner'] as int);
+  });
   @override
   Stream<Map<int, String?>> roster(String id, {required bool owner}) {
     final members = _groups.doc(id).collection('groupMembers');

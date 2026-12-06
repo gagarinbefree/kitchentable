@@ -46,6 +46,11 @@ jobs:
           flutter pub get --enforce-lockfile
           flutter analyze --no-pub
           flutter test --no-pub --reporter expanded test/unit
+      - name: Test Android notifications on the JVM
+        working-directory: client
+        run: |
+          flutter build apk --debug --config-only --no-pub
+          bash android/gradlew -p android :app:testDebugUnitTest
       - name: Build PWA for GitHub Pages
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         working-directory: client

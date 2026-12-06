@@ -32,6 +32,22 @@ void main() {
     restored.showConversation(2);
     expect(restored.total, 0);
   });
+  test('upgrades a saved unread count with the time covered by inbox sync', () {
+    final ledger = UnreadLedger.decode(
+      '{"owner":1,"cursor":1,"counts":{"2":1}}',
+    );
+    var saves = 0;
+    ledger.addListener(() => saves++);
+    ledger.receive([row(1, 2, 1)], 1, {2});
+    expect(saves, 1);
+    expect(ledger.total, 1);
+    expect(ledger.lastSyncedMessageTime, DateTime(2026).millisecondsSinceEpoch);
+    ledger.showConversation(2);
+    final restored = UnreadLedger.decode(ledger.encode());
+    expect(restored.total, 0);
+    expect(restored.lastSyncedMessageTime, ledger.lastSyncedMessageTime);
+  });
+
   test('the returning peer shows only the new unread message', () {
     final ledger = UnreadLedger();
     final messages = <Message>[];

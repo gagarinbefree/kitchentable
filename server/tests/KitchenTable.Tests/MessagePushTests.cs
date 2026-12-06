@@ -10,6 +10,19 @@ namespace KitchenTable.Tests;
 
 public class MessagePushTests
 {
+    [Theory, Trait("Category", "Unit")]
+    [InlineData(null, "direct_message")]
+    [InlineData("group42", "group_message:group42")]
+    public async Task Android_alert_identifies_the_chat_and_uses_the_message_time(string? group, string tag)
+    {
+        var stamp = Timestamp.FromDateTime(new DateTime(2026, 12, 1, 12, 30, 15, DateTimeKind.Utc));
+        using var payload = MessagePushWorker.AndroidPayload("example", group, stamp, TimeSpan.FromMinutes(1));
+        using var json = System.Text.Json.JsonDocument.Parse(await payload.ReadAsStringAsync());
+        var alert = json.RootElement.GetProperty("message").GetProperty("android").GetProperty("notification");
+        Assert.Equal(tag, alert.GetProperty("tag").GetString());
+        Assert.Equal(stamp.ToDateTime(), alert.GetProperty("event_time").GetDateTime());
+    }
+
     [Fact, Trait("Category", "MessagePushIntegration")]
     public async Task Resume_after_a_saved_document_preserves_messages_with_the_same_timestamp()
     {
@@ -25,7 +38,9 @@ public class MessagePushTests
         batch.Set(second, message);
         batch.Set(cursor, new Dictionary<string, object> { ["at"] = stamp, ["document"] = first });
         await batch.CommitAsync();
-        var query = MessagePushWorker.ResumeMessages(db, stamp, await cursor.GetSnapshotAsync());
+        var saved = await cursor.GetSnapshotAsync();
+        // Use the timestamp precision actually persisted by Firestore.
+        var query = MessagePushWorker.ResumeMessages(db, saved.GetValue<Timestamp>("at"), saved);
         var next = await query.Limit(1).GetSnapshotAsync();
         Assert.Equal(second, Assert.Single(next.Documents).Reference);
     }
