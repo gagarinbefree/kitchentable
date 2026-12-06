@@ -132,11 +132,30 @@ void main() {
       expect(find.text('За столом'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       await open(tester, groups);
+      await tester.tap(find.text('Миша'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      final send = find.widgetWithText(FilledButton, 'Отправить');
+      Rect outline() {
+        final box = InputDecorator.containerOf(
+          tester.element(find.byType(EditableText)),
+        )!;
+        return box.localToGlobal(Offset.zero) & box.size;
+      }
+
+      final directOutline = outline();
+      final directButton = tester.getRect(send);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       await tester.tap(find.text('За столом'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Участники'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Групповое сообщение');
-      await tester.tap(find.text('Отправить'));
+      expect(outline(), directOutline);
+      expect(tester.getRect(send), directButton);
+      expect(tester.widget<FilledButton>(send).onPressed, isNull);
+      await tester.enterText(field, 'Групповое сообщение');
+      await tester.pump();
+      await tester.tap(send);
       await tester.pumpAndSettle();
       expect(find.text('Групповое сообщение'), findsOneWidget);
       await tester.tap(find.byTooltip('Участники'));
