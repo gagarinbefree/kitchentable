@@ -64,7 +64,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
   @override
   Widget build(BuildContext context) {
     final contacts = ref.watch(directChatProvider.select((s) => s.contacts));
-    final names = ref.watch(profileNamesProvider);
+    final names = ref.watch(displayNamesProvider);
     final store = ref.watch(groupStoreProvider);
     final guests = _selected.where(contacts.contains).toList();
     final validTitle = validGroupName(_title.text);
@@ -187,7 +187,7 @@ class _GroupTileState extends ConsumerState<GroupTile> {
     final entry = widget.entry;
     final title = ref.watch(groupDetailsProvider(entry.id));
     final inviter = entry.inviter;
-    final names = ref.watch(profileNamesProvider);
+    final names = ref.watch(displayNamesProvider);
     if (title.hasError) {
       return ListTile(
         title: const Text('Не удалось загрузить группу'),
@@ -209,6 +209,9 @@ class _GroupTileState extends ConsumerState<GroupTile> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text('Приглашает ${names[inviter] ?? 'абонент $inviter'}'),
+                const Text(
+                  'После вступления вы и участники группы появитесь друг у друга в контактах.',
+                ),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -256,7 +259,7 @@ class _GroupPreview extends ConsumerWidget {
     if (post == null) return const SizedBox.shrink();
     final number = ref.watch(directChatProvider.select((s) => s.number));
     final author =
-        ref.watch(profileNamesProvider)[post.sender == number
+        ref.watch(displayNamesProvider)[post.sender == number
             ? null
             : post.sender] ??
         post.author;
@@ -389,7 +392,7 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
         await apply((store) => store.rename(widget.id, name));
       }
     } else {
-      final names = ref.read(profileNamesProvider);
+      final names = ref.read(displayNamesProvider);
       final contacts = ref
           .read(directChatProvider)
           .contacts
@@ -426,7 +429,7 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
   @override
   Widget build(BuildContext context) {
     final details = ref.watch(groupDetailsProvider(widget.id)).value;
-    final names = ref.watch(profileNamesProvider);
+    final names = ref.watch(displayNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
     final owner = details != null && details.owner == number;
     final active =

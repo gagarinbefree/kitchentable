@@ -23,7 +23,9 @@ class DirectFake implements DirectTransport {
   @override
   Future<int> myNumber() async => 100001;
   @override
-  Future<List<int>> contacts() async => List.of(peers);
+  Future<ContactDirectory> contacts() async =>
+      (peers: List.of(peers), groupNames: Map.of(groupNames));
+  final groupNames = <int, String>{};
   @override
   Future<String> createInvite() async => 'a' * 64;
   @override

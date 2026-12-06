@@ -1,6 +1,6 @@
 // Numeric Firebase UID = preserved subscriber number. Subscribers read only their
 // own contacts/messages/sent records. QR hashes are unguessable bearer invitations;
-// owner pointers are private. Only the approval service may create contacts or claim QR codes.
+// owner pointers are private. Trusted services create contacts after QR approval or group admission.
 // A send increments messageCounter and writes a private commit, idempotency record
 // and identical sender/recipient copies in one transaction. Call participants alone
 // access calls/signals; callSlots are private, with a 70-second occupancy lease.
@@ -20,7 +20,7 @@ service cloud.firestore {
     }
     function validContact(data) {
       return data.keys().hasAll(['peer', 'hidden'])
-        && data.keys().hasOnly(['peer', 'hidden', 'invite'])
+        && data.keys().hasOnly(['peer', 'hidden', 'invite', 'groupName'])
         && data.peer is int && data.peer > 0 && data.hidden is bool;
     }
     function counterPath() {

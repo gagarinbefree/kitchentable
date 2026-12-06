@@ -62,6 +62,8 @@ class ContactApproval {
       ContactApproval(id, peer, 'expired', expiresAt);
 }
 
+typedef ContactDirectory = ({List<int> peers, Map<int, String> groupNames});
+
 abstract interface class DirectTransport {
   Stream<ReceiptProgress> watchReceipts(int owner, int peer);
   Future<void> acknowledge(Message message, ReceiptKind kind);
@@ -69,7 +71,7 @@ abstract interface class DirectTransport {
   Future<List<Message>> history(int after);
   Future<void> close();
   Future<int> myNumber();
-  Future<List<int>> contacts();
+  Future<ContactDirectory> contacts();
   Future<String> createInvite();
   Future<ContactApproval> requestApproval(String token);
   Stream<ContactApproval?> watchApproval(int owner);

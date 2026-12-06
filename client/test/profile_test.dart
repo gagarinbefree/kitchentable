@@ -10,6 +10,37 @@ import 'support/device_preferences.dart';
 import 'support/direct_fake.dart';
 
 void main() {
+  testWidgets(
+    'new group contacts appear by name and existing local names win',
+    (tester) async {
+      final direct = DirectFake()..peers.add(100002);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directTransportProvider.overrideWithValue(direct),
+            initialProfileNamesProvider.overrideWithValue({
+              100002: 'Моя подпись',
+            }),
+          ],
+          child: const MyApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      direct.groupNames.addAll({100002: 'Имя в группе', 100003: 'Мария'});
+      direct.peers.add(100003);
+      direct.changed();
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(find.text('Мария'), findsOneWidget);
+      expect(find.text('Моя подпись'), findsOneWidget);
+      expect(find.text('Имя в группе'), findsNothing);
+      await tester.tap(find.text('Мария'));
+      await tester.pumpAndSettle();
+      expect(find.text('Мария'), findsWidgets);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('names are editable, private to a device and survive restart', (
     tester,
   ) async {

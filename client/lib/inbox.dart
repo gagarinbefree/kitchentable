@@ -57,7 +57,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     if (call != null && _callRoute == null) {
       _androidVideo('keepScreenOn', true);
       final name =
-          ref.read(profileNamesProvider)[call.peer] ?? 'Абонент ${call.peer}';
+          ref.read(displayNamesProvider)[call.peer] ?? 'Абонент ${call.peer}';
       final navigator = Navigator.of(context);
       final route = MaterialPageRoute<void>(
         builder: (_) => VideoPage(controller: _video, call: call, name: name),
@@ -136,7 +136,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
 
   @override
   Widget build(BuildContext context) {
-    final names = ref.watch(profileNamesProvider);
+    final names = ref.watch(displayNamesProvider);
     final inbox = ref.watch(directChatProvider);
     final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
