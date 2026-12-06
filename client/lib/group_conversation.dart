@@ -2,7 +2,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'message_bubble.dart';
 import 'message_composer.dart';
+import 'room_transport.dart';
 import 'profiles.dart';
 import 'chat.dart';
 
@@ -136,146 +138,113 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       body: !active
           ? const Center(child: Text('Группа недоступна'))
           : SafeArea(
-              child: Column(
-                children: [
-                  Expanded(
-                    child: ref
-                        .watch(
-                          groupHistoryProvider((
-                            session: widget.session,
-                            limit: limit,
-                          )),
-                        )
-                        .when(
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (_, _) => Center(
-                            child: TextButton(
-                              onPressed: () => ref.invalidate(
-                                groupHistoryProvider((
-                                  session: widget.session,
-                                  limit: limit,
-                                )),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    maxWidth: MessageComposer.maxWidth,
+                  ),
+                  child: Column(
+                    children: [
+                      Expanded(
+                        child: ref
+                            .watch(
+                              groupHistoryProvider((
+                                session: widget.session,
+                                limit: limit,
+                              )),
+                            )
+                            .when(
+                              loading: () => const Center(
+                                child: CircularProgressIndicator(),
                               ),
-                              child: const Text('Повторить загрузку'),
-                            ),
-                          ),
-                          data: (posts) {
-                            if (posts.isEmpty) {
-                              return const Center(
-                                child: Text('Пока нет сообщений'),
-                              );
-                            }
-                            observe(entry, posts.first);
-                            return ListView.builder(
-                              reverse: true,
-                              controller: scroll,
-                              itemCount:
-                                  posts.length +
-                                  (posts.length == limit ? 1 : 0),
-                              itemBuilder: (_, i) {
-                                if (i == posts.length) {
-                                  return TextButton(
-                                    onPressed: () =>
-                                        setState(() => limit += 40),
-                                    child: const Text('Ранние сообщения'),
-                                  );
-                                }
-                                final post = posts[i];
-                                final mine = post.sender == number;
-                                final author =
-                                    names[mine ? null : post.sender] ??
-                                    post.author;
-                                if (post.joined) {
-                                  return Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 8,
-                                      horizontal: 16,
-                                    ),
-                                    child: Text(
-                                      '${post.body} · $author',
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall,
-                                    ),
-                                  );
-                                }
-                                final at = post.sentAt?.toDate().toLocal();
-                                return Align(
-                                  alignment: mine
-                                      ? Alignment.centerRight
-                                      : Alignment.centerLeft,
-                                  child: Card(
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 12,
-                                        vertical: 8,
-                                      ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Text(
-                                            author,
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .labelMedium,
-                                          ),
-                                          Text(post.body),
-                                          Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              if (at != null)
-                                                Text(
-                                                  TimeOfDay.fromDateTime(at)
-                                                      .format(context),
-                                                  style: Theme.of(context)
-                                                      .textTheme
-                                                      .labelSmall,
-                                                ),
-                                              if (mine)
-                                                Icon(
-                                                  at == null
-                                                      ? Icons.schedule
-                                                      : Icons.done,
-                                                  size: 15,
-                                                ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ),
+                              error: (_, _) => Center(
+                                child: TextButton(
+                                  onPressed: () => ref.invalidate(
+                                    groupHistoryProvider((
+                                      session: widget.session,
+                                      limit: limit,
+                                    )),
                                   ),
+                                  child: const Text('Повторить загрузку'),
+                                ),
+                              ),
+                              data: (posts) {
+                                if (posts.isEmpty) {
+                                  return const Center(
+                                    child: Text('Пока нет сообщений'),
+                                  );
+                                }
+                                observe(entry, posts.first);
+                                return ListView.builder(
+                                  reverse: true,
+                                  controller: scroll,
+                                  padding: const EdgeInsets.all(16),
+                                  itemCount:
+                                      posts.length +
+                                      (posts.length == limit ? 1 : 0),
+                                  itemBuilder: (_, i) {
+                                    if (i == posts.length) {
+                                      return TextButton(
+                                        onPressed: () =>
+                                            setState(() => limit += 40),
+                                        child: const Text('Ранние сообщения'),
+                                      );
+                                    }
+                                    final post = posts[i];
+                                    final mine = post.sender == number;
+                                    final author =
+                                        names[mine ? null : post.sender] ??
+                                        post.author;
+                                    if (post.joined) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8,
+                                          horizontal: 16,
+                                        ),
+                                        child: Text(
+                                          '${post.body} · $author',
+                                          textAlign: TextAlign.center,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall,
+                                        ),
+                                      );
+                                    }
+                                    final at = post.sentAt?.toDate().toLocal();
+                                    final status = at == null
+                                        ? MessageStatus.sending
+                                        : MessageStatus.sent;
+                                    return MessageBubble(
+                                      text: post.body,
+                                      time: at,
+                                      author: author,
+                                      mine: mine,
+                                      status: mine ? status : null,
+                                    );
+                                  },
                                 );
                               },
-                            );
-                          },
-                        ),
-                  ),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: MessageComposer.maxWidth,
-                    ),
-                    child: const Divider(height: 1),
-                  ),
-                  if (failure != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        failure!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
+                            ),
                       ),
-                    ),
-                  MessageComposer(
-                    controller: text,
-                    sending: saving,
-                    onSend: submit,
+                      const Divider(height: 1),
+                      if (failure != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text(
+                            failure!,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                            ),
+                          ),
+                        ),
+                      MessageComposer(
+                        controller: text,
+                        sending: saving,
+                        onSend: submit,
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
     );

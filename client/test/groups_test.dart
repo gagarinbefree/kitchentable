@@ -312,7 +312,42 @@ void main() {
     expect(find.text('Миша: Привет'), findsOneWidget);
     await tester.tap(find.text('Кухня'));
     await tester.pumpAndSettle();
-    expect(find.text('Миша'), findsOneWidget);
+    expect(find.textContaining('Миша · '), findsOneWidget);
+    groups.posts.insert(0, (
+      id: 'mine',
+      sender: 100001,
+      author: 'Я',
+      body: 'Мой ответ',
+      joined: false,
+      sentAt: null,
+    ));
+    groups.changed.add(null);
+    await tester.pumpAndSettle();
+
+    Finder bubble(String body) => find
+        .ancestor(
+          of: find.text(body),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Container && widget.decoration is BoxDecoration,
+          ),
+        )
+        .first;
+    final outgoing = bubble('Мой ответ');
+    final incoming = bubble('Привет');
+    final colors = Theme.of(tester.element(find.text('Мой ответ'))).colorScheme;
+    Color? fill(Finder bubble) =>
+        (tester.widget<Container>(bubble).decoration as BoxDecoration).color;
+    expect(fill(outgoing), colors.primaryContainer);
+    expect(fill(incoming), colors.surfaceContainerHigh);
+    expect(
+      tester.getCenter(outgoing).dx,
+      greaterThan(tester.getCenter(incoming).dx),
+    );
+    expect(
+      find.descendant(of: outgoing, matching: find.byIcon(Icons.schedule)),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await groups.changed.close();
   });

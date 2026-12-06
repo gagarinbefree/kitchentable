@@ -9,6 +9,7 @@ import 'chat.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
+import 'message_bubble.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
@@ -285,9 +286,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             }
                             final message = entry as Message;
                             final mine = message.sender == chat.number;
-                            final bubble = _Bubble(
+                            final bubble = MessageBubble(
                               status: mine ? progress.status(message.id) : null,
-                              message: message,
+                              text: message.text,
+                              time: message.time,
                               mine: mine,
                               author: mine ? (names[null] ?? 'Вы') : peerName,
                             );
@@ -363,101 +365,6 @@ class _CallBubble extends StatelessWidget {
                 ),
               ),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusIcon extends StatelessWidget {
-  const _StatusIcon({required this.status, required this.ink});
-  final MessageStatus status;
-  final Color ink;
-
-  @override
-  Widget build(BuildContext context) {
-    final (icon, label) = switch (status) {
-      MessageStatus.sending => (Icons.schedule, 'Отправляется'),
-      MessageStatus.sent => (Icons.done, 'Отправлено'),
-      MessageStatus.delivered => (Icons.done_all, 'Доставлено'),
-      MessageStatus.read => (Icons.done_all, 'Прочитано'),
-    };
-    return Icon(
-      icon,
-      semanticLabel: label,
-      size: 16,
-      color: status == MessageStatus.read
-          ? const Color(0xFF00FFFF)
-          : ink.withValues(alpha: .65),
-    );
-  }
-}
-
-class _Bubble extends StatelessWidget {
-  const _Bubble({
-    required this.message,
-    required this.mine,
-    required this.author,
-    required this.status,
-  });
-  final MessageStatus? status;
-  final String author;
-  final Message message;
-  final bool mine;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final time = message.time;
-    final clock =
-        '${time.hour.toString().padLeft(2, '0')}:${time.minute.toString().padLeft(2, '0')}';
-    final ink = mine ? colors.onPrimaryContainer : colors.onSurface;
-    return Align(
-      alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-      child: FractionallySizedBox(
-        widthFactor: .84,
-        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-        child: Align(
-          alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
-          child: Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: mine
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: mine ? colors.primaryContainer : colors.outlineVariant,
-              ),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        '$author · $clock',
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: ink),
-                      ),
-                    ),
-                    if (status != null) ...[
-                      const SizedBox(width: 4),
-                      _StatusIcon(status: status!, ink: ink),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 3),
-                SelectionArea(
-                  child: Text(message.text, style: TextStyle(color: ink)),
-                ),
-              ],
-            ),
           ),
         ),
       ),
