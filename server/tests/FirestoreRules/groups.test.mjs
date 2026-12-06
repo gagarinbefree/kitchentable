@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
 import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, onSnapshot,
-  orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+  orderBy, query, runTransaction, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
 
 let env;
 const alice = 100001, bob = 100002, claire = 100003, firstGuest = 100004;
@@ -47,6 +47,38 @@ function post(client, sender, authorName, body) {
   const ref = doc(collection(client, messages));
   return setDoc(ref, { sender, authorName, body, sentAt: serverTimestamp() }).then(() => ref.id);
 }
+
+test('creation transaction invites eight contacts atomically and is safe to retry', async () => {
+  const invited = Array.from({ length: 8 }, (_, i) => 200010 + i);
+  await env.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    const batch = writeBatch(db);
+    for (const guest of invited) {
+      batch.set(doc(db, `subscribers/${alice}/contacts/${guest}`), { peer: guest, hidden: false });
+      batch.set(doc(db, `subscribers/${guest}/contacts/${alice}`), { peer: alice, hidden: false });
+    }
+    await batch.commit();
+  });
+  const owner = db(alice);
+  async function createWithGuests(guests) {
+    return runTransaction(owner, async tx => {
+      if ((await tx.get(doc(owner, member(alice)))).exists()) return;
+      tx.set(doc(owner, group), { ...header(), firstGuest: guests[0] });
+      tx.set(doc(owner, member(alice)), active(alice, 'Alice'));
+      for (const guest of guests) tx.set(doc(owner, member(guest)), pending(guest));
+    });
+  }
+  await assertFails(createWithGuests([...invited.slice(0, 7), claire]));
+  assert.equal((await getDoc(doc(owner, member(alice)))).exists(), false);
+  await assertSucceeds(createWithGuests(invited));
+  await assertSucceeds(createWithGuests(invited));
+  for (const guest of invited) {
+    const store = db(guest);
+    const ownGroups = query(collectionGroup(store,'groupMembers'), where('number','==',guest));
+    assert.equal((await getDocs(ownGroups)).size, 1);
+    assert.equal((await getDoc(doc(store, group))).data().firstGuest, invited[0]);
+  }
+});
 
 test('group creation is atomic; ownership can pass only to an active member', async () => {
   const owner = db(alice), guest = db(bob), stranger = db(claire);

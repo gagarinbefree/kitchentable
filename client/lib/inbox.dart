@@ -7,6 +7,8 @@ import 'chat.dart';
 import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
+import 'groups.dart';
+import 'group_pages.dart';
 import 'settings.dart';
 import 'unread.dart';
 import 'video_calls.dart';
@@ -138,6 +140,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final inbox = ref.watch(directChatProvider);
     final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
+    final memberships = ref.watch(groupEntriesProvider);
+    final groups = memberships.value ?? const <GroupEntry>[];
     final previews = <int, String>{};
     for (final message in inbox.messages) {
       final peer = message.sender == inbox.number
@@ -159,6 +163,22 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       'Абоненты',
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Меню',
+                    icon: const Icon(Icons.more_vert),
+                    onSelected: (_) => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const CreateGroupPage(),
+                      ),
+                    ),
+                    itemBuilder: (_) => [
+                      PopupMenuItem(
+                        value: 'group',
+                        enabled: ref.read(groupStoreProvider) != null,
+                        child: const Text('Создать группу'),
+                      ),
+                    ],
                   ),
                   const SpectrumStripes(),
                   const SizedBox(width: 12),
@@ -202,7 +222,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               if (approval != null && approval.status != 'approved')
                 ApprovalNotice(approval),
               Text(switch (inbox.connection) {
-                Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
+                Connection.unconfigured =>
+                  'Веб-приложение ещё не подключено к серверу',
                 Connection.connecting => 'Подключение…',
                 Connection.online => 'На связи',
                 Connection.offline => 'Соединение потеряно · повторяем',
@@ -222,13 +243,22 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               ),
               const SizedBox(height: 12),
               const Divider(height: 1),
+              if (memberships.hasError)
+                TextButton(
+                  onPressed: () => ref.invalidate(groupEntriesProvider),
+                  child: const Text('Не удалось загрузить группы · Повторить'),
+                ),
               Expanded(
-                child: inbox.contacts.isEmpty
+                child: inbox.contacts.isEmpty && groups.isEmpty
                     ? const Center(child: Text('Пока нет абонентов'))
                     : ListView.builder(
-                        itemCount: inbox.contacts.length,
+                        itemCount: groups.length + inbox.contacts.length,
                         itemBuilder: (_, index) {
-                          final peer = inbox.contacts[index];
+                          if (index < groups.length) {
+                            final group = groups[index];
+                            return GroupTile(group, key: ValueKey(group.id));
+                          }
+                          final peer = inbox.contacts[index - groups.length];
                           final preview = previews[peer];
                           return ListTile(
                             contentPadding: EdgeInsets.zero,
