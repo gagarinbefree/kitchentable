@@ -142,26 +142,38 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         if (platform == "web") { await web.SendMessage(registration, remaining, ct); return; }
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
-        request.Content = JsonContent.Create(new
-        {
-            message = new
-            {
-                token = registration.GetValue<string>("token"),
-                notification = new { title = "KitchenTable", body = "Новое сообщение" },
-                android = new
-                {
-                    priority = "high",
-                    ttl = $"{(int)remaining.TotalSeconds}s",
-                    collapse_key = "text_messages",
-                    notification = new { tag = "text_messages", channel_id = "incoming_messages", icon = "ic_message_notification" }
-                }
-            }
-        });
+        var conversation = message.Reference.Parent.Parent!;
+        request.Content = AndroidPayload(registration.GetValue<string>("token"),
+            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining);
         using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return;
         if (!(await response.Content.ReadAsStringAsync(ct)).Contains("UNREGISTERED", StringComparison.Ordinal))
             response.EnsureSuccessStatusCode();
         try { await registration.Reference.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
         catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition) { }
+    }
+
+    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining)
+    {
+        var tag = groupId != null ? $"group_message:{groupId}" : "direct_message";
+        return JsonContent.Create(new
+        {
+            message = new
+            {
+                token,
+                notification = new { title = "KitchenTable", body = "Новое сообщение" },
+                android = new
+                {
+                    priority = "high",
+                    ttl = $"{(int)remaining.TotalSeconds}s",
+                    collapse_key = "text_messages",
+                    notification = new
+                    {
+                        tag, channel_id = "incoming_messages", icon = "ic_message_notification",
+                        event_time = sentAt.ToDateTime()
+                    }
+                }
+            }
+        });
     }
 }

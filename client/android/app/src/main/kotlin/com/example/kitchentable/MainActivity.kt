@@ -22,6 +22,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var incomingRing: Ringtone? = null
     private var callsChannel: MethodChannel? = null
+    private var groupReadTimes = emptyMap<String, Long>()
     private var callsReady = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -39,6 +40,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         CallNotifications.visible = true
+        notifications.dismissBackgroundMessageAlerts(groupReadTimes, prefs.getLong("lastSyncedMessageTime", -1L))
     }
 
     override fun onPause() {
@@ -132,6 +134,16 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/unread")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "groupReads" -> {
+                        val reads = call.arguments as Map<*, *>
+                        groupReadTimes = reads.entries.associate { (group, readAt) ->
+                            group as String to (readAt as Number).toLong()
+                        }
+                        notifications.dismissBackgroundMessageAlerts(groupReadTimes,
+                            prefs.getLong("lastSyncedMessageTime", -1L), membershipsConfirmed = true,
+                            foreground = CallNotifications.visible)
+                        result.success(null)
+                    }
                     "load" -> {
                         updateBadge(prefs.getInt("count", 0))
                         result.success(prefs.getString("snapshot", null))
@@ -139,9 +151,12 @@ class MainActivity : FlutterActivity() {
                     "save" -> {
                         val count = call.argument<Int>("count")!!
                         val previous = prefs.getInt("count", 0)
+                        val syncedTime = call.argument<Number>("lastSyncedMessageTime")?.toLong() ?: -1L
                         prefs.edit().putString("snapshot", call.argument<String>("snapshot"))
+                            .putLong("lastSyncedMessageTime", syncedTime)
                             .putInt("count", count).apply()
                         if (previous != count) updateBadge(count)
+                        if (CallNotifications.visible) notifications.dismissBackgroundMessageAlerts(groupReadTimes, syncedTime)
                         result.success(null)
                     }
                     else -> result.notImplemented()
