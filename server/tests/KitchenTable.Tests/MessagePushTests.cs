@@ -54,7 +54,9 @@ public class MessagePushTests
             Assert.Equal("vapid", request.Headers.Authorization?.Scheme);
             Assert.Equal("web.push.apple.com", request.RequestUri!.Host);
             Assert.Contains("aes128gcm", request.Content!.Headers.ContentEncoding);
-            Assert.Equal("text_messages", request.Headers.GetValues("Topic").Single());
+            var topic = request.Headers.GetValues("Topic").Single();
+            Assert.InRange(topic.Length, 1, 32);
+            Assert.Equal("messages", System.Text.Encoding.UTF8.GetString(Base64UrlEncoder.DecodeBytes(topic)));
             var encrypted = await request.Content.ReadAsByteArrayAsync(ct);
             Assert.True(encrypted.Length > 86);
             Requests++;

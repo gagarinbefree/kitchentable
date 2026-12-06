@@ -57,7 +57,8 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
         var message = new PushMessage("{\"type\":\"message\"}")
         {
             TimeToLive = Math.Max(0, (int)remaining.TotalSeconds),
-            Topic = "text_messages",
+            // APNs validates the Base64URL encoding of the coalescing topic.
+            Topic = Base64UrlEncoder.Encode("messages"),
             Urgency = PushMessageUrgency.High
         };
         try { await service.RequestPushMessageDeliveryAsync(subscription, message, ct); }
