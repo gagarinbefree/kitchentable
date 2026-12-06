@@ -183,6 +183,24 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                 }
                                 final post = posts[i];
                                 final mine = post.sender == number;
+                                final author =
+                                    names[mine ? null : post.sender] ??
+                                    post.author;
+                                if (post.joined) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 16,
+                                    ),
+                                    child: Text(
+                                      '${post.body} · $author',
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  );
+                                }
                                 final at = post.sentAt?.toDate().toLocal();
                                 return Align(
                                   alignment: mine
@@ -200,8 +218,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                             CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            names[mine ? null : post.sender] ??
-                                                post.author,
+                                            author,
                                             style: Theme.of(context)
                                                 .textTheme
                                                 .labelMedium,

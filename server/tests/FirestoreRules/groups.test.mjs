@@ -12,7 +12,7 @@ const member = n => group + '/groupMembers/' + n;
 const messages = group + '/messages';
 const db = n => env.authenticatedContext(String(n)).firestore();
 const active = (n, name) => ({ number: n, state: 'active', displayName: name, joinedAt: serverTimestamp() });
-const pending = n => ({ number: n, state: 'invited', invitedBy: alice, invitedAt: serverTimestamp() });
+const pending = n => ({ number: n, state: 'invited', invitedBy: alice, invitedAt: serverTimestamp(), announceJoin: true });
 const header = () => ({ owner: alice, firstGuest, title: 'Кухня', createdAt: serverTimestamp() });
 const selectHistory = (client, since) => query(collection(client, messages),
   where('sentAt', '>=', since), orderBy('sentAt', 'desc'));
@@ -42,7 +42,16 @@ function create(client) {
   return batch.commit();
 }
 const invite = owner => setDoc(doc(owner, member(bob)), pending(bob));
-const accept = guest => setDoc(doc(guest, member(bob)), active(bob, 'Боб'));
+const notice = (number, name) => ({
+  kind: 'memberJoined', sender: number, authorName: name, body: 'Приглашение принято', sentAt: serverTimestamp()
+});
+function accept(guest) {
+  const ref = doc(collection(guest, messages));
+  const batch = writeBatch(guest);
+  batch.set(doc(guest, member(bob)), {...active(bob, 'Боб'), readId: ref.id, readAt: serverTimestamp()});
+  batch.set(ref, notice(bob, 'Боб'));
+  return batch.commit().then(() => ref.id);
+}
 function post(client, sender, authorName, body) {
   const ref = doc(collection(client, messages));
   return setDoc(ref, { sender, authorName, body, sentAt: serverTimestamp() }).then(() => ref.id);
@@ -162,7 +171,7 @@ test('messages are immutable, attributed and readable only since the latest admi
   await invite(owner);
   await assertFails(getDoc(doc(guest, messages, first)));
   await assertFails(post(guest, bob, 'Боб', 'До согласия'));
-  await accept(guest);
+  const firstJoin = await accept(guest);
   const since = (await getDoc(doc(guest, member(bob)))).data().joinedAt;
   await assertFails(getDoc(doc(guest, messages, first)));
   await assertFails(getDocs(collection(guest, messages)));
@@ -170,7 +179,7 @@ test('messages are immutable, attributed and readable only since the latest admi
   await assertFails(post(guest, bob, 'Алиса', 'Подмена подписи'));
   await assertFails(post(guest, bob, 'Боб', ' '));
   const second = await post(guest, bob, 'Боб', 'Привет');
-  assert.deepEqual((await getDocs(selectHistory(guest, since))).docs.map(d => d.id), [second]);
+  assert.deepEqual((await getDocs(selectHistory(guest, since))).docs.map(d => d.id), [second, firstJoin]);
   await assertFails(getDoc(doc(outsider, messages, second)));
   await assertFails(updateDoc(doc(guest, messages, second), { body: 'Правка' }));
   await assertFails(deleteDoc(doc(owner, messages, second)));
@@ -178,11 +187,52 @@ test('messages are immutable, attributed and readable only since the latest admi
   const away = await post(owner, alice, 'Алиса', 'В отсутствие');
   await assertFails(getDoc(doc(guest, messages, away)));
   await invite(owner);
-  await accept(guest);
+  const secondJoin = await accept(guest);
   const fresh = (await getDoc(doc(guest, member(bob)))).data().joinedAt;
   await assertFails(getDocs(selectHistory(guest, since)));
   await assertFails(getDoc(doc(guest, messages, away)));
-  assert.equal((await getDocs(selectHistory(guest, fresh))).size, 0);
+  assert.deepEqual((await getDocs(selectHistory(guest, fresh))).docs.map(d => d.id), [secondJoin]);
+  assert.notEqual(firstJoin, secondJoin);
+});
+
+test('invitations issued before join notices work with either client version', async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner);
+  const { announceJoin, ...oldInvite } = pending(bob);
+  await setDoc(doc(owner, member(bob)), oldInvite);
+  await assertSucceeds(setDoc(doc(guest, member(bob)), active(bob, 'Боб')));
+  await deleteDoc(doc(guest, member(bob)));
+  await setDoc(doc(owner, member(bob)), oldInvite);
+  const id = await accept(guest);
+  assert.equal((await getDoc(doc(owner, messages, id))).data().kind, 'memberJoined');
+});
+
+test('acceptance creates exactly one authenticated join notice with the membership', async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner);
+  await invite(owner);
+  const person = doc(guest, member(bob)), msg = doc(collection(guest, messages));
+  const joined = {...active(bob, 'Боб'), readAt:serverTimestamp(), readId:msg.id};
+  await assertFails(setDoc(person, active(bob, 'Боб')));
+  await assertFails(setDoc(person, joined));
+  await assertFails(setDoc(msg, notice(bob, 'Боб')));
+  for (const invalid of [{sender:alice}, {authorName:'Другой'}, {body:'Другое сообщение'}]) {
+    const batch = writeBatch(guest);
+    batch.set(person, joined);
+    batch.set(msg, {...notice(bob, 'Боб'), ...invalid});
+    await assertFails(batch.commit());
+  }
+  const duplicate = writeBatch(guest);
+  duplicate.set(person, joined);
+  duplicate.set(msg, notice(bob, 'Боб'));
+  duplicate.set(doc(collection(guest, messages)), notice(bob, 'Боб'));
+  await assertFails(duplicate.commit());
+  const id = await accept(guest);
+  const event = (await getDoc(doc(owner, messages, id))).data();
+  assert.equal(event.authorName, 'Боб');
+  assert.equal(event.kind, 'memberJoined');
+  assert.ok(event.sentAt.isEqual((await getDoc(person)).data().joinedAt));
+  await assertFails(setDoc(msg, notice(bob, 'Боб')));
 });
 
 test('read position belongs to the member and advances only to a visible persisted message', async () => {
@@ -212,7 +262,7 @@ test('removal revokes a live history listener and prevents further sends', { tim
   const since = (await getDoc(doc(guest, member(bob)))).data().joinedAt;
   const ready = Promise.withResolvers(), revoked = Promise.withResolvers();
   const delivered = [];
-  const stop = onSnapshot(selectHistory(guest, since), snap => {
+  const stop = onSnapshot(selectHistory(guest, since), {includeMetadataChanges: true}, snap => {
     delivered.push(...snap.docs.map(d => d.id));
     if (!snap.metadata.fromCache) ready.resolve();
   }, error => { ready.resolve(); revoked.resolve(error.code); });

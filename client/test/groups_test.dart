@@ -27,6 +27,7 @@ class MemoryGroups implements GroupStore {
       sender: 100001,
       author: s.name,
       body: body,
+      joined: false,
       sentAt: Timestamp.now(),
     ));
     changed.add(null);
@@ -294,6 +295,33 @@ void main() {
     }
     await groups.changed.close();
   });
+  testWidgets(
+    'existing members see the join notice in the inbox and live conversation',
+    (tester) async {
+      final groups = MemoryGroups();
+      await groups.create('group', 'Кухня', [100002], 'Я');
+      await open(tester, groups);
+      await tester.tap(find.text('Кухня'));
+      await tester.pumpAndSettle();
+      groups.posts.add((
+        id: 'joined',
+        sender: 100002,
+        author: 'Михаил',
+        body: 'Приглашение принято',
+        joined: true,
+        sentAt: Timestamp.now(),
+      ));
+      groups.changed.add(null);
+      await tester.pumpAndSettle();
+      const label = 'Приглашение принято · Миша';
+      expect(tester.widget<Text>(find.text(label)).textAlign, TextAlign.center);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.text(label), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await groups.changed.close();
+    },
+  );
   testWidgets('accept and decline change only the selected invitation', (
     tester,
   ) async {
