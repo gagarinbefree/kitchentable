@@ -254,6 +254,12 @@ class _GroupPreview extends ConsumerWidget {
         .value
         ?.firstOrNull;
     if (post == null) return const SizedBox.shrink();
+    final number = ref.watch(directChatProvider.select((s) => s.number));
+    final author =
+        ref.watch(profileNamesProvider)[post.sender == number
+            ? null
+            : post.sender] ??
+        post.author;
     final at = post.sentAt;
     final unread = at != null && post.id != entry.readId
         ? ref
@@ -273,7 +279,9 @@ class _GroupPreview extends ConsumerWidget {
       children: [
         Expanded(
           child: Text(
-            '${post.author}: ${post.body}',
+            post.joined
+                ? '${post.body} · $author'
+                : '${post.author}: ${post.body}',
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

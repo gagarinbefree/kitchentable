@@ -214,8 +214,7 @@ service cloud.firestore {
 
       match /groupMembers/{entry} {
         function active(data) {
-          return data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt'])
-            && data.number is int && data.number > 0 && string(data.number) == entry
+          return data.number is int && data.number > 0 && string(data.number) == entry
             && data.state == 'active' && groupText(data.displayName, 256) && data.joinedAt == request.time;
         }
         function visibleContacts(owner, guest) {
@@ -223,7 +222,8 @@ service cloud.firestore {
             && get(contactPath(guest, owner)).data.hidden == false;
         }
         function invitation(data) {
-          return data.keys().hasOnly(['number', 'state', 'invitedBy', 'invitedAt'])
+          return data.keys().hasOnly(['number', 'state', 'invitedBy', 'invitedAt', 'announceJoin'])
+            && data.get('announceJoin', true) == true
             && data.number is int && data.number > 0 && string(data.number) == entry
             && data.state == 'invited' && data.invitedBy == me()
             && data.invitedAt == request.time && me() != data.number
@@ -235,7 +235,9 @@ service cloud.firestore {
         allow list: if groupOwner(group)
           || (signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
         allow create: if signedIn() && (
-          (own(entry) && active(request.resource.data) && !exists(groupPath(group))
+          (own(entry) && active(request.resource.data)
+            && request.resource.data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt'])
+            && !exists(groupPath(group))
             && getAfter(groupPath(group)).data.owner == me())
           || invitation(request.resource.data));
         function advancesRead(data) {
@@ -247,7 +249,16 @@ service cloud.firestore {
             && get(/databases/$(database)/documents/groups/$(group)/messages/$(data.readId)).data.sentAt == data.readAt;
         }
         allow update: if own(entry) && resource.data.state == 'active' && advancesRead(request.resource.data);
+        function hasJoinNotice(data) {
+          let path = /databases/$(database)/documents/groups/$(group)/messages/$(data.readId);
+          return data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt', 'readId', 'readAt'])
+            && data.readAt == request.time && data.readId.matches('^[A-Za-z0-9]{20}$')
+            && !exists(path) && getAfter(path).data.kind == 'memberJoined';
+        }
         allow update: if own(entry) && resource.data.state == 'invited' && active(request.resource.data)
+          && ((resource.data.get('announceJoin', false) == false
+              && request.resource.data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt']))
+            || hasJoinNotice(request.resource.data))
           && getAfter(groupPath(group)).data.get('deleting', false) == false
           && get(groupPath(group)).data.owner == resource.data.invitedBy
           && visibleContacts(resource.data.invitedBy, me());
@@ -255,12 +266,19 @@ service cloud.firestore {
           && getAfter(groupPath(group)).data.owner != resource.data.number;
       }
       match /messages/{message} {
+        function joinNotice(data, author) {
+          return data.keys().hasOnly(['kind', 'sender', 'authorName', 'body', 'sentAt'])
+            && data.kind == 'memberJoined' && data.body == 'Приглашение принято'
+            && get(groupMemberPath(group, me())).data.state == 'invited'
+            && author.joinedAt == request.time && author.readId == message;
+        }
         function validGroupMessage(data) {
           let author = getAfter(groupMemberPath(group, me())).data;
           return getAfter(groupPath(group)).data.get('deleting', false) == false
-            && data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt'])
             && data.sender == me() && author.state == 'active' && data.authorName == author.displayName
-            && data.sentAt == request.time && groupText(data.body, 32000);
+            && data.sentAt == request.time
+            && ((data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt']) && groupText(data.body, 32000))
+              || joinNotice(data, author));
         }
         allow read: if signedIn() && get(groupPath(group)).data.get('deleting', false) == false
           && myMembership().state == 'active'

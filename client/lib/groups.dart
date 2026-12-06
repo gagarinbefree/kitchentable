@@ -33,6 +33,7 @@ typedef GroupPost = ({
   int sender,
   String author,
   String body,
+  bool joined,
   Timestamp? sentAt,
 });
 typedef GroupHistory = ({GroupSession session, int limit});
@@ -199,6 +200,7 @@ class FirebaseGroups implements GroupStore {
           'number': peer,
           'state': 'invited',
           'invitedBy': number,
+          'announceJoin': true,
           'invitedAt': FieldValue.serverTimestamp(),
         });
       });
@@ -240,6 +242,7 @@ class FirebaseGroups implements GroupStore {
                   sender: doc.get('sender') as int,
                   author: doc.get('authorName') as String,
                   body: doc.get('body') as String,
+                  joined: doc.data()['kind'] == 'memberJoined',
                   sentAt: doc.data()['sentAt'] as Timestamp?,
                 ),
             ],
@@ -353,6 +356,7 @@ class FirebaseGroups implements GroupStore {
           'number': guest,
           'state': 'invited',
           'invitedBy': number,
+          'announceJoin': true,
           'invitedAt': FieldValue.serverTimestamp(),
         });
       }
@@ -361,12 +365,12 @@ class FirebaseGroups implements GroupStore {
 
   @override
   Future<void> respond(GroupEntry invitation, {String? name}) async {
-    final self = _groups
-        .doc(invitation.id)
-        .collection('groupMembers')
-        .doc('$number');
+    final group = _groups.doc(invitation.id);
+    final self = group.collection('groupMembers').doc('$number');
+    final notice = group.collection('messages').doc();
     await database.runTransaction((tx) async {
       final current = (await tx.get(self)).data();
+      if (name != null && current?['state'] == 'active') return;
       if (current == null ||
           current['state'] != 'invited' ||
           current['invitedBy'] != invitation.inviter ||
@@ -377,7 +381,18 @@ class FirebaseGroups implements GroupStore {
       if (name == null) {
         tx.delete(self);
       } else {
-        tx.set(self, _member(name));
+        tx.set(self, {
+          ..._member(name),
+          'readAt': FieldValue.serverTimestamp(),
+          'readId': notice.id,
+        });
+        tx.set(notice, {
+          'kind': 'memberJoined',
+          'sender': number,
+          'authorName': name,
+          'body': 'Приглашение принято',
+          'sentAt': FieldValue.serverTimestamp(),
+        });
       }
     });
   }
