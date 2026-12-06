@@ -122,6 +122,9 @@ class MainActivity : FlutterActivity() {
             }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             notifications.createNotificationChannel(
+                NotificationChannel("incoming_messages", "Новые сообщения", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+            notifications.createNotificationChannel(
                 NotificationChannel(CHANNEL, "Личные сообщения", NotificationManager.IMPORTANCE_LOW)
                     .apply { setShowBadge(true) }
             )

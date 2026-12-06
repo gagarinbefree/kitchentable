@@ -91,7 +91,10 @@ service cloud.firestore {
         && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096
         && request.resource.data.updatedAt == request.time;
       allow create, update: if own(owner) && platform == 'web'
-        && request.resource.data.keys().hasOnly(['endpoint', 'updatedAt'])
+        && (request.resource.data.keys().hasOnly(['endpoint','updatedAt'])
+          || (request.resource.data.keys().hasOnly(['endpoint','updatedAt','auth','p256dh'])
+            && request.resource.data.auth.matches('^[A-Za-z0-9_-]{22}$')
+            && request.resource.data.p256dh.matches('^B[A-Za-z0-9_-]{86}$')))
         && request.resource.data.updatedAt == request.time
         && request.resource.data.endpoint is string && request.resource.data.endpoint.size() <= 2048
         && request.resource.data.endpoint.matches('https://([a-z0-9.-]+[.]push[.]apple[.]com/|fcm[.]googleapis[.]com/fcm/send/|updates[.]push[.]services[.]mozilla[.]com/)[^# ]+');
@@ -201,7 +204,11 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(groupMemberPath(group, me())).data.state == 'active'
         && getAfter(groupMemberPath(group, request.resource.data.firstGuest)).data.state == 'invited';
-      allow update: if signedIn() && resource.data.owner == me() && validGroup(request.resource.data)
+      allow update: if groupOwner(group) && resource.data.get('deleting', false) == false
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting'])
+        && request.resource.data.deleting == true;
+      allow update: if signedIn() && resource.data.get('deleting', false) == false
+        && resource.data.owner == me() && validGroup(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'title'])
         && getAfter(groupMemberPath(group, request.resource.data.owner)).data.state == 'active';
 
@@ -220,6 +227,7 @@ service cloud.firestore {
             && data.number is int && data.number > 0 && string(data.number) == entry
             && data.state == 'invited' && data.invitedBy == me()
             && data.invitedAt == request.time && me() != data.number
+            && getAfter(groupPath(group)).data.get('deleting', false) == false
             && getAfter(groupPath(group)).data.owner == me() && visibleContacts(me(), data.number);
         }
         allow get: if own(entry) || groupOwner(group)
@@ -240,6 +248,7 @@ service cloud.firestore {
         }
         allow update: if own(entry) && resource.data.state == 'active' && advancesRead(request.resource.data);
         allow update: if own(entry) && resource.data.state == 'invited' && active(request.resource.data)
+          && getAfter(groupPath(group)).data.get('deleting', false) == false
           && get(groupPath(group)).data.owner == resource.data.invitedBy
           && visibleContacts(resource.data.invitedBy, me());
         allow delete: if (own(entry) || groupOwner(group))
@@ -248,11 +257,13 @@ service cloud.firestore {
       match /messages/{message} {
         function validGroupMessage(data) {
           let author = getAfter(groupMemberPath(group, me())).data;
-          return data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt'])
+          return getAfter(groupPath(group)).data.get('deleting', false) == false
+            && data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt'])
             && data.sender == me() && author.state == 'active' && data.authorName == author.displayName
             && data.sentAt == request.time && groupText(data.body, 32000);
         }
-        allow read: if signedIn() && myMembership().state == 'active'
+        allow read: if signedIn() && get(groupPath(group)).data.get('deleting', false) == false
+          && myMembership().state == 'active'
           && resource.data.sentAt >= myMembership().joinedAt;
         allow create: if signedIn() && message.matches('^[A-Za-z0-9]{20}$')
           && validGroupMessage(request.resource.data);

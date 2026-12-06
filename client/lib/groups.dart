@@ -66,8 +66,12 @@ abstract interface class GroupStore {
   Future<int> unread(UnreadRange range);
   String newId();
   Stream<List<GroupEntry>> entries();
-  Stream<String> title(String id);
-  Stream<Map<int, String>> members(String id);
+  Stream<GroupDetails?> details(String id);
+  Stream<Map<int, String?>> roster(String id, {required bool owner});
+  Future<void> rename(String id, String title);
+  Future<void> invite(String id, int peer);
+  Future<void> removeMember(String id, int peer, {required bool pending});
+  Future<void> deleteGroup(String id);
   Future<void> create(String id, String title, List<int> guests, String name);
   Future<void> respond(GroupEntry invitation, {String? name});
 }
@@ -86,13 +90,17 @@ final groupStoreProvider = Provider<GroupStore?>((ref) {
 final groupEntriesProvider = StreamProvider.autoDispose<List<GroupEntry>>(
   (ref) => ref.watch(groupStoreProvider)?.entries() ?? Stream.value(const []),
 );
-final groupTitleProvider = StreamProvider.autoDispose.family<String, String>(
-  (ref, id) => ref.watch(groupStoreProvider)?.title(id) ?? const Stream.empty(),
-);
-final groupRosterProvider = StreamProvider.autoDispose
-    .family<Map<int, String>, String>(
+typedef GroupDetails = ({String title, int owner});
+final groupDetailsProvider = StreamProvider.autoDispose
+    .family<GroupDetails?, String>(
       (ref, id) =>
-          ref.watch(groupStoreProvider)?.members(id) ?? const Stream.empty(),
+          ref.watch(groupStoreProvider)?.details(id) ?? const Stream.empty(),
+    );
+final groupRosterProvider = StreamProvider.autoDispose
+    .family<Map<int, String?>, ({String id, bool owner})>(
+      (ref, key) =>
+          ref.watch(groupStoreProvider)?.roster(key.id, owner: key.owner) ??
+          const Stream.empty(),
     );
 
 class FirebaseGroups implements GroupStore {
@@ -130,23 +138,61 @@ class FirebaseGroups implements GroupStore {
         ],
       );
   @override
-  Stream<String> title(String id) => _groups
-      .doc(id)
-      .snapshots()
-      .where((s) => s.exists)
-      .map((s) => s.data()!['title'] as String);
+  Stream<GroupDetails?> details(String id) =>
+      _groups.doc(id).snapshots().map((s) {
+        final data = s.data();
+        if (data == null || data['deleting'] == true || data['deleted'] == true) {
+          return null;
+        }
+        return (title: data['title'] as String, owner: data['owner'] as int);
+      });
   @override
-  Stream<Map<int, String>> members(String id) => _groups
-      .doc(id)
-      .collection('groupMembers')
-      .where('state', isEqualTo: 'active')
-      .snapshots()
-      .map(
-        (s) => {
-          for (final d in s.docs)
-            d.data()['number'] as int: d.data()['displayName'] as String,
-        },
-      );
+  Stream<Map<int, String?>> roster(String id, {required bool owner}) {
+    final members = _groups.doc(id).collection('groupMembers');
+    return (owner ? members : members.where('state', isEqualTo: 'active'))
+        .snapshots()
+        .map(
+          (s) => {
+            for (final d in s.docs)
+              d.data()['number'] as int: d.data()['displayName'] as String?,
+          },
+        );
+  }
+
+  @override
+  Future<void> rename(String id, String title) {
+    if (!validGroupName(title)) throw const FormatException('Invalid title');
+    return _groups.doc(id).update({'title': title.trim()});
+  }
+
+  @override
+  Future<void> invite(String id, int peer) =>
+      database.runTransaction((tx) async {
+        final member = _groups.doc(id).collection('groupMembers').doc('$peer');
+        if ((await tx.get(member)).exists) return;
+        tx.set(member, {
+          'number': peer,
+          'state': 'invited',
+          'invitedBy': number,
+          'invitedAt': FieldValue.serverTimestamp(),
+        });
+      });
+
+  @override
+  Future<void> removeMember(String id, int peer, {required bool pending}) =>
+      database.runTransaction((tx) async {
+        final member = _groups.doc(id).collection('groupMembers').doc('$peer');
+        final snapshot = await tx.get(member);
+        if (!snapshot.exists) return;
+        if (snapshot.data()?['state'] != (pending ? 'invited' : 'active')) {
+          throw StateError('Membership changed');
+        }
+        tx.delete(member);
+      });
+
+  @override
+  Future<void> deleteGroup(String id) =>
+      _groups.doc(id).update({'deleting': true});
 
   Query<Map<String, dynamic>> _timeline(GroupSession s) => _groups
       .doc(s.id)

@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Update="ApprovalPage.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="Lib.Net.Http.WebPush" Version="3.3.1" />
     <PackageReference Include="Google.Cloud.Firestore" Version="4.7.0" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.14.0" />
     <PackageReference Include="Google.Apis.Auth" Version="1.73.0" />

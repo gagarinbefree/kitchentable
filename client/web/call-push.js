@@ -10,8 +10,9 @@
   }
 
   async function registration() {
-    const reg = await navigator.serviceWorker.register(new URL('call-worker.js', scope), {scope: scope.href});
-    if (!reg.active || !reg.active.scriptURL.endsWith('/call-worker.js')) {
+    const url = new URL('call-worker.js?v=2', scope);
+    const reg = await navigator.serviceWorker.register(url, {scope: scope.href});
+    if (reg.active?.scriptURL !== url.href) {
       const worker = reg.installing || reg.waiting;
       if (!worker) throw new Error('Worker unavailable');
       await new Promise((resolve, reject) => {
@@ -38,6 +39,11 @@
       if (availability() !== 'granted') return '';
       const reg = await registration();
       return (await reg.pushManager.getSubscription())?.endpoint || '';
+    },
+    async subscription() {
+      if (availability() !== 'granted') return '';
+      const sub = await (await registration()).pushManager.getSubscription();
+      return sub ? JSON.stringify(sub.toJSON()) : '';
     },
     async enable(publicKey) {
       const status = availability();

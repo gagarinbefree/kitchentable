@@ -1,12 +1,15 @@
+import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'web_notification_settings.dart';
+
 @JS('ktCallPush.availability')
 external JSString _permission();
-@JS('ktCallPush.current')
+@JS('ktCallPush.subscription')
 external JSPromise<JSString> _current();
 @JS('ktCallPush.enable')
 external JSPromise<JSString> _enable(JSString publicKey);
@@ -22,15 +25,19 @@ DocumentReference<Map<String, dynamic>> _registration() {
 
 Future<void> _save(
   DocumentReference<Map<String, dynamic>> doc,
-  String endpoint,
+  String encoded,
 ) async {
-  if ((await doc.get(const GetOptions(source: Source.server)))
-          .data()?['endpoint'] !=
-      endpoint) {
-    await doc.set({
-      'endpoint': endpoint,
-      'updatedAt': FieldValue.serverTimestamp(),
-    });
+  final subscription = jsonDecode(encoded) as Map<String, dynamic>;
+  final keys = subscription['keys'] as Map<String, dynamic>;
+  final fields = {
+    'endpoint': subscription['endpoint'] as String,
+    'p256dh': keys['p256dh'] as String,
+    'auth': keys['auth'] as String,
+  };
+  final previous = (await doc.get(const GetOptions(source: Source.server)))
+      .data();
+  if (fields.entries.any((e) => previous?[e.key] != e.value)) {
+    await doc.set({...fields, 'updatedAt': FieldValue.serverTimestamp()});
   }
 }
 
@@ -44,94 +51,21 @@ Future<void> syncWebCalls() async {
   }
 }
 
-class WebCallSettings extends StatefulWidget {
+class WebCallSettings extends StatelessWidget {
   const WebCallSettings({super.key});
   @override
-  State<WebCallSettings> createState() => _WebCallSettingsState();
-}
-
-class _WebCallSettingsState extends State<WebCallSettings> {
-  String status = 'loading';
-  String? error;
-  bool busy = false;
-  @override
-  void initState() {
-    super.initState();
-    _refresh();
-  }
-
-  Future<void> _refresh() async {
-    var next = _permission().toDart;
-    if (next == 'granted') {
-      try {
-        final endpoint = (await _current().toDart).toDart;
-        if (endpoint.isEmpty) {
-          next = 'default';
-        } else {
-          await _save(_registration(), endpoint);
-        }
-      } catch (_) {
-        next = 'retry';
-      }
-    }
-    if (mounted) setState(() => status = next);
-  }
-
-  Future<void> _toggle() async {
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
+  Widget build(BuildContext context) => WebNotificationSettings(
+    configured: _key.isNotEmpty,
+    permission: () => _permission().toDart,
+    subscribe: () async {
+      await _enable(_key.toJS).toDart;
+    },
+    current: () async => (await _current().toDart).toDart,
+    save: (encoded) => _save(_registration(), encoded),
+    disable: () async {
       final doc = _registration();
-      if (status == 'granted') {
-        await _disable().toDart;
-        await doc.delete();
-      } else {
-        final endpoint = (await _enable(_key.toJS).toDart).toDart;
-        if (endpoint.isNotEmpty) await _save(doc, endpoint);
-      }
-      await _refresh();
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          status = 'retry';
-          error = 'Проверьте подключение и повторите попытку.';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final available =
-        ['default', 'granted', 'retry'].contains(status) && _key.isNotEmpty;
-    final label = switch (status) {
-      'install' => 'В Safari выберите «Поделиться» → «На экран Домой» и откройте KitchenTable с иконки.',
-      'denied' =>
-        'Разрешите уведомления в Настройки → Уведомления → KitchenTable.',
-      'unsupported' =>
-        'На iPhone требуется iOS 16.4 или новее и запуск с экрана «Домой».',
-      'granted' => 'Уведомления включены. Нажмите, чтобы выключить.',
-      'loading' => 'Проверяем разрешение…',
-      _ =>
-        _key.isEmpty
-            ? 'Уведомления недоступны в этой сборке.'
-            : 'Включить уведомления о звонках',
-    };
-    return ListTile(
-      leading: const Icon(Icons.notifications_active_outlined),
-      title: const Text('Входящие звонки'),
-      subtitle: Text(error ?? label),
-      trailing: busy
-          ? const SizedBox.square(
-              dimension: 24,
-              child: CircularProgressIndicator(),
-            )
-          : null,
-      onTap: available && !busy ? _toggle : null,
-    );
-  }
+      await _disable().toDart;
+      await doc.delete();
+    },
+  );
 }

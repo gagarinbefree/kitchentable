@@ -58,9 +58,54 @@ class MemoryGroups implements GroupStore {
   }
 
   @override
-  Stream<String> title(String id) => Stream.value(titles[id]!);
+  Stream<GroupDetails?> details(String id) async* {
+    GroupDetails? current() =>
+        titles[id] == null ? null : (title: titles[id]!, owner: ownerNumber);
+    yield current();
+    await for (final _ in changed.stream) {
+      yield current();
+    }
+  }
+
+  int ownerNumber = 100001;
+  final people = <int, String?>{100001: 'Я'};
   @override
-  Stream<Map<int, String>> members(String id) => Stream.value({100001: 'Я'});
+  Stream<Map<int, String?>> roster(String id, {required bool owner}) async* {
+    yield Map.of(people);
+    await for (final _ in changed.stream) {
+      yield Map.of(people);
+    }
+  }
+
+  @override
+  Future<void> invite(String id, int peer) async {
+    people[peer] = null;
+    changed.add(null);
+  }
+
+  @override
+  Future<void> removeMember(
+    String id,
+    int peer, {
+    required bool pending,
+  }) async {
+    people.remove(peer);
+    changed.add(null);
+  }
+
+  @override
+  Future<void> rename(String id, String title) async {
+    titles[id] = title;
+    changed.add(null);
+  }
+
+  @override
+  Future<void> deleteGroup(String id) async {
+    records.removeWhere((e) => e.id == id);
+    titles.remove(id);
+    changed.add(null);
+  }
+
   @override
   Future<void> create(
     String id,
@@ -165,6 +210,77 @@ void main() {
       await groups.changed.close();
     },
   );
+  testWidgets('owner edits the group, invites a contact and confirms removal', (
+    tester,
+  ) async {
+    final groups = MemoryGroups();
+    await groups.create('edit', 'Кухня', [], 'Я');
+    await open(tester, groups);
+    await tester.tap(find.text('Кухня'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Участники'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Управление группой'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Переименовать'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Семья');
+    await tester.pump();
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.text('Семья'), findsOneWidget);
+    await tester.tap(find.byTooltip('Управление группой'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Пригласить абонента'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Миша'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Отозвать приглашение'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(find.text('Миша'), findsOneWidget);
+    await tester.tap(find.byTooltip('Отозвать приглашение'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Отозвать'));
+    await tester.pumpAndSettle();
+    expect(find.text('Миша'), findsNothing);
+    await tester.tap(find.byTooltip('Управление группой'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Удалить группу'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Удалить'));
+    await tester.pumpAndSettle();
+    expect(groups.records, isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await groups.changed.close();
+  });
+  testWidgets('only the owner can remove an active member with confirmation', (
+    tester,
+  ) async {
+    final groups = MemoryGroups()..people[100002] = 'Миша';
+    await groups.create('edit', 'Кухня', [], 'Я');
+    for (final isOwner in [false, true]) {
+      groups.ownerNumber = isOwner ? 100001 : 100002;
+      await open(tester, groups);
+      await tester.tap(find.text('Кухня'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Участники'));
+      await tester.pumpAndSettle();
+      if (!isOwner) {
+        expect(find.byTooltip('Управление группой'), findsNothing);
+        expect(find.byTooltip('Удалить участника'), findsNothing);
+      } else {
+        await tester.tap(find.byTooltip('Удалить участника'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Удалить'));
+        await tester.pumpAndSettle();
+        expect(groups.people.containsKey(100002), isFalse);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+    await groups.changed.close();
+  });
   testWidgets('accept and decline change only the selected invitation', (
     tester,
   ) async {
