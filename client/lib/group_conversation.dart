@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'message_composer.dart';
 import 'profiles.dart';
 import 'chat.dart';
 
@@ -65,7 +66,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     try {
       await store.send(widget.session, pendingId!, body);
       if (!mounted) return;
-      text.clear();
+      if (text.text.trim() == body) text.clear();
       pendingId = null;
       pendingBody = null;
       if (scroll.hasClients) scroll.jumpTo(0);
@@ -231,29 +232,26 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                           },
                         ),
                   ),
-                  if (failure != null) Text(failure!),
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: text,
-                            enabled: !saving,
-                            maxLength: 2000,
-                            decoration: const InputDecoration(
-                              hintText: 'Сообщение',
-                              counterText: '',
-                            ),
-                            onSubmitted: (_) => submit(),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: saving ? null : submit,
-                          child: Text(saving ? 'Отправляется…' : 'Отправить'),
-                        ),
-                      ],
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: MessageComposer.maxWidth,
                     ),
+                    child: const Divider(height: 1),
+                  ),
+                  if (failure != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        failure!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  MessageComposer(
+                    controller: text,
+                    sending: saving,
+                    onSend: submit,
                   ),
                 ],
               ),

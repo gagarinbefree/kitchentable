@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' show max;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +9,7 @@ import 'chat.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
+import 'message_composer.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
 import 'settings.dart';
@@ -207,11 +207,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           return byTime;
         });
     final colors = Theme.of(context).colorScheme;
-    final textStyle = Theme.of(context).textTheme.bodyLarge!;
-    final lineHeight =
-        MediaQuery.textScalerOf(context).scale(textStyle.fontSize!) *
-        (textStyle.height ?? 1.0);
-    final composerHeight = max(40.0, lineHeight + 8);
     final status = switch (chat.connection) {
       Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
       Connection.connecting => 'Подключение…',
@@ -222,7 +217,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 740),
+            constraints: const BoxConstraints(
+              maxWidth: MessageComposer.maxWidth,
+            ),
             child: Column(
               children: [
                 Padding(
@@ -317,46 +314,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       style: TextStyle(color: colors.error),
                     ),
                   ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _draft,
-                          textAlignVertical: TextAlignVertical.center,
-                          decoration: InputDecoration(
-                            constraints: BoxConstraints.tightFor(
-                              height: composerHeight,
-                            ),
-                            isDense: true,
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                            ),
-                            hintText: 'Сообщение',
-                            border: const OutlineInputBorder(),
-                            counterText: '',
-                          ),
-                          expands: true,
-                          maxLines: null,
-                          maxLength: 2000,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      ValueListenableBuilder<TextEditingValue>(
-                        valueListenable: _draft,
-                        builder: (context, value, _) => FilledButton(
-                          style: FilledButton.styleFrom(
-                            minimumSize: Size(64, composerHeight),
-                          ),
-                          onPressed: value.text.trim().isEmpty || _sending
-                              ? null
-                              : _send,
-                          child: const Text('Отправить'),
-                        ),
-                      ),
-                    ],
-                  ),
+                MessageComposer(
+                  controller: _draft,
+                  sending: _sending,
+                  onSend: _send,
                 ),
               ],
             ),
