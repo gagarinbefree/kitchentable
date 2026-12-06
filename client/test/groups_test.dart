@@ -172,6 +172,19 @@ void main() {
       await tester.pump();
       await tester.tap(create);
       await tester.pumpAndSettle();
+      final groupIcon = find.byIcon(Icons.groups_outlined);
+      expect(groupIcon, findsOneWidget);
+      for (final label in ['Миша', 'Абонент 100003']) {
+        final contactIcon = find.descendant(
+          of: find.widgetWithText(ListTile, label),
+          matching: find.byIcon(Icons.person_outline),
+        );
+        expect(contactIcon, findsOneWidget);
+        expect(
+          tester.getCenter(contactIcon).dx,
+          tester.getCenter(groupIcon).dx,
+        );
+      }
       expect(groups.guests, [100002, 100003]);
       expect(groups.author, 'Я');
       expect(find.text('За столом'), findsOneWidget);
