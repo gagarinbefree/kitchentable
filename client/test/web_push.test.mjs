@@ -13,7 +13,7 @@ function browser({installed = true, permission = 'default'} = {}) {
     async subscribe(options) {
       assert.equal(options.userVisibleOnly, true);
       events.push('subscribe');
-      sub = {options, endpoint: 'https://web.push.apple.com/test', async unsubscribe() { sub = null; return true; }};
+      sub = {options, toJSON() { return {endpoint: this.endpoint, keys: {p256dh:'public',auth:'secret'}}; }, endpoint: 'https://web.push.apple.com/test', async unsubscribe() { sub = null; return true; }};
       return sub;
     }
   };
@@ -25,7 +25,7 @@ function browser({installed = true, permission = 'default'} = {}) {
     navigator: {userAgent: 'iPhone', standalone: installed, serviceWorker: {
       async register(url, opts) {
         events.push('register');
-        assert.equal(url.href, scope + 'call-worker.js');
+        assert.equal(url.href, scope + 'call-worker.js?v=2');
         assert.equal(opts.scope, scope);
         return {active: {scriptURL: url.href}, pushManager};
       }}}, isSecureContext: true, matchMedia: () => ({matches: false})};
@@ -39,6 +39,7 @@ test('iPhone requests permission in the tap and reuses the registration on relau
   assert.deepEqual(events, ['prompt']);
   assert.equal(await enabling, 'https://web.push.apple.com/test');
   assert.equal(await api.current(), 'https://web.push.apple.com/test');
+  assert.deepEqual(JSON.parse(await api.subscription()), {endpoint:'https://web.push.apple.com/test',keys:{p256dh:'public',auth:'secret'}});
   await api.disable();
   assert.equal(await api.current(), '');
   assert.equal(events.filter(x => x === 'subscribe').length, 1);
@@ -61,9 +62,10 @@ test('background push displays a notification and tapping opens the installed ap
   let done;
   const event = {waitUntil(p) {done = p;}, notification: {close() {}}};
   handlers.push(event); await done;
+  handlers.push({...event,data:{text:()=>'{"type":"message"}'}}); await done;
   windows = [{url: scope + '../other/', focus() {assert.fail('unrelated app');}}];
   handlers.notificationclick(event); await done;
   windows.push({url: scope, focus() {seen.push('focused');}});
   handlers.notificationclick(event); await done;
-  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],scope,'focused']);
+  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],scope,'focused']);
 });

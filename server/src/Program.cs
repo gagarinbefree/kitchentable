@@ -14,6 +14,7 @@ builder.Services.AddHttpClient("app-check", client => client.Timeout = TimeSpan.
 builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TurnAccess>());
+builder.Services.AddHostedService<GroupDeletionWorker>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
@@ -21,7 +22,10 @@ builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.F
 builder.Services.AddSingleton<WebCallPush>();
 builder.Services.AddHttpClient("fcm", client => client.Timeout = TimeSpan.FromSeconds(8));
 if (builder.Configuration.GetValue<bool>("Firebase:EnableCallPush"))
+{
     builder.Services.AddHostedService<CallPushWorker>();
+    builder.Services.AddHostedService<MessagePushWorker>();
+}
 var trustedGateway = IPAddress.TryParse(builder.Configuration["Proxy:TrustedAddress"], out var gateway) ? gateway : null;
 builder.Services.AddRateLimiter(options =>
 {

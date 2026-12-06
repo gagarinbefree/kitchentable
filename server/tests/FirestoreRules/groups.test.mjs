@@ -137,6 +137,24 @@ test('only the owner invites approved contacts; the recipient decides and discov
   assert.equal((await getDocs(query(collection(guest, group + '/groupMembers'), where('state','==','active')))).size, 2);
 });
 
+test('only the owner can rename, remove a participant, or close the group', async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner); await invite(owner); await accept(guest);
+  const id = await post(owner, alice, 'Алиса', 'Секрет');
+  await assertFails(updateDoc(doc(guest, group), {title:'Другое'}));
+  await assertFails(updateDoc(doc(guest, group), {deleting:true}));
+  await assertFails(deleteDoc(doc(guest, member(firstGuest))));
+  await assertSucceeds(deleteDoc(doc(owner, member(bob))));
+  await assertFails(getDoc(doc(guest, messages, id)));
+  await invite(owner); await accept(guest);
+  await assertSucceeds(updateDoc(doc(owner, group), {deleting:true}));
+  await assertFails(updateDoc(doc(owner, group), {deleting:false}));
+  await assertFails(updateDoc(doc(owner, group), {title:'Другое'}));
+  await assertFails(post(guest, bob, 'Боб', 'Поздно'));
+  await assertFails(getDoc(doc(owner, messages, id)));
+  await assertFails(setDoc(doc(db(firstGuest),member(firstGuest)),active(firstGuest,'Гость')));
+});
+
 test('messages are immutable, attributed and readable only since the latest admission', async () => {
   const owner = db(alice), guest = db(bob), outsider = db(claire);
   await create(owner);

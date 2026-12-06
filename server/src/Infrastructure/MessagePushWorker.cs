@@ -1,0 +1,167 @@
+using System.Globalization;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using Google.Cloud.Firestore;
+using Grpc.Core;
+
+namespace KitchenTable.Infrastructure;
+
+public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpClientFactory clients,
+    ILogger<MessagePushWorker> logger) : BackgroundService
+{
+    private static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
+    private FirestoreDb Db => access.Database;
+    protected override Task ExecuteAsync(CancellationToken ct) => Task.WhenAll(Watch(ct), Retry(ct));
+
+    private async Task Watch(CancellationToken ct)
+    {
+        var cursor = Db.Document("system/messagePushCursor");
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var position = await cursor.GetSnapshotAsync(ct);
+                if (!position.Exists)
+                {
+                    // First deployment starts with new messages. Restarts resume the saved cursor.
+                    try { await cursor.CreateAsync(new Dictionary<string, object> { { "at", FieldValue.ServerTimestamp } }, ct); }
+                    catch (RpcException e) when (e.StatusCode == StatusCode.AlreadyExists) { }
+                    continue;
+                }
+                var floor = Timestamp.FromDateTime(DateTime.UtcNow - Lifetime);
+                var stream = ResumeMessages(Db, floor, position);
+                var listener = stream.Listen(async (snapshot, token) =>
+                {
+                    DocumentSnapshot? last = null;
+                    foreach (var change in snapshot.Changes.Where(c => c.ChangeType == DocumentChange.Type.Added).OrderBy(c => c.NewIndex))
+                    {
+                        last = change.Document;
+                        var recipients = await Recipients(last, token);
+                        foreach (var recipient in recipients)
+                            await Task.WhenAll(DeliverOrQueue(last, recipient, "web", token), DeliverOrQueue(last, recipient, "android", token));
+                    }
+                    if (last != null)
+                        await cursor.SetAsync(new Dictionary<string, object> { { "at", last.GetValue<Timestamp>("sentAt") }, { "document", last.Reference } }, cancellationToken: token);
+                }, ct);
+                try { await Task.WhenAny(listener.ListenerTask, Task.Delay(TimeSpan.FromHours(1), ct)); }
+                finally { await listener.StopAsync(CancellationToken.None); }
+                await listener.ListenerTask;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
+            catch (Exception e) { logger.LogWarning("Message push listener retry ({Type}).", e.GetType().Name); await Task.Delay(5000, ct); }
+        }
+    }
+
+    public static Query ResumeMessages(FirestoreDb db, Timestamp floor, DocumentSnapshot position)
+    {
+        var query = db.CollectionGroup("messages").WhereGreaterThanOrEqualTo("sentAt", floor)
+            .OrderBy("sentAt").OrderBy(FieldPath.DocumentId);
+        var at = position.GetValue<Timestamp>("at");
+        if (at < floor) return query;
+        return position.TryGetValue<DocumentReference>("document", out var document)
+            ? query.StartAfter(at, document)
+            : query.StartAt(at);
+    }
+
+    public static async Task<List<long>> Recipients(DocumentSnapshot message, CancellationToken ct)
+    {
+        var parent = message.Reference.Parent.Parent;
+        if (!message.Exists || parent == null || parent.Parent.Parent != null) return [];
+        var sender = message.GetValue<long>("sender");
+        if (parent.Parent.Id == "subscribers")
+        {
+            var recipient = message.GetValue<long>("recipient");
+            if (sender == recipient || parent.Id != recipient.ToString(CultureInfo.InvariantCulture)) return [];
+            var receipt = await message.Reference.Database.Document($"subscribers/{sender}/receipts/{recipient}/progress/read").GetSnapshotAsync(ct);
+            return receipt.TryGetValue<long>("id", out var read) && read >= message.GetValue<long>("id") ? [] : [recipient];
+        }
+        if (parent.Parent.Id != "groups") return [];
+        var header = await parent.GetSnapshotAsync(ct);
+        if (!header.Exists || header.ContainsField("deleting") || header.ContainsField("deleted")) return [];
+        var members = await parent.Collection("groupMembers").WhereEqualTo("state", "active").GetSnapshotAsync(ct);
+        var sent = message.GetValue<Timestamp>("sentAt");
+        return members.Documents.Where(m => m.GetValue<long>("number") != sender && m.GetValue<Timestamp>("joinedAt") <= sent
+            && (!m.TryGetValue<Timestamp>("readAt", out var readAt) || readAt < sent ||
+                (readAt == sent && string.CompareOrdinal(m.GetValue<string>("readId"), message.Id) < 0)))
+            .Select(m => m.GetValue<long>("number")).ToList();
+    }
+
+    private async Task DeliverOrQueue(DocumentSnapshot message, long recipient, string platform, CancellationToken ct)
+    {
+        try { await Deliver(message, recipient, platform, ct); }
+        catch (Exception error) when (!ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Message push {Platform} queued for retry ({Type}).", platform, error.GetType().Name);
+            var path = message.Reference.Path;
+            var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{path}:{recipient}:{platform}")));
+            await Db.Collection("messagePushRetries").Document(key).SetAsync(new Dictionary<string, object>{
+                {"document",message.Reference},{"recipient",recipient},{"platform",platform},{"due",Timestamp.FromDateTime(DateTime.UtcNow.AddMinutes(1))},
+                {"expires",Timestamp.FromDateTime(message.GetValue<Timestamp>("sentAt").ToDateTime()+Lifetime)}
+            }, cancellationToken: ct);
+        }
+    }
+
+    private async Task Retry(CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                var rows = await Db.Collection("messagePushRetries").WhereLessThanOrEqualTo("due", Timestamp.GetCurrentTimestamp()).Limit(40).GetSnapshotAsync(ct);
+                foreach (var row in rows.Documents)
+                {
+                    try
+                    {
+                        if (row.GetValue<Timestamp>("expires") > Timestamp.GetCurrentTimestamp())
+                        {
+                            var message = await row.GetValue<DocumentReference>("document").GetSnapshotAsync(ct);
+                            var recipient = row.GetValue<long>("recipient");
+                            if ((await Recipients(message, ct)).Contains(recipient)) await Deliver(message, recipient, row.GetValue<string>("platform"), ct);
+                        }
+                        await row.Reference.DeleteAsync(cancellationToken: ct);
+                    }
+                    catch (Exception) when (!ct.IsCancellationRequested)
+                    {
+                        await row.Reference.UpdateAsync("due", Timestamp.FromDateTime(DateTime.UtcNow.AddMinutes(5)), cancellationToken: ct);
+                    }
+                }
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested) { logger.LogWarning("Message push retry queue unavailable ({Type}).", ex.GetType().Name); }
+            await Task.Delay(TimeSpan.FromMinutes(1), ct);
+        }
+    }
+
+    private async Task Deliver(DocumentSnapshot message, long recipient, string platform, CancellationToken ct)
+    {
+        var remaining = message.GetValue<Timestamp>("sentAt").ToDateTime() + Lifetime - DateTime.UtcNow;
+        if (remaining <= TimeSpan.Zero) return;
+        var registration = await Db.Document($"subscribers/{recipient}/push/{platform}").GetSnapshotAsync(ct);
+        if (!registration.Exists) return;
+        if (platform == "web") { await web.SendMessage(registration, remaining, ct); return; }
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
+        request.Content = JsonContent.Create(new
+        {
+            message = new
+            {
+                token = registration.GetValue<string>("token"),
+                notification = new { title = "KitchenTable", body = "Новое сообщение" },
+                android = new
+                {
+                    priority = "high",
+                    ttl = $"{(int)remaining.TotalSeconds}s",
+                    collapse_key = "text_messages",
+                    notification = new { tag = "text_messages", channel_id = "incoming_messages", icon = "ic_message_notification" }
+                }
+            }
+        });
+        using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
+        if (response.IsSuccessStatusCode) return;
+        if (!(await response.Content.ReadAsStringAsync(ct)).Contains("UNREGISTERED", StringComparison.Ordinal))
+            response.EnsureSuccessStatusCode();
+        try { await registration.Reference.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
+        catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition) { }
+    }
+}

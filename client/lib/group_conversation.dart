@@ -111,12 +111,17 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     final entry = entries.value
         ?.where((e) => e.session == widget.session)
         .firstOrNull;
-    final active = !entries.hasError && entry != null;
+    final header = ref.watch(groupDetailsProvider(widget.session.id));
+    final active =
+        !entries.hasError &&
+        entry != null &&
+        header.value != null &&
+        !header.hasError;
     final names = ref.watch(profileNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.title),
+        title: Text(header.value?.title ?? widget.title),
         actions: [
           if (active)
             IconButton(

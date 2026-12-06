@@ -37,6 +37,10 @@ test('web call subscriptions are private to their installation', async () => {
   const value = { endpoint: 'https://web.push.apple.com/subscription', updatedAt: serverTimestamp() };
   const mine = doc(client(a), path);
   await assertSucceeds(setDoc(mine, value));
+  const encrypted = {...value,p256dh:'B'+'A'.repeat(86),auth:'A'.repeat(22)};
+  await assertSucceeds(setDoc(mine, encrypted));
+  await assertFails(setDoc(mine, {...value,auth:encrypted.auth}));
+  await assertFails(setDoc(mine, {...encrypted,p256dh:'bad'}));
   await assertFails(getDoc(doc(client(b), path)));
   await assertFails(setDoc(doc(client(b), path), value));
   await assertFails(setDoc(mine, { ...value, endpoint: 'https://localhost/private' }));

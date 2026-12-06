@@ -185,7 +185,7 @@ class _GroupTileState extends ConsumerState<GroupTile> {
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
-    final title = ref.watch(groupTitleProvider(entry.id));
+    final title = ref.watch(groupDetailsProvider(entry.id));
     final inviter = entry.inviter;
     final names = ref.watch(profileNamesProvider);
     if (title.hasError) {
@@ -194,11 +194,12 @@ class _GroupTileState extends ConsumerState<GroupTile> {
         trailing: IconButton(
           tooltip: 'Повторить',
           icon: const Icon(Icons.refresh),
-          onPressed: () => ref.invalidate(groupTitleProvider(entry.id)),
+          onPressed: () => ref.invalidate(groupDetailsProvider(entry.id)),
         ),
       );
     }
-    final label = title.value;
+    if (title.hasValue && title.value == null) return const SizedBox.shrink();
+    final label = title.value?.title;
     return ListTile(
       leading: const Icon(Icons.groups_outlined),
       title: Text(label ?? 'Загрузка группы…'),
@@ -283,57 +284,244 @@ class _GroupPreview extends ConsumerWidget {
   }
 }
 
-class _GroupMembersPage extends ConsumerWidget {
+class _GroupMembersPage extends ConsumerStatefulWidget {
   const _GroupMembersPage(this.id, this.title);
   final String id;
   final String title;
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final memberships = ref.watch(groupEntriesProvider);
-    final active =
-        memberships.value?.any((e) => e.id == id && e.inviter == null) ?? false;
+  ConsumerState<_GroupMembersPage> createState() => _GroupMembersPageState();
+}
+
+class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
+  bool saving = false;
+
+  Future<void> apply(
+    Future<void> Function(GroupStore) action, {
+    bool close = false,
+  }) async {
+    final store = ref.read(groupStoreProvider);
+    if (store == null || saving) return;
+    setState(() => saving = true);
+    try {
+      await action(store);
+      if (mounted && close) Navigator.of(context).popUntil((r) => r.isFirst);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Не удалось изменить группу. Проверьте подключение и права владельца.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => saving = false);
+    }
+  }
+
+  Future<bool> confirm(String question, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(question),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  Future<void> manage(
+    String action,
+    String title,
+    Map<int, String?> members,
+  ) async {
+    if (action == 'delete') {
+      if (await confirm(
+            'Удалить группу «$title» и её переписку у всех участников?',
+            'Удалить',
+          ) &&
+          mounted) {
+        await apply((store) => store.deleteGroup(widget.id), close: true);
+      }
+    } else if (action == 'rename') {
+      var draft = title;
+      final name = await showDialog<String>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, update) => AlertDialog(
+            title: const Text('Название группы'),
+            content: TextFormField(
+              initialValue: title,
+              autofocus: true,
+              onChanged: (s) => update(() => draft = s),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: validGroupName(draft) && draft.trim() != title
+                    ? () => Navigator.pop(ctx, draft.trim())
+                    : null,
+                child: const Text('Сохранить'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (name != null && mounted) {
+        await apply((store) => store.rename(widget.id, name));
+      }
+    } else {
+      final names = ref.read(profileNamesProvider);
+      final contacts = ref
+          .read(directChatProvider)
+          .contacts
+          .where((n) => !members.containsKey(n))
+          .toList();
+      final peer = await showDialog<int>(
+        context: context,
+        builder: (ctx) => SimpleDialog(
+          title: const Text('Пригласить абонента'),
+          children: [
+            if (contacts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('Все ваши контакты уже в группе или приглашены.'),
+              ),
+            for (final n in contacts)
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(ctx, n),
+                child: Text(names[n] ?? 'Абонент $n'),
+              ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена'),
+            ),
+          ],
+        ),
+      );
+      if (peer != null && mounted) {
+        await apply((store) => store.invite(widget.id, peer));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final details = ref.watch(groupDetailsProvider(widget.id)).value;
     final names = ref.watch(profileNamesProvider);
-    final myNumber = ref.watch(directChatProvider.select((s) => s.number));
+    final number = ref.watch(directChatProvider.select((s) => s.number));
+    final owner = details != null && details.owner == number;
+    final active =
+        details != null &&
+        (ref
+                .watch(groupEntriesProvider)
+                .value
+                ?.any((e) => e.id == widget.id && e.session != null) ??
+            false);
+    final key = (id: widget.id, owner: owner);
+    final roster = active ? ref.watch(groupRosterProvider(key)) : null;
+    final members = roster?.asData?.value;
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: Text(details?.title ?? widget.title),
+        actions: [
+          if (owner && active && members != null)
+            PopupMenuButton<String>(
+              tooltip: 'Управление группой',
+              enabled: !saving,
+              onSelected: (a) => manage(a, details.title, members),
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'invite',
+                  child: Text('Пригласить абонента'),
+                ),
+                PopupMenuItem(value: 'rename', child: Text('Переименовать')),
+                PopupMenuItem(value: 'delete', child: Text('Удалить группу')),
+              ],
+            ),
+        ],
+      ),
       body: SafeArea(
         child: !active
             ? const Center(child: Text('Группа недоступна'))
-            : ref
-                  .watch(groupRosterProvider(id))
-                  .when(
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (_, _) => Center(
-                      child: TextButton(
-                        onPressed: () =>
-                            ref.invalidate(groupRosterProvider(id)),
-                        child: const Text('Повторить загрузку участников'),
-                      ),
-                    ),
-                    data: (members) {
-                      final participants = members.entries.toList();
-                      return ListView.builder(
-                        itemCount: participants.length + 1,
-                        itemBuilder: (_, i) {
-                          if (i == 0) {
-                            return const ListTile(title: Text('Участники'));
-                          }
-                          final person = participants[i - 1];
+            : roster!.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (_, _) => Center(
+                  child: TextButton(
+                    onPressed: () => ref.invalidate(groupRosterProvider(key)),
+                    child: const Text('Повторить загрузку участников'),
+                  ),
+                ),
+                data: (people) => ListView(
+                  children: [
+                    const ListTile(title: Text('Участники')),
+                    for (final person in people.entries)
+                      Builder(
+                        builder: (_) {
+                          final label =
+                              names[person.key == number ? null : person.key] ??
+                              person.value ??
+                              'Абонент ${person.key}';
+                          final pending = person.value == null;
                           return ListTile(
-                            leading: const Icon(Icons.person_outline),
-                            title: Text(
-                              names[person.key == myNumber
-                                      ? null
-                                      : person.key] ??
-                                  person.value,
+                            leading: Icon(
+                              pending ? Icons.schedule : Icons.person_outline,
                             ),
-                            subtitle: Text('Абонент ${person.key}'),
+                            title: Text(label),
+                            subtitle: Text(
+                              pending
+                                  ? 'Приглашение отправлено'
+                                  : 'Абонент ${person.key}',
+                            ),
+                            trailing: owner && person.key != number
+                                ? IconButton(
+                                    tooltip: pending
+                                        ? 'Отозвать приглашение'
+                                        : 'Удалить участника',
+                                    icon: const Icon(
+                                      Icons.person_remove_outlined,
+                                    ),
+                                    onPressed: saving
+                                        ? null
+                                        : () async {
+                                            if (await confirm(
+                                                  pending
+                                                      ? 'Отозвать приглашение для «$label»?'
+                                                      : 'Удалить «$label» из группы?',
+                                                  pending
+                                                      ? 'Отозвать'
+                                                      : 'Удалить',
+                                                ) &&
+                                                mounted) {
+                                              await apply(
+                                                (store) => store.removeMember(
+                                                  widget.id,
+                                                  person.key,
+                                                  pending: pending,
+                                                ),
+                                              );
+                                            }
+                                          },
+                                  )
+                                : null,
                           );
                         },
-                      );
-                    },
-                  ),
+                      ),
+                  ],
+                ),
+              ),
       ),
     );
   }

@@ -1,8 +1,11 @@
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('push', event => {
+  // Calls have an empty payload. New-message pushes carry encrypted nonempty data.
+  const message = Boolean(event.data?.text());
   event.waitUntil(self.registration.showNotification('KitchenTable', {
-    body: 'Входящий звонок', tag: 'kitchentable-call',
+    body: message ? 'Новое сообщение' : 'Входящий звонок',
+    tag: message ? 'kitchentable-messages' : 'kitchentable-call',
     icon: new URL('icons/Icon-192.png', self.registration.scope).href
   }));
 });

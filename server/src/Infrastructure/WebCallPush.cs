@@ -1,46 +1,73 @@
 using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
+using Lib.Net.Http.WebPush;
+using Lib.Net.Http.WebPush.Authentication;
+using Microsoft.Extensions.Caching.Memory;
 using Google.Cloud.Firestore;
 using Microsoft.IdentityModel.Tokens;
 
 namespace KitchenTable.Infrastructure;
 
-public sealed class WebPushAuthorization(string pem)
+public sealed class WebPushAuthorization : IVapidTokenCache, IDisposable
 {
-    private readonly Dictionary<string, (DateTimeOffset Expiry, string Header)> headers = new();
+    private readonly MemoryCache tokens = new(new MemoryCacheOptions { SizeLimit = 64 });
+    public VapidAuthentication Authentication { get; }
 
-    public string For(string origin)
+    public WebPushAuthorization(string pem)
     {
-        lock (headers)
+        using var key = ECDsa.Create();
+        key.ImportFromPem(pem);
+        var parameters = key.ExportParameters(true);
+        var point = parameters.Q;
+        Authentication = new VapidAuthentication(
+            Base64UrlEncoder.Encode((byte[])[4, .. point.X!, .. point.Y!]),
+            Base64UrlEncoder.Encode(parameters.D!))
         {
-            var now = DateTimeOffset.UtcNow;
-            if (headers.TryGetValue(origin, out var current) && current.Expiry > now.AddMinutes(10))
-                return current.Header;
-            using var key = ECDsa.Create();
-            key.ImportFromPem(pem);
-            var point = key.ExportParameters(false).Q;
-            var publicKey = Base64UrlEncoder.Encode((byte[])[4, .. point.X!, .. point.Y!]);
-            var expiry = now.AddHours(12);
-            var claims = JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                aud = origin, exp = expiry.ToUnixTimeSeconds(), sub = "mailto:gagarinbefree@gmail.com"
-            });
-            var unsigned = Base64UrlEncoder.Encode("{\"alg\":\"ES256\",\"typ\":\"JWT\"}") + "." + Base64UrlEncoder.Encode(claims);
-            var signature = key.SignData(Encoding.ASCII.GetBytes(unsigned), HashAlgorithmName.SHA256);
-            var header = $"vapid t={unsigned}.{Base64UrlEncoder.Encode(signature)}, k={publicKey}";
-            headers[origin] = (expiry, header);
-            return header;
-        }
+            Subject = "mailto:gagarinbefree@gmail.com",
+            TokenCache = this
+        };
     }
+
+    public string For(string origin) => "vapid " + Authentication.GetVapidSchemeAuthenticationHeaderValueParameter(origin);
+    public void Put(string audience, DateTimeOffset expiration, string token) =>
+        tokens.Set(audience, token, new MemoryCacheEntryOptions { AbsoluteExpiration = expiration.AddMinutes(-10), Size = 1 });
+    public string? Get(string audience) => tokens.Get<string>(audience);
+    public void Dispose() { Authentication.Dispose(); tokens.Dispose(); }
 }
 
 public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration config)
 {
     private readonly Lazy<WebPushAuthorization> signer = new(() =>
         new WebPushAuthorization(File.ReadAllText(config["WebPush:KeyFile"] ?? "/run/secrets/web-push.pem")));
+
+    public async Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct)
+    {
+        if (!registration.TryGetValue<string>("p256dh", out var p256dh)
+            || !registration.TryGetValue<string>("auth", out var auth)
+            || Endpoint(registration.GetValue<string>("endpoint")) is not { } endpoint) return;
+        using var http = clients.CreateClient("web-push");
+
+        var service = new PushServiceClient(http) { AutoRetryAfter = false, DefaultAuthentication = signer.Value.Authentication };
+        var subscription = new PushSubscription
+        {
+            Endpoint = endpoint.AbsoluteUri,
+            Keys = new Dictionary<string, string> { { "auth", auth }, { "p256dh", p256dh } }
+        };
+        var message = new PushMessage("{\"type\":\"message\"}")
+        {
+            TimeToLive = Math.Max(0, (int)remaining.TotalSeconds),
+            Topic = "text_messages",
+            Urgency = PushMessageUrgency.High
+        };
+        try { await service.RequestPushMessageDeliveryAsync(subscription, message, ct); }
+        catch (PushServiceClientException e) when (e.StatusCode is HttpStatusCode.Gone or HttpStatusCode.NotFound)
+        {
+            try { await registration.Reference.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
+            catch (Grpc.Core.RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.FailedPrecondition) { }
+        }
+        catch (CryptographicException) { /* Malformed subscriber key. A later registration can replace it. */ }
+    }
 
     public static Uri? Endpoint(string value)
     {
