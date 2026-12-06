@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'room_transport.dart';
@@ -34,12 +34,14 @@ class ChatState {
     this.number,
     this.contacts = const [],
     this.outbox = const [],
+    this.groupNames = const {},
   ]);
   final List<Message> outbox;
   final List<int> contacts;
+  final Map<int, String> groupNames;
 
   ChatState withOutbox(List<Message> items) =>
-      ChatState(messages, connection, number, contacts, items);
+      ChatState(messages, connection, number, contacts, items, groupNames);
   final int? number;
   final List<Message> messages;
   final Connection connection;
@@ -89,6 +91,7 @@ class DirectChat extends Notifier<ChatState> {
         number,
         state.contacts,
         state.outbox,
+        state.groupNames,
       );
       _ready = true;
       await _refresh(session);
@@ -109,6 +112,7 @@ class DirectChat extends Notifier<ChatState> {
       state.number,
       state.contacts,
       state.outbox,
+      state.groupNames,
     );
     unawaited(_transport.close());
     _retry = Timer(const Duration(seconds: 2), _connect);
@@ -127,11 +131,13 @@ class DirectChat extends Notifier<ChatState> {
           current.isEmpty ? 0 : current.last.id,
         );
         if (!_current(session)) return;
-        final contacts = await _transport.contacts();
+        final directory = await _transport.contacts();
+        final contacts = directory.peers;
         if (!_current(session)) return;
         if (page.isNotEmpty ||
             state.connection != Connection.online ||
-            !listEquals(state.contacts, contacts)) {
+            !listEquals(state.contacts, contacts) ||
+            !mapEquals(state.groupNames, directory.groupNames)) {
           final saved = {
             for (final m in page)
               if (m.sender == state.number) m.token,
@@ -147,6 +153,7 @@ class DirectChat extends Notifier<ChatState> {
             state.number,
             contacts,
             state.outbox.where((m) => !saved.contains(m.token)).toList(),
+            directory.groupNames,
           );
         }
         if (page.length == 200) {

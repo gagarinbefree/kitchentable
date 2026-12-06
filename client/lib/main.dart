@@ -177,7 +177,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final peer = widget.peer;
-    final names = ref.watch(profileNamesProvider);
+    final names = ref.watch(displayNamesProvider);
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
     final owner = chat.number;

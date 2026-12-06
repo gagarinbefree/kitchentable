@@ -156,7 +156,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   @override
   Future<int> myNumber() async => number;
   @override
-  Future<List<int>> contacts() async {
+  Future<ContactDirectory> contacts() async {
     final snapshot = await database
         .collection('subscribers')
         .doc('$number')

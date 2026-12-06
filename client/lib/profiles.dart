@@ -24,6 +24,13 @@ final profileNamesProvider = NotifierProvider<ProfileNames, Map<int?, String>>(
   ProfileNames.new,
 );
 
+final displayNamesProvider = Provider<Map<int?, String>>(
+  (ref) => {
+    ...ref.watch(directChatProvider.select((s) => s.groupNames)),
+    ...ref.watch(profileNamesProvider),
+  },
+);
+
 // A null key identifies the device owner's profile, even before connecting.
 Future<Map<int?, String>> readProfileNames(SharedPreferencesAsync prefs) async {
   final names = <int?, String>{};
@@ -65,7 +72,7 @@ class ProfileEditor extends ConsumerStatefulWidget {
 class _ProfileEditorState extends ConsumerState<ProfileEditor> {
   int? get _key => widget.isMine ? null : widget.number;
   late final _name = TextEditingController(
-    text: ref.read(profileNamesProvider)[_key],
+    text: ref.read(displayNamesProvider)[_key],
   );
   bool _saving = false;
   String? _error;
@@ -100,7 +107,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
   Future<void> _hideContact() async {
     final peer = widget.number;
     if (widget.isMine || peer == null || _saving) return;
-    final label = ref.read(profileNamesProvider)[peer] ?? 'Абонент $peer';
+    final label = ref.read(displayNamesProvider)[peer] ?? 'Абонент $peer';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(

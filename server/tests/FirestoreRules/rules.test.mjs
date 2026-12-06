@@ -32,6 +32,27 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('group contacts can message and call, while clients cannot create the relationship or change shared names', async () => {
+  const guest = client(c), peer = client(a);
+  const path = ownContact(c, a);
+  const contact = {peer:a, hidden:false, groupName:'Alice'};
+  await assertFails(setDoc(doc(guest, path), contact));
+  await assertFails(send(guest, c, a));
+  await assertFails(startCall(guest, c, a));
+  await environment.withSecurityRulesDisabled(async ctx => {
+    const store = ctx.firestore();
+    const batch = writeBatch(store);
+    batch.set(doc(store, path), contact);
+    batch.set(doc(store, ownContact(a, c)), {peer:c, hidden:false, groupName:'Claire'});
+    await batch.commit();
+  });
+  await assertSucceeds(updateDoc(doc(guest, path), {hidden:true}));
+  await assertSucceeds(send(peer, a, c));
+  assert.equal((await getDoc(doc(guest, path))).data().hidden, false);
+  await assertSucceeds(startCall(guest, c, a));
+  await assertFails(updateDoc(doc(guest, path), {groupName:'changed'}));
+});
+
 test('web call subscriptions are private to their installation', async () => {
   const path = `subscribers/${a}/push/web`;
   const value = { endpoint: 'https://web.push.apple.com/subscription', updatedAt: serverTimestamp() };

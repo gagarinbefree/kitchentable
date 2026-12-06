@@ -117,7 +117,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         entry != null &&
         header.value != null &&
         !header.hasError;
-    final names = ref.watch(profileNamesProvider);
+    final names = ref.watch(displayNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
     return Scaffold(
       appBar: AppBar(

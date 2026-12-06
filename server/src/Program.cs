@@ -15,6 +15,7 @@ builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TurnAccess>());
 builder.Services.AddHostedService<GroupDeletionWorker>();
+builder.Services.AddHostedService<GroupContactWorker>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(8))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
