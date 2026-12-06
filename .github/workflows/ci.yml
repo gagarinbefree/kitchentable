@@ -9,7 +9,7 @@ permissions:
   contents: read
 concurrency:
   group: kitchentable-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
   server:
