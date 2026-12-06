@@ -5,6 +5,8 @@
 // and identical sender/recipient copies in one transaction. Call participants alone
 // access calls/signals; callSlots are private, with a 70-second occupancy lease.
 // deviceCredentials and subscriberCounter are server-only and denied by catch-all.
+// groups/{group}: owner, firstGuest, title, createdAt. groupMembers/{uid}: pending invitation or active membership.
+// groups/{group}/messages/{id}: immutable text, author and timestamp; query from the current joinedAt.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -158,6 +160,89 @@ service cloud.firestore {
         && getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.id == request.resource.data.lastId
         && getAfter(messagePath(me(), request.resource.data.lastId)).data.body ==
            getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.body;
+    }
+
+    function groupPath(group) {
+      return /databases/$(database)/documents/groups/$(group);
+    }
+    function groupMemberPath(group, number) {
+      return /databases/$(database)/documents/groups/$(group)/groupMembers/$(string(number));
+    }
+    function groupOwner(group) {
+      return signedIn() && get(groupPath(group)).data.owner == me();
+    }
+    function groupText(value, maxBytes) {
+      return value is string && value.toUtf8().size() <= maxBytes && value.matches('(?s).*\\S.*');
+    }
+
+    // Reserved collection ID. A subscriber can discover their own invitations and groups
+    // with a collection-group query constrained by number == their subscriber number.
+    match /{path=**}/groupMembers/{entry} {
+      allow list: if signedIn() && resource.data.number == me();
+    }
+    match /groups/{group} {
+      function validGroup(data) {
+        return data.keys().hasOnly(['owner', 'firstGuest', 'title', 'createdAt'])
+          && data.firstGuest is int && data.firstGuest > 0
+          && data.owner is int && data.owner > 0 && groupText(data.title, 256)
+          && data.createdAt is timestamp;
+      }
+      function myMembership() {
+        return get(groupMemberPath(group, me())).data;
+      }
+      allow get: if signedIn() && exists(groupMemberPath(group, me()));
+      allow create: if signedIn() && group.matches('^[A-Za-z0-9]{20}$')
+        && validGroup(request.resource.data) && request.resource.data.owner == me()
+        && request.resource.data.createdAt == request.time
+        && getAfter(groupMemberPath(group, me())).data.state == 'active'
+        && getAfter(groupMemberPath(group, request.resource.data.firstGuest)).data.state == 'invited';
+      allow update: if signedIn() && resource.data.owner == me() && validGroup(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'title'])
+        && getAfter(groupMemberPath(group, request.resource.data.owner)).data.state == 'active';
+
+      match /groupMembers/{entry} {
+        function active(data) {
+          return data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt'])
+            && data.number is int && data.number > 0 && string(data.number) == entry
+            && data.state == 'active' && groupText(data.displayName, 256) && data.joinedAt == request.time;
+        }
+        function visibleContacts(owner, guest) {
+          return get(contactPath(owner, guest)).data.hidden == false
+            && get(contactPath(guest, owner)).data.hidden == false;
+        }
+        function invitation(data) {
+          return data.keys().hasOnly(['number', 'state', 'invitedBy', 'invitedAt'])
+            && data.number is int && data.number > 0 && string(data.number) == entry
+            && data.state == 'invited' && data.invitedBy == me()
+            && data.invitedAt == request.time && me() != data.number
+            && getAfter(groupPath(group)).data.owner == me() && visibleContacts(me(), data.number);
+        }
+        allow get: if own(entry) || groupOwner(group)
+          || (signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
+        allow list: if groupOwner(group)
+          || (signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
+        allow create: if signedIn() && (
+          (own(entry) && active(request.resource.data) && !exists(groupPath(group))
+            && getAfter(groupPath(group)).data.owner == me())
+          || invitation(request.resource.data));
+        allow update: if own(entry) && resource.data.state == 'invited' && active(request.resource.data)
+          && get(groupPath(group)).data.owner == resource.data.invitedBy
+          && visibleContacts(resource.data.invitedBy, me());
+        allow delete: if (own(entry) || groupOwner(group))
+          && getAfter(groupPath(group)).data.owner != resource.data.number;
+      }
+      match /messages/{message} {
+        function validGroupMessage(data) {
+          let author = getAfter(groupMemberPath(group, me())).data;
+          return data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt'])
+            && data.sender == me() && author.state == 'active' && data.authorName == author.displayName
+            && data.sentAt == request.time && groupText(data.body, 32000);
+        }
+        allow read: if signedIn() && myMembership().state == 'active'
+          && resource.data.sentAt >= myMembership().joinedAt;
+        allow create: if signedIn() && message.matches('^[A-Za-z0-9]{20}$')
+          && validGroupMessage(request.resource.data);
+      }
     }
 
     function slotPath(owner) {

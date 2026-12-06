@@ -1,0 +1,159 @@
+import { before, beforeEach, after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
+import { collection, collectionGroup, deleteDoc, doc, getDoc, getDocs, onSnapshot,
+  orderBy, query, serverTimestamp, setDoc, Timestamp, updateDoc, where, writeBatch } from 'firebase/firestore';
+
+let env;
+const alice = 100001, bob = 100002, claire = 100003, firstGuest = 100004;
+const group = 'groups/0123456789abcdefghij';
+const member = n => group + '/groupMembers/' + n;
+const messages = group + '/messages';
+const db = n => env.authenticatedContext(String(n)).firestore();
+const active = (n, name) => ({ number: n, state: 'active', displayName: name, joinedAt: serverTimestamp() });
+const pending = n => ({ number: n, state: 'invited', invitedBy: alice, invitedAt: serverTimestamp() });
+const header = () => ({ owner: alice, firstGuest, title: 'Кухня', createdAt: serverTimestamp() });
+const selectHistory = (client, since) => query(collection(client, messages),
+  where('sentAt', '>=', since), orderBy('sentAt', 'desc'));
+
+before(async () => {
+  env = await initializeTestEnvironment({ projectId: 'demo-kitchentable',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8') } });
+});
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async ctx => {
+    const store = ctx.firestore();
+    const batch = writeBatch(store);
+    for (const [owner, peer] of [[alice, bob], [bob, alice], [alice, firstGuest], [firstGuest, alice]]) {
+      batch.set(doc(store, `subscribers/${owner}/contacts/${peer}`), { peer, hidden: false });
+    }
+    await batch.commit();
+  });
+});
+after(async () => { await env?.cleanup(); });
+
+function create(client) {
+  const batch = writeBatch(client);
+  batch.set(doc(client, group), header());
+  batch.set(doc(client, member(alice)), active(alice, 'Алиса'));
+  batch.set(doc(client, member(firstGuest)), pending(firstGuest));
+  return batch.commit();
+}
+const invite = owner => setDoc(doc(owner, member(bob)), pending(bob));
+const accept = guest => setDoc(doc(guest, member(bob)), active(bob, 'Боб'));
+function post(client, sender, authorName, body) {
+  const ref = doc(collection(client, messages));
+  return setDoc(ref, { sender, authorName, body, sentAt: serverTimestamp() }).then(() => ref.id);
+}
+
+test('group creation is atomic; ownership can pass only to an active member', async () => {
+  const owner = db(alice), guest = db(bob), stranger = db(claire);
+  await assertFails(setDoc(doc(owner, group), header()));
+  await assertFails(setDoc(doc(owner, member(alice)), active(alice, 'Алиса')));
+  const missingInvite = writeBatch(owner);
+  missingInvite.set(doc(owner, group), header());
+  missingInvite.set(doc(owner, member(alice)), active(alice, 'Алиса'));
+  await assertFails(missingInvite.commit());
+  await assertFails(create(guest));
+  await assertSucceeds(create(owner));
+  await assertFails(getDocs(collection(stranger, 'groups')));
+  await assertFails(getDoc(doc(stranger, group)));
+  await assertFails(updateDoc(doc(owner, group), { title: '   ' }));
+  await assertFails(updateDoc(doc(owner, group), { extra: 1 }));
+  await assertSucceeds(updateDoc(doc(owner, group), { title: 'Встреча' }));
+  await assertFails(deleteDoc(doc(owner, member(alice))));
+  await invite(owner);
+  await assertFails(updateDoc(doc(owner, group), { owner: bob }));
+  await accept(guest);
+  await assertFails(updateDoc(doc(guest, group), { owner: bob }));
+  const handoff = writeBatch(owner);
+  handoff.update(doc(owner, group), { owner: bob });
+  handoff.delete(doc(owner, member(alice)));
+  await assertSucceeds(handoff.commit());
+  await assertSucceeds(updateDoc(doc(guest, group), { title: 'Новая встреча' }));
+  await assertFails(setDoc(doc(db(firstGuest), member(firstGuest)), active(firstGuest, 'Гость')));
+  await assertFails(getDoc(doc(owner, group)));
+});
+
+test('only the owner invites approved contacts; the recipient decides and discovers their invitations', async () => {
+  const owner = db(alice), guest = db(bob), stranger = db(claire);
+  await create(owner);
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), group)));
+  await assertFails(setDoc(doc(owner, member(claire)), pending(claire)));
+  await assertFails(invite(guest));
+  await assertFails(accept(guest));
+  await assertSucceeds(invite(owner));
+  await assertSucceeds(getDoc(doc(guest, group)));
+  const inbox = collectionGroup(guest, 'groupMembers');
+  assert.equal((await getDocs(query(inbox, where('number', '==', bob)))).size, 1);
+  await assertFails(getDocs(inbox));
+  await assertFails(getDocs(query(collectionGroup(stranger, 'groupMembers'), where('number', '==', bob))));
+  await assertFails(getDocs(collection(guest, group + '/groupMembers')));
+  await assertFails(accept(owner));
+  await assertSucceeds(deleteDoc(doc(guest, member(bob))));
+  await assertFails(accept(guest));
+  await invite(owner);
+  await assertFails(setDoc(doc(guest, member(bob)), { ...active(bob, 'Боб'), joinedAt: Timestamp.fromMillis(1) }));
+  await updateDoc(doc(guest, `subscribers/${bob}/contacts/${alice}`), { hidden: true });
+  await assertFails(accept(guest));
+  await updateDoc(doc(guest, `subscribers/${bob}/contacts/${alice}`), { hidden: false });
+  await assertSucceeds(accept(guest));
+  await assertFails(accept(guest));
+  await assertFails(setDoc(doc(guest, member(claire)), { ...pending(claire), invitedBy: bob }));
+  assert.equal((await getDocs(query(collection(guest, group + '/groupMembers'), where('state','==','active')))).size, 2);
+});
+
+test('messages are immutable, attributed and readable only since the latest admission', async () => {
+  const owner = db(alice), guest = db(bob), outsider = db(claire);
+  await create(owner);
+  const first = await post(owner, alice, 'Алиса', 'До вступления');
+  await invite(owner);
+  await assertFails(getDoc(doc(guest, messages, first)));
+  await assertFails(post(guest, bob, 'Боб', 'До согласия'));
+  await accept(guest);
+  const since = (await getDoc(doc(guest, member(bob)))).data().joinedAt;
+  await assertFails(getDoc(doc(guest, messages, first)));
+  await assertFails(getDocs(collection(guest, messages)));
+  await assertFails(post(guest, alice, 'Алиса', 'Подмена'));
+  await assertFails(post(guest, bob, 'Алиса', 'Подмена подписи'));
+  await assertFails(post(guest, bob, 'Боб', ' '));
+  const second = await post(guest, bob, 'Боб', 'Привет');
+  assert.deepEqual((await getDocs(selectHistory(guest, since))).docs.map(d => d.id), [second]);
+  await assertFails(getDoc(doc(outsider, messages, second)));
+  await assertFails(updateDoc(doc(guest, messages, second), { body: 'Правка' }));
+  await assertFails(deleteDoc(doc(owner, messages, second)));
+  await assertSucceeds(deleteDoc(doc(guest, member(bob))));
+  const away = await post(owner, alice, 'Алиса', 'В отсутствие');
+  await assertFails(getDoc(doc(guest, messages, away)));
+  await invite(owner);
+  await accept(guest);
+  const fresh = (await getDoc(doc(guest, member(bob)))).data().joinedAt;
+  await assertFails(getDocs(selectHistory(guest, since)));
+  await assertFails(getDoc(doc(guest, messages, away)));
+  assert.equal((await getDocs(selectHistory(guest, fresh))).size, 0);
+});
+
+test('removal revokes a live history listener and prevents further sends', { timeout: 20000 }, async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner);
+  await invite(owner);
+  await accept(guest);
+  const since = (await getDoc(doc(guest, member(bob)))).data().joinedAt;
+  const ready = Promise.withResolvers(), revoked = Promise.withResolvers();
+  const delivered = [];
+  const stop = onSnapshot(selectHistory(guest, since), snap => {
+    delivered.push(...snap.docs.map(d => d.id));
+    if (!snap.metadata.fromCache) ready.resolve();
+  }, error => { ready.resolve(); revoked.resolve(error.code); });
+  try {
+    await ready.promise;
+    await deleteDoc(doc(owner, member(bob)));
+    const id = await post(owner, alice, 'Алиса', 'После удаления');
+    assert.equal(await revoked.promise, 'permission-denied');
+    assert.equal(delivered.includes(id), false);
+    await assertFails(post(guest, bob, 'Боб', 'После удаления'));
+    await assertFails(getDoc(doc(guest, messages, id)));
+  } finally { stop(); }
+});
