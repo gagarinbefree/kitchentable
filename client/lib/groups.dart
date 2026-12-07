@@ -34,6 +34,7 @@ typedef GroupPost = ({
   String author,
   String body,
   bool joined,
+  String? photoId,
   Timestamp? sentAt,
 });
 typedef GroupHistory = ({GroupSession session, int limit});
@@ -242,6 +243,7 @@ class FirebaseGroups implements GroupStore {
                   sender: doc.get('sender') as int,
                   author: doc.get('authorName') as String,
                   body: doc.get('body') as String,
+                  photoId: doc.data()['photoId'] as String?,
                   joined: doc.data()['kind'] == 'memberJoined',
                   sentAt: doc.data()['sentAt'] as Timestamp?,
                 ),

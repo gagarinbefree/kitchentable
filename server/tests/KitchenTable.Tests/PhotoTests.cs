@@ -1,0 +1,60 @@
+using System.Security.Cryptography;
+using Google.Api.Gax;
+using Google.Cloud.Firestore;
+using KitchenTable.Infrastructure;
+using Xunit;
+
+namespace KitchenTable.Tests;
+
+public class PhotoTests
+{
+    [Fact, Trait("Category", "Unit")]
+    public async Task Chunks_resume_without_duplicates_and_require_the_declared_hash()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var disk = new PhotoFiles(directory.FullName);
+            var id = Guid.NewGuid();
+            byte[] png = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13];
+            var sha = Convert.ToHexStringLower(SHA256.HashData(png));
+            Assert.Equal(8, await disk.Append(1, id, 0, png[..8], png.Length, default));
+            Assert.Equal(8, await disk.Append(1, id, 0, png[..8], png.Length, default));
+            Assert.Equal(png.Length, await disk.Append(1, id, 8, png[8..], png.Length, default));
+            await Assert.ThrowsAsync<PhotoFailure>(() => disk.Seal(1, id, png.Length, new string('0', 64), default));
+            await disk.Append(1, id, 0, png, png.Length, default);
+            await disk.Seal(1, id, png.Length, sha, default);
+            Assert.Equal(png, File.ReadAllBytes(disk.Ready(1, id)));
+        }
+        finally { directory.Delete(true); }
+    }
+
+    [Fact, Trait("Category", "GroupIntegration")]
+    public async Task Group_waits_for_each_recipient_and_revokes_a_rejoined_member()
+    {
+        var db = new FirestoreDbBuilder { ProjectId = "demo-kitchentable", EmulatorDetection = EmulatorDetection.EmulatorOnly }.Build();
+        var photos = new PhotoRecords(db);
+        var id = Guid.NewGuid();
+        var group = db.Collection("groups").Document();
+        await group.SetAsync(new { owner = 811L });
+        var roster = group.Collection("groupMembers");
+        async Task Join(long n) => await roster.Document(n.ToString()).SetAsync(new { number = n, state = "active", displayName = "Test", joinedAt = FieldValue.ServerTimestamp });
+        foreach (var n in new long[] { 811, 812, 813, 814 }) await Join(n);
+        await roster.Document("815").SetAsync(new { number = 815L, state = "invited" });
+        var target = new PhotoTarget(null, group.Id);
+        await photos.Publish(811, id, target, 64, new string('a', 64), default);
+        await photos.Publish(811, id, target, 64, new string('a', 64), default);
+        Assert.True(await photos.CanReceive(812, id, default));
+        Assert.False(await photos.CanReceive(815, id, default));
+        Assert.False(await photos.Settle(id, 812, default));
+        Assert.False(await photos.Settle(id, 812, default));
+        await roster.Document("813").DeleteAsync();
+        await Join(813);
+        Assert.False(await photos.CanReceive(813, id, default));
+        Assert.True(await photos.Settle(id, 814, default));
+        var receipt = await db.Document($"photoTransfers/{id:D}").GetSnapshotAsync();
+        Assert.Equal(2, receipt.GetValue<long>("delivered"));
+        Assert.Equal(2, receipt.GetValue<long>("total"));
+        Assert.Empty(receipt.GetValue<long[]>("pending"));
+    }
+}

@@ -10,6 +10,7 @@ import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
 import 'message_bubble.dart';
+import 'photo_widgets.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
@@ -287,7 +288,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             final message = entry as Message;
                             final mine = message.sender == chat.number;
                             final bubble = MessageBubble(
-                              status: mine ? progress.status(message.id) : null,
+                              status: mine && message.photoId == null
+                                  ? progress.status(message.id)
+                                  : null,
+                              photoId: message.photoId,
                               text: message.text,
                               time: message.time,
                               mine: mine,
@@ -317,6 +321,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     ),
                   ),
                 MessageComposer(
+                  attachment: AttachPhoto(peer: peer),
                   controller: _draft,
                   sending: _sending,
                   onSend: _send,

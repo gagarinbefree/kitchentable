@@ -36,7 +36,7 @@ test('iPhone requests permission in the tap and reuses the registration on relau
   const {api, events} = browser();
   assert.equal(await api.current(), '');
   const enabling = api.enable('BA');
-  assert.deepEqual(events, ['prompt']);
+  assert.deepEqual(events, ['register', 'prompt']);
   assert.equal(await enabling, 'https://web.push.apple.com/test');
   assert.equal(await api.current(), 'https://web.push.apple.com/test');
   assert.deepEqual(JSON.parse(await api.subscription()), {endpoint:'https://web.push.apple.com/test',keys:{p256dh:'public',auth:'secret'}});
@@ -49,7 +49,7 @@ test('Safari tab and denied permission do not prompt', async () => {
     const {api, events} = browser(options);
     assert.equal(api.availability(), status);
     assert.equal(await api.enable('BA'), '');
-    assert.deepEqual(events, []);
+    assert.deepEqual(events, ['register']);
   }
 });
 test('background push displays a notification and tapping opens the installed app scope', async () => {
@@ -63,9 +63,10 @@ test('background push displays a notification and tapping opens the installed ap
   const event = {waitUntil(p) {done = p;}, notification: {close() {}}};
   handlers.push(event); await done;
   handlers.push({...event,data:{text:()=>'{"type":"message"}'}}); await done;
+  handlers.push({...event,data:{text:()=>'{"type":"photo"}'}}); await done;
   windows = [{url: scope + '../other/', focus() {assert.fail('unrelated app');}}];
   handlers.notificationclick(event); await done;
   windows.push({url: scope, focus() {seen.push('focused');}});
   handlers.notificationclick(event); await done;
-  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],scope,'focused']);
+  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],scope,'focused']);
 });

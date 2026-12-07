@@ -1,0 +1,302 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+
+import 'chat.dart';
+import 'firebase_transport.dart';
+import 'photo_storage.dart';
+import 'room_transport.dart';
+
+const maxPhotoSize = 10 * 1024 * 1024;
+const _chunk = 512 * 1024;
+final photoStorageProvider = Provider((ref) => PhotoStorage());
+final photoSyncProvider = Provider<PhotoSync?>((ref) {
+  final api = ref.watch(directTransportProvider);
+  final owner = ref.watch(
+    directChatProvider.select(
+      (s) => s.connection == Connection.online ? s.number : null,
+    ),
+  );
+  if (api is! FirebaseDirect || owner == null) return null;
+  final sync = PhotoSync(
+    api.apiHeaders,
+    () => api.database
+        .collection('subscribers/$owner/photoInbox')
+        .snapshots()
+        .map((snap) => {for (final doc in snap.docs) doc.id: doc.data()}),
+    owner,
+    ref.watch(photoStorageProvider),
+    (id) => ref.invalidate(photoBytesProvider(id)),
+  );
+  ref.onDispose(sync.dispose);
+  sync.start();
+  return sync;
+});
+
+final photoBytesProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>(
+      (ref, id) async => ref.watch(photoStorageProvider).read('image-$id'),
+    );
+
+final photoReceiptProvider = StreamProvider.autoDispose
+    .family<({int saved, int total}), String>((ref, id) {
+      final api = ref.watch(directTransportProvider);
+      if (api is! FirebaseDirect ||
+          ref.watch(directChatProvider.select((s) => s.connection)) !=
+              Connection.online) {
+        return const Stream.empty();
+      }
+      return api.database
+          .doc('photoTransfers/$id')
+          .snapshots()
+          .where((s) => s.exists)
+          .map(
+            (s) => (
+              saved: s.get('delivered') as int,
+              total: s.get('total') as int,
+            ),
+          );
+    });
+
+class PhotoSync extends ChangeNotifier {
+  PhotoSync(
+    this.headers,
+    this.inbox,
+    this.owner,
+    this.disk,
+    this.stored, {
+    http.Client? client,
+  }) : _client = client ?? http.Client();
+  final Future<Map<String, String>> Function() headers;
+  final Stream<Map<String, Map<String, dynamic>>> Function() inbox;
+  final void Function(String) stored;
+  final int owner;
+  final PhotoStorage disk;
+  final http.Client _client;
+  final _inbox = <String, Map<String, dynamic>>{};
+  final progress = <String, double>{};
+  final errors = <String, String>{};
+  StreamSubscription<Object?>? _subscription;
+  Timer? _retry;
+  bool _closed = false, _busy = false, _again = false;
+  void _update() {
+    if (!_closed) notifyListeners();
+  }
+
+  void start() {
+    _watchInbox();
+    unawaited(run());
+  }
+
+  Timer? _reconnect;
+  void _watchInbox() {
+    _subscription = inbox().listen(
+      (entries) {
+        _inbox
+          ..clear()
+          ..addAll(entries);
+        unawaited(run());
+      },
+      onError: (Object _) {
+        if (!_closed) {
+          _reconnect?.cancel();
+          _reconnect = Timer(const Duration(seconds: 30), _watchInbox);
+        }
+      },
+      cancelOnError: true,
+    );
+  }
+
+  Future<String> enqueue(Uint8List bytes, {int? peer, String? group}) async {
+    if (bytes.isEmpty || bytes.length > maxPhotoSize) {
+      throw const FormatException('Размер фото превышает 10 МБ');
+    }
+    final id = const Uuid().v4();
+    await disk.write('image-$id', bytes);
+    final job = {
+      'size': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+      'peer': ?peer,
+      'group': ?group,
+    };
+    await disk.write(
+      'out-$owner-$id',
+      Uint8List.fromList(utf8.encode(jsonEncode(job))),
+    );
+    unawaited(run());
+    return id;
+  }
+
+  Future<http.Response> _request(
+    String method,
+    String path,
+    Map<String, String> query, {
+    Uint8List? bytes,
+  }) async {
+    if (_closed) throw StateError('Disconnected');
+    final req = http.Request(
+      method,
+      Uri.parse('$chatServer/photos/$path').replace(queryParameters: query),
+    )..headers.addAll(await headers());
+    if (bytes != null) {
+      req.headers['Content-Type'] = 'application/octet-stream';
+      req.bodyBytes = bytes;
+    }
+    final response = await _client
+        .send(req)
+        .then(http.Response.fromStream)
+        .timeout(const Duration(seconds: 35));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw PhotoRequestError(response.statusCode);
+    }
+    return response;
+  }
+
+  Future<void> _send(String id, String key) async {
+    final raw = await disk.read(key);
+    if (raw == null) return;
+    final job = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+    final bytes = await disk.read('image-$id');
+    if (bytes == null) {
+      throw const FormatException('Локальная копия недоступна');
+    }
+    final params = {
+      for (final k in ['peer', 'group', 'size'])
+        if (job[k] != null) k: '${job[k]}',
+    };
+    var offset = 0;
+    while (offset < bytes.length) {
+      final response = await _request(
+        'PUT',
+        id,
+        {...params, 'offset': '$offset'},
+        bytes: Uint8List.sublistView(
+          bytes,
+          offset,
+          min(bytes.length, offset + _chunk),
+        ),
+      );
+      final next = jsonDecode(response.body)['offset'] as int;
+      if (next <= offset || next > bytes.length) {
+        throw const FormatException('Invalid offset');
+      }
+      offset = next;
+      progress[id] = offset / bytes.length;
+      _update();
+    }
+    await _request('POST', '$id/publish', {
+      ...params,
+      'sha256': job['sha256'] as String,
+    });
+    await disk.remove(key);
+  }
+
+  Future<void> _receive(String id, Map<String, dynamic> meta) async {
+    final size = meta['size'] as int;
+    if (size <= 0 || size > maxPhotoSize) {
+      throw const FormatException('Invalid size');
+    }
+    final previous = await disk.read('image-$id');
+    if (previous == null ||
+        previous.length != size ||
+        sha256.convert(previous).toString() != meta['sha256']) {
+      final partial = await disk.read('part-$id');
+      final bytes = BytesBuilder(copy: false);
+      if (partial != null && partial.length <= size) bytes.add(partial);
+      while (bytes.length < size) {
+        final next = await _request('GET', id, {'offset': '${bytes.length}'});
+        if (next.bodyBytes.isEmpty ||
+            next.bodyBytes.length > size - bytes.length) {
+          throw const FormatException('Invalid part');
+        }
+        bytes.add(next.bodyBytes);
+        await disk.write('part-$id', bytes.toBytes());
+        progress[id] = bytes.length / size;
+        _update();
+      }
+      final complete = bytes.takeBytes();
+      if (sha256.convert(complete).toString() != meta['sha256']) {
+        await disk.remove('part-$id');
+        throw const FormatException('Ошибка проверки фото');
+      }
+      await disk.write('image-$id', complete);
+      if (!_closed) stored(id);
+      await disk.remove('part-$id');
+    }
+    await _request('POST', '$id/saved', {});
+  }
+
+  Future<void> run() async {
+    if (_closed) return;
+    if (_busy) {
+      _again = true;
+      return;
+    }
+    _busy = true;
+    try {
+      do {
+        _again = false;
+        final prefix = 'out-$owner-';
+        final tasks = <String, Future<void> Function()>{};
+        for (final key in await disk.keys()) {
+          if (key.startsWith(prefix)) {
+            final id = key.substring(prefix.length);
+            tasks[id] = () => _send(id, key);
+          }
+        }
+        for (final e in _inbox.entries) {
+          tasks[e.key] = () => _receive(e.key, e.value);
+        }
+        errors.removeWhere((id, _) => !tasks.containsKey(id));
+        for (final entry in tasks.entries) {
+          if (_closed) return;
+          try {
+            progress[entry.key] = 0;
+            errors.remove(entry.key);
+            _update();
+            await entry.value();
+            progress.remove(entry.key);
+          } catch (e) {
+            errors[entry.key] = switch (e) {
+              PhotoRequestError(status: 507) => 'На сервере мало места',
+              PhotoRequestError(status: 403 || 404) => 'Фото недоступно',
+              _ => 'Передача прервана',
+            };
+            progress.remove(entry.key);
+          }
+          _update();
+        }
+      } while (_again && !_closed);
+    } catch (_) {
+      /* Storage may be temporarily unavailable. Retry on resume. */
+    } finally {
+      _busy = false;
+      _retry?.cancel();
+      if (!_closed && errors.isNotEmpty) {
+        _retry = Timer(const Duration(seconds: 30), run);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _closed = true;
+    _reconnect?.cancel();
+    _retry?.cancel();
+    _subscription?.cancel();
+    _client.close();
+    super.dispose();
+  }
+}
+
+class PhotoRequestError implements Exception {
+  const PhotoRequestError(this.status);
+  final int status;
+}

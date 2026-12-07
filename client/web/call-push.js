@@ -2,6 +2,10 @@
   const scope = new URL('./', document.baseURI);
   const ios = /iPhone|iPod|iPad/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  // Offline photos also work for installations that have never enabled push.
+  if (isSecureContext && navigator.serviceWorker) {
+    registration().catch(() => {});
+  }
   function availability() {
     if (ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) return 'install';
     if (!isSecureContext || !('serviceWorker' in navigator) ||

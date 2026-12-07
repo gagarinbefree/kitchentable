@@ -15,7 +15,7 @@ public class AppCheckTests
     private const string TestWeb = "1:795711864884:web:28aa05472b65946e47ca61";
     private const string PagesWeb = "1:733048532247:web:2f6fdcf1f22ffeb5325b52";
 
-    private sealed class Keys(string json) : HttpMessageHandler, IHttpClientFactory
+    internal sealed class Keys(string json) : HttpMessageHandler, IHttpClientFactory
     {
         public int Reads { get; private set; }
         public HttpClient CreateClient(string name) => new(this, false);

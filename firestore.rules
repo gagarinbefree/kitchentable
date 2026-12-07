@@ -100,6 +100,12 @@ service cloud.firestore {
         && request.resource.data.endpoint.matches('https://([a-z0-9.-]+[.]push[.]apple[.]com/|fcm[.]googleapis[.]com/fcm/send/|updates[.]push[.]services[.]mozilla[.]com/)[^# ]+');
       allow delete: if own(owner) && platform in ['android', 'web'];
     }
+    match /subscribers/{owner}/photoInbox/{photo} {
+      allow read: if own(owner);
+    }
+    match /photoTransfers/{photo} {
+      allow get: if signedIn() && resource.data.sender == me();
+    }
     match /subscribers/{owner}/contacts/{peer} {
       allow read: if own(owner);
       allow update: if validContact(request.resource.data)

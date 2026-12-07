@@ -139,12 +139,12 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         if (remaining <= TimeSpan.Zero) return;
         var registration = await Db.Document($"subscribers/{recipient}/push/{platform}").GetSnapshotAsync(ct);
         if (!registration.Exists) return;
-        if (platform == "web") { await web.SendMessage(registration, remaining, ct); return; }
+        if (platform == "web") { await web.SendMessage(registration, remaining, ct, message.ContainsField("photoId")); return; }
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
         var conversation = message.Reference.Parent.Parent!;
         request.Content = AndroidPayload(registration.GetValue<string>("token"),
-            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining);
+            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"));
         using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return;
         if (!(await response.Content.ReadAsStringAsync(ct)).Contains("UNREGISTERED", StringComparison.Ordinal))
@@ -153,7 +153,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition) { }
     }
 
-    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining)
+    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false)
     {
         var tag = groupId != null ? $"group_message:{groupId}" : "direct_message";
         return JsonContent.Create(new
@@ -161,7 +161,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
             message = new
             {
                 token,
-                notification = new { title = "KitchenTable", body = "Новое сообщение" },
+                notification = new { title = "KitchenTable", body = photo ? "Фото" : "Новое сообщение" },
                 android = new
                 {
                     priority = "high",

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 class MessageComposer extends StatelessWidget {
   const MessageComposer({
+    this.attachment,
     required this.controller,
     required this.sending,
     required this.onSend,
@@ -11,6 +12,7 @@ class MessageComposer extends StatelessWidget {
   });
 
   static const maxWidth = 740.0;
+  final Widget? attachment;
   final TextEditingController controller;
   final bool sending;
   final VoidCallback onSend;
@@ -28,6 +30,7 @@ class MessageComposer extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
+            ?attachment,
             Expanded(
               child: TextField(
                 controller: controller,
