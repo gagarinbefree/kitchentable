@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
+import 'package:kitchentable/appearance.dart';
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/settings.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,8 +34,8 @@ void main() {
                 DirectFake()..peers.add(100002),
               ),
               themePreferencesProvider.overrideWithValue(prefs),
-              initialThemeModeProvider.overrideWithValue(
-                await readThemeMode(prefs),
+              initialAppearanceProvider.overrideWithValue(
+                await readAppearance(prefs),
               ),
             ],
             child: const MyApp(),

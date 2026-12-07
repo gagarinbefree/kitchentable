@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
+import 'spectrum_theme.dart';
 import 'room_transport.dart';
 import 'photo_widgets.dart';
 
@@ -16,12 +18,15 @@ class _StatusIcon extends StatelessWidget {
       MessageStatus.delivered => (Icons.done_all, 'Доставлено'),
       MessageStatus.read => (Icons.done_all, 'Прочитано'),
     };
+    const cyan = Color(0xFF00FFFF);
+    final fill = Theme.of(context).colorScheme.primaryContainer;
+    final readColor = contrastRatio(cyan, fill) >= 3 ? cyan : readableInk(fill);
     return Icon(
       icon,
       semanticLabel: label,
       size: 16,
       color: status == MessageStatus.read
-          ? const Color(0xFF00FFFF)
+          ? readColor
           : ink.withValues(alpha: .65),
     );
   }
@@ -52,7 +57,14 @@ class MessageBubble extends StatelessWidget {
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
     final isPhoto = photoId != null;
-    final ink = mine && !isPhoto ? colors.onPrimaryContainer : colors.onSurface;
+    final incoming = Theme.of(context).extension<IncomingBubbleTheme>()?.fill;
+    final ink = isPhoto
+        ? colors.onSurface
+        : mine
+        ? colors.onPrimaryContainer
+        : incoming == null
+        ? colors.onSurface
+        : readableInk(incoming);
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: FractionallySizedBox(
@@ -70,7 +82,7 @@ class MessageBubble extends StatelessWidget {
                 : BoxDecoration(
                     color: mine
                         ? colors.primaryContainer
-                        : colors.surfaceContainerHigh,
+                        : incoming ?? colors.surfaceContainerHigh,
                     borderRadius: BorderRadius.circular(4),
                     border: Border.all(
                       color: mine

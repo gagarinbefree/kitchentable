@@ -27,9 +27,11 @@
   <meta name="description" content="Личная переписка с вашими QR-контактами в KitchenTable.">
   <meta name="theme-color" content="#000000">
   <script>
-    // Match readThemeMode before the first paint, including on a fresh installation.
+    // Match the saved appearance before the first paint, including on a fresh installation.
     try {
-      if (JSON.parse(localStorage.getItem('appearance.spectrumTheme')) === 'light') {
+      const saved = JSON.parse(localStorage.getItem('appearance.spectrumTheme'));
+      const mode = saved?.startsWith('{') ? JSON.parse(saved).mode : saved;
+      if (mode === 'light') {
         document.documentElement.classList.add('startup-light');
         document.querySelector('meta[name="theme-color"]').content = '#ffffff';
       }
