@@ -248,7 +248,9 @@ service cloud.firestore {
           || invitation(request.resource.data));
         function advancesRead(data) {
           return data.diff(resource.data).affectedKeys().hasOnly(['readAt', 'readId'])
-            && data.readId is string && data.readId.matches('^[A-Za-z0-9]{20}$')
+            && data.readId is string
+            && (data.readId.matches('^[A-Za-z0-9]{20}$')
+              || data.readId.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'))
             && data.readAt is timestamp && data.readAt >= resource.data.joinedAt
             && (!('readAt' in resource.data) || data.readAt > resource.data.readAt
               || (data.readAt == resource.data.readAt && data.readId >= resource.data.readId))

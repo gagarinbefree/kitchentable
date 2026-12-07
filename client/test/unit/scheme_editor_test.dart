@@ -87,6 +87,7 @@ void main() {
     );
     await launch();
     expect(find.text('Океан'), findsOneWidget);
+    expect(find.text('Создать схему'), findsNothing);
     expect(
       Theme.of(tester.element(find.byType(SettingsPage))).colorScheme.surface,
       saved.current!.colors[SchemeRole.background],
@@ -95,7 +96,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Ночь');
     await tap('Сохранить и применить');
-    expect((await readAppearance(prefs)).schemes, hasLength(1));
+    expect((await readAppearance(prefs)).custom!.name, 'Ночь');
     await tester.tap(find.byTooltip('Редактировать схему'));
     await tester.pumpAndSettle();
     await tap('Удалить схему');

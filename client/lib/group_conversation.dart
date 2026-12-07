@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +31,8 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
   String? pendingId;
   String? pendingBody;
   String? marking;
+  Timer? _readRetry;
+  int _retrySeconds = 1;
   bool atNewest = true;
   @override
   void initState() {
@@ -48,6 +53,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
 
   @override
   void dispose() {
+    _readRetry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     scroll.dispose();
     text.dispose();
@@ -91,6 +97,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
       return;
     }
+    _readRetry?.cancel();
     marking = latest.id;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted ||
@@ -102,6 +109,25 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       }
       try {
         await ref.read(groupStoreProvider)?.markRead(widget.session, latest);
+        if (mounted && marking == latest.id) _retrySeconds = 1;
+      } on FirebaseException catch (error) {
+        if (!mounted || marking != latest.id) return;
+        const transient = {
+          'unavailable',
+          'deadline-exceeded',
+          'aborted',
+          'internal',
+          'cancelled',
+          'unknown',
+        };
+        if (transient.contains(error.code)) {
+          _readRetry = Timer(Duration(seconds: _retrySeconds), () {
+            if (mounted && marking == latest.id) setState(() => marking = null);
+          });
+          _retrySeconds = (_retrySeconds * 2).clamp(1, 30);
+        } else {
+          marking = null;
+        }
       } catch (_) {
         if (mounted && marking == latest.id) marking = null;
       }

@@ -64,8 +64,8 @@ class SettingsPage extends ConsumerWidget {
             for (final choice in [
               (id: 'light', name: 'Светлая', custom: null),
               (id: 'dark', name: 'Чёрная', custom: null),
-              for (final s in appearance.schemes)
-                (id: s.id, name: s.name, custom: s),
+              if (appearance.custom case final s?)
+                (id: Appearance.customId, name: s.name, custom: s),
             ])
               ListTile(
                 leading: Icon(
@@ -104,14 +104,15 @@ class SettingsPage extends ConsumerWidget {
                         ),
                       ),
               ),
-            ListTile(
-              leading: const Icon(Icons.palette_outlined),
-              title: const Text('Создать схему'),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const SchemeEditor()),
+            if (appearance.custom == null)
+              ListTile(
+                leading: const Icon(Icons.palette_outlined),
+                title: const Text('Создать схему'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const SchemeEditor()),
+                ),
               ),
-            ),
           ],
         ),
       ),

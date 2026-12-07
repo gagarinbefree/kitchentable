@@ -2,7 +2,6 @@ import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:uuid/uuid.dart';
 
 import 'appearance.dart';
 import 'message_bubble.dart';
@@ -18,7 +17,6 @@ class SchemeEditor extends ConsumerStatefulWidget {
 
 class _SchemeEditorState extends ConsumerState<SchemeEditor> {
   late final TextEditingController name;
-  late final String id;
   late Map<SchemeRole, Color> colors;
   final random = Random();
   SchemeRole role = SchemeRole.background;
@@ -31,7 +29,6 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     final a = ref.read(appearanceProvider);
     final source = widget.existing ?? a.current;
     colors = source?.colors ?? presetColors(a.isLight);
-    id = widget.existing?.id ?? const Uuid().v4();
     name = TextEditingController(text: widget.existing?.name ?? '');
   }
 
@@ -62,12 +59,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
 
   Future<void> save() async {
     final title = name.text.trim();
-    final otherNames = [
-      'Светлая',
-      'Чёрная',
-      for (final s in ref.read(appearanceProvider).schemes)
-        if (s.id != id) s.name,
-    ];
+    const otherNames = ['Светлая', 'Чёрная'];
     final error = title.isEmpty
         ? 'Введите название'
         : otherNames.any((n) => n.toLowerCase() == title.toLowerCase())
@@ -79,9 +71,8 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
       return;
     }
     await persist(
-      () => ref
-          .read(appearanceProvider.notifier)
-          .save(UserScheme(id, title, colors)),
+      () =>
+          ref.read(appearanceProvider.notifier).save(UserScheme(title, colors)),
     );
   }
 
@@ -106,13 +97,13 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
       ),
     );
     if (ok == true && mounted) {
-      await persist(() => ref.read(appearanceProvider.notifier).remove(id));
+      await persist(() => ref.read(appearanceProvider.notifier).remove());
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final draft = UserScheme(id, name.text, colors);
+    final draft = UserScheme(name.text, colors);
     final theme = customTheme(draft);
     void selectRole(SchemeRole next) => setState(() => role = next);
     return Scaffold(
