@@ -136,6 +136,26 @@ class MemoryGroups implements GroupStore {
   }
 }
 
+class RetryingReadGroups extends MemoryGroups {
+  int attempts = 0;
+  @override
+  Future<int> unread(UnreadRange range) async =>
+      range.sinceId == range.endId ? 0 : 1;
+  @override
+  Future<void> markRead(GroupSession s, GroupPost post) async {
+    if (++attempts == 1) {
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
+    }
+    records[0] = GroupEntry(
+      s.id,
+      session: s,
+      readId: post.id,
+      readAt: post.sentAt,
+    );
+    changed.add(null);
+  }
+}
+
 Future<void> open(WidgetTester tester, MemoryGroups groups) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -156,6 +176,49 @@ Future<void> open(WidgetTester tester, MemoryGroups groups) async {
 }
 
 void main() {
+  testWidgets(
+    'reading a group clears its badge after a temporary write failure',
+    (tester) async {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final groups = RetryingReadGroups();
+      final session = groups.session('group');
+      groups.records.add(GroupEntry(session.id, session: session));
+      groups.titles[session.id] = 'За столом';
+      groups.posts.add((
+        id: 'message1',
+        sender: 100002,
+        author: 'Миша',
+        body: 'Привет',
+        photoId: null,
+        joined: false,
+        sentAt: Timestamp(2, 0),
+      ));
+      await open(tester, groups);
+      expect(find.byType(Badge), findsOneWidget);
+      await tester.tap(find.text('За столом'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pumpAndSettle();
+      expect(groups.records.single.readId, 'message1');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(Badge), findsNothing);
+      groups.posts.insert(0, (
+        id: 'message2',
+        sender: 100002,
+        author: 'Миша',
+        body: 'Ещё одно',
+        photoId: null,
+        joined: false,
+        sentAt: Timestamp(3, 0),
+      ));
+      groups.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(find.byType(Badge), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await groups.changed.close();
+    },
+  );
   testWidgets(
     'create from selected contacts and restore the group on reopening',
     (tester) async {

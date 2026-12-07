@@ -254,6 +254,27 @@ test('read position belongs to the member and advances only to a visible persist
   await assertFails(updateDoc(ref,{...first,displayName:'Изменено'}));
 });
 
+test('member can clear unread through a server-published group photo', async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner);
+  await invite(owner);
+  await accept(guest);
+  const photo = '7f94aadb-e5e1-41df-8636-2633d7d46130';
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), messages, photo), {
+    sender: alice, authorName: 'Алиса', body: 'Фото', photoId: photo, sentAt: serverTimestamp()
+  }));
+  const message = await getDoc(doc(guest, messages, photo));
+  const position = { readId: photo, readAt: message.data().sentAt };
+  await assertFails(updateDoc(doc(owner, member(bob)), position));
+  await assertFails(updateDoc(doc(guest, member(bob)), {...position, readId: '11111111-1111-1111-1111-111111111111'}));
+  await assertFails(updateDoc(doc(guest, member(bob)), {...position, readAt: Timestamp.fromMillis(10)}));
+  await assertSucceeds(updateDoc(doc(guest, member(bob)), position));
+  const next = await post(owner, alice, 'Алиса', 'После фото');
+  const nextAt = (await getDoc(doc(guest, messages, next))).data().sentAt;
+  await assertSucceeds(updateDoc(doc(guest, member(bob)), {readId: next, readAt: nextAt}));
+  await assertFails(updateDoc(doc(guest, member(bob)), position));
+});
+
 test('removal revokes a live history listener and prevents further sends', { timeout: 20000 }, async () => {
   const owner = db(alice), guest = db(bob);
   await create(owner);
