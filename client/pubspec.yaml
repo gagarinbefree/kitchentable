@@ -77,6 +77,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/readme.txt
+    - assets/theme_preview.png
   fonts:
     - family: ZX Spectrum-7
       fonts:

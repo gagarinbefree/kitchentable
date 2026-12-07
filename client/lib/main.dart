@@ -14,7 +14,8 @@ import 'photo_widgets.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
-import 'settings.dart';
+import 'appearance.dart';
+import 'spectrum_theme.dart';
 import 'unread.dart';
 import 'video_calls.dart';
 
@@ -22,7 +23,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = SharedPreferencesAsync();
   final credential = await installationKey(prefs);
-  final mode = await readThemeMode(prefs);
+  final appearance = await readAppearance(prefs);
   final profilePrefs = openProfilePreferences();
   final names = await readProfileNames(profilePrefs);
   final unread = await loadUnread(prefs);
@@ -32,7 +33,7 @@ Future<void> main() async {
         unreadProvider.overrideWithValue(unread),
         credentialProvider.overrideWithValue(credential),
         themePreferencesProvider.overrideWithValue(prefs),
-        initialThemeModeProvider.overrideWithValue(mode),
+        initialAppearanceProvider.overrideWithValue(appearance),
         profilePreferencesProvider.overrideWithValue(profilePrefs),
         initialProfileNamesProvider.overrideWithValue(names),
       ],
@@ -46,10 +47,13 @@ class MyApp extends ConsumerWidget {
   final Widget? home;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final appearance = ref.watch(appearanceProvider);
+    final current = appearance.current;
+    final theme = current == null ? null : customTheme(current);
     return MaterialApp(
-      theme: spectrumLight,
-      darkTheme: spectrumBlack,
-      themeMode: ref.watch(themeModeProvider),
+      theme: appearance.isLight ? theme ?? spectrumLight : spectrumLight,
+      darkTheme: appearance.isLight ? spectrumBlack : theme ?? spectrumBlack,
+      themeMode: appearance.isLight ? ThemeMode.light : ThemeMode.dark,
       title: 'KitchenTable',
       debugShowCheckedModeBanner: false,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
