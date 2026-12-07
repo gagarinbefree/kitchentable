@@ -1,11 +1,11 @@
 import 'dart:typed_data';
-import 'dart:ui' as ui;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'photo_transfer.dart';
+import 'photo_validation.dart';
 
 Future<void> openPhoto(BuildContext context, Uint8List bytes) =>
     Navigator.of(context).push(
@@ -35,6 +35,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
   bool choosing = false;
   Future<void> pick(PhotoSync sync) async {
     setState(() => choosing = true);
+    var errorMessage = 'Не удалось открыть выбранный файл.';
     try {
       final file = await openFile(
         acceptedTypeGroups: [
@@ -55,18 +56,17 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
         throw const FormatException('Выберите фото до 10 МБ');
       }
       final bytes = await file.readAsBytes();
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-      try {
-        final desc = await ui.ImageDescriptor.encoded(buffer);
-        try {
-          if (desc.width * desc.height > 64000000) {
-            throw const FormatException('Слишком большое разрешение фото');
-          }
-        } finally {
-          desc.dispose();
-        }
-      } finally {
-        buffer.dispose();
+      validatePhoto(bytes);
+      if (!mounted) return;
+      final preview = Image.memory(bytes, cacheWidth: 640, fit: BoxFit.contain);
+      var decoded = true;
+      await precacheImage(
+        preview.image,
+        context,
+        onError: (_, _) => decoded = false,
+      );
+      if (!decoded) {
+        throw const FormatException('Не удалось прочитать изображение.');
       }
       if (!mounted) return;
       final ok = await showDialog<bool>(
@@ -75,7 +75,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
           title: const Text('Отправить фото?'),
           content: ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 320),
-            child: Image.memory(bytes, cacheWidth: 640, fit: BoxFit.contain),
+            child: preview,
           ),
           actions: [
             TextButton(
@@ -90,6 +90,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
         ),
       );
       if (ok != true || !mounted) return;
+      errorMessage = 'Не удалось сохранить фото для отправки.';
       final id = await sync.enqueue(
         bytes,
         peer: widget.peer,
@@ -100,11 +101,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(
-              e is FormatException
-                  ? e.message
-                  : 'Не удалось открыть фото. Выберите JPEG, PNG или WebP.',
-            ),
+            content: Text(e is FormatException ? e.message : errorMessage),
           ),
         );
       }

@@ -12,9 +12,9 @@ import 'package:uuid/uuid.dart';
 import 'chat.dart';
 import 'firebase_transport.dart';
 import 'photo_storage.dart';
+import 'photo_validation.dart';
 import 'room_transport.dart';
 
-const maxPhotoSize = 10 * 1024 * 1024;
 const _chunk = 512 * 1024;
 final photoStorageProvider = Provider((ref) => PhotoStorage());
 final photoSyncProvider = Provider<PhotoSync?>((ref) {
