@@ -51,7 +51,8 @@ class MessageBubble extends StatelessWidget {
     final label = at == null
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    final ink = mine ? colors.onPrimaryContainer : colors.onSurface;
+    final isPhoto = photoId != null;
+    final ink = mine && !isPhoto ? colors.onPrimaryContainer : colors.onSurface;
     return Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: FractionallySizedBox(
@@ -61,16 +62,22 @@ class MessageBubble extends StatelessWidget {
           alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: mine
-                  ? colors.primaryContainer
-                  : colors.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(
-                color: mine ? colors.primaryContainer : colors.outlineVariant,
-              ),
-            ),
+            padding: isPhoto
+                ? EdgeInsets.zero
+                : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: isPhoto
+                ? null
+                : BoxDecoration(
+                    color: mine
+                        ? colors.primaryContainer
+                        : colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(4),
+                    border: Border.all(
+                      color: mine
+                          ? colors.primaryContainer
+                          : colors.outlineVariant,
+                    ),
+                  ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
