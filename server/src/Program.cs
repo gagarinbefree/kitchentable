@@ -11,6 +11,12 @@ builder.Services.AddCors(options => options.AddPolicy("pages", policy => policy
     .WithMethods("POST")
     .WithHeaders("Authorization", "Content-Type", "X-Firebase-AppCheck")));
 builder.Services.AddHttpClient("app-check", client => client.Timeout = TimeSpan.FromSeconds(5));
+builder.Services.AddCors(options => options.AddPolicy("photos", policy => policy
+    .WithOrigins("https://gagarinbefree.github.io").WithMethods("GET","PUT","POST")
+    .WithHeaders("Authorization","Content-Type","X-Firebase-AppCheck")));
+builder.Services.AddSingleton(new PhotoFiles(builder.Configuration["Photos:Directory"] ?? "/var/lib/kitchentable/photos"));
+builder.Services.AddSingleton<PhotoRecords>();
+builder.Services.AddHostedService<PhotoCleanup>();
 builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TurnAccess>());
@@ -31,6 +37,9 @@ var trustedGateway = IPAddress.TryParse(builder.Configuration["Proxy:TrustedAddr
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("photos", context =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 360, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("turn", context =>
         RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
             _ => new FixedWindowRateLimiterOptions
@@ -41,7 +50,9 @@ builder.Services.AddRateLimiter(options =>
 var turnApp = builder.Build();
 turnApp.UseWhen(context => context.Request.Path == "/turn/credentials" || context.Request.Path == "/contacts/requests",
     branch => branch.UseCors("pages"));
+turnApp.UseCors();
 turnApp.UseRateLimiter();
+turnApp.MapPhotos();
 turnApp.MapContactApprovals();
 turnApp.MapGet("/health", () => Results.Ok());
 turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess access, FirebaseSubscriberTokens tokens) =>

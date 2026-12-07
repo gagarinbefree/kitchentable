@@ -25,6 +25,7 @@ Message firebaseMessage(Map<String, dynamic> data) {
     sentAt.toDate().toLocal(),
     recipient: recipient,
     token: data['token'] as String?,
+    photoId: data['photoId'] as String?,
   );
 }
 

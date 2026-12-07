@@ -17,6 +17,7 @@ class Message implements ChatEntry {
     this.time, {
     required this.recipient,
     this.token,
+    this.photoId,
   });
   factory Message.fromJson(Map<String, dynamic> json) => Message(
     json['id'] as int,
@@ -27,6 +28,7 @@ class Message implements ChatEntry {
     token: json['token'] as String?,
   );
   final String? token;
+  final String? photoId;
   final int recipient;
   final int id;
   final int sender;

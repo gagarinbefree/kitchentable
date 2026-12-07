@@ -53,6 +53,20 @@ test('group contacts can message and call, while clients cannot create the relat
   await assertFails(updateDoc(doc(guest, path), {groupName:'changed'}));
 });
 
+test('photo receipts and download queues are server-written and private', async () => {
+  const queue = `subscribers/${b}/photoInbox/example`;
+  const receipt = 'photoTransfers/example';
+  await environment.withSecurityRulesDisabled(async ctx => {
+    for (const path of [queue,receipt]) await setDoc(doc(ctx.firestore(),path),{sender:a});
+  });
+  await assertSucceeds(getDoc(doc(client(b),queue)));
+  await assertSucceeds(getDoc(doc(client(a),receipt)));
+  await assertFails(getDoc(doc(client(c),queue)));
+  await assertFails(getDoc(doc(client(b),receipt)));
+  await assertFails(setDoc(doc(client(b),queue),{sender:b}));
+  await assertFails(updateDoc(doc(client(a),receipt),{delivered:99}));
+});
+
 test('web call subscriptions are private to their installation', async () => {
   const path = `subscribers/${a}/push/web`;
   const value = { endpoint: 'https://web.push.apple.com/subscription', updatedAt: serverTimestamp() };

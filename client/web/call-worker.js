@@ -1,10 +1,22 @@
-self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
+const offlineCache = 'kitchentable-offline-photos-v1';
+self.addEventListener('install', event => event.waitUntil((async () => {
+  const cache = await caches.open(offlineCache);
+  await cache.add(new URL('offline-photos.html', self.registration.scope));
+  await self.skipWaiting();
+})()));
+self.addEventListener('fetch', event => {
+  if (event.request.mode !== 'navigate' || !event.request.url.startsWith(self.registration.scope)) return;
+  event.respondWith(fetch(event.request).catch(async () =>
+    (await caches.open(offlineCache)).match(new URL('offline-photos.html', self.registration.scope))));
+});
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 self.addEventListener('push', event => {
   // Calls have an empty payload. New-message pushes carry encrypted nonempty data.
-  const message = Boolean(event.data?.text());
+  const payload = event.data?.text();
+  const message = Boolean(payload);
+  const photo = payload === '{"type":"photo"}';
   event.waitUntil(self.registration.showNotification('KitchenTable', {
-    body: message ? 'Новое сообщение' : 'Входящий звонок',
+    body: photo ? 'Фото' : message ? 'Новое сообщение' : 'Входящий звонок',
     tag: message ? 'kitchentable-messages' : 'kitchentable-call',
     icon: new URL('icons/Icon-192.png', self.registration.scope).href
   }));

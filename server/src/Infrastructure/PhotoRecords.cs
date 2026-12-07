@@ -1,0 +1,134 @@
+using Google.Cloud.Firestore;
+
+namespace KitchenTable.Infrastructure;
+
+public sealed record PhotoTarget(long? Peer, string? Group)
+{
+    public bool Valid(long owner) => Peer.HasValue ? Group == null && Peer > 0 && Peer != owner :
+        Group is { Length: > 0 and <= 128 } && Group.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+}
+
+public sealed class PhotoRecords(FirestoreDb db)
+{
+    public DocumentReference Transfer(Guid id) => db.Document($"photoTransfers/{id:D}");
+    private DocumentReference Inbox(long owner, Guid id) => db.Document($"subscribers/{owner}/photoInbox/{id:D}");
+    private DocumentReference Contact(long owner, long peer) => db.Document($"subscribers/{owner}/contacts/{peer}");
+    private static bool Live(DocumentSnapshot group) => group.Exists && !group.ContainsField("deleting") && !group.ContainsField("deleted");
+    private static bool Active(DocumentSnapshot member) => member.TryGetValue<string>("state", out var state) && state == "active";
+
+    public async Task<bool> MaySend(long owner, PhotoTarget target, CancellationToken ct)
+    {
+        if (!target.Valid(owner)) return false;
+        if (target.Peer is long peer)
+        {
+            var contacts = await db.GetAllSnapshotsAsync([Contact(owner, peer), Contact(peer, owner)], cancellationToken: ct);
+            return contacts[0].Exists && !contacts[0].GetValue<bool>("hidden") && contacts[1].Exists;
+        }
+        var group = db.Document($"groups/{target.Group}");
+        var docs = await db.GetAllSnapshotsAsync([group, group.Collection("groupMembers").Document(owner.ToString())], cancellationToken: ct);
+        return Live(docs[0]) && Active(docs[1]);
+    }
+
+    public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct) =>
+        db.RunTransactionAsync(async tx =>
+        {
+            var reference = Transfer(id);
+            var existing = await tx.GetSnapshotAsync(reference, ct);
+            if (existing.Exists)
+            {
+                if (!Matches(existing, owner, target, size, sha)) throw new PhotoFailure(409);
+                return;
+            }
+            long[] recipients;
+            var msg = new Dictionary<string, object>
+            {
+                ["sender"] = owner,
+                ["body"] = "Фото",
+                ["photoId"] = id.ToString("D"),
+                ["sentAt"] = FieldValue.ServerTimestamp
+            };
+            if (target.Peer is long peer)
+            {
+                var counter = db.Document("system/messageCounter");
+                var docs = await tx.GetAllSnapshotsAsync([Contact(owner, peer), Contact(peer, owner), counter], cancellationToken: ct);
+                if (!docs[0].Exists || docs[0].GetValue<bool>("hidden") || !docs[1].Exists) throw new PhotoFailure(403);
+                var next = checked(docs[2].GetValue<long>("lastId") + 1);
+                msg["id"] = next; msg["recipient"] = peer; msg["token"] = id.ToString("D");
+                tx.Update(counter, "lastId", next);
+                tx.Create(db.Document($"subscribers/{owner}/sent/{id:D}"), new { id = next, recipient = peer, body = "Фото" });
+                tx.Create(db.Document($"subscribers/{owner}/messages/{next}"), msg);
+                tx.Create(db.Document($"subscribers/{peer}/messages/{next}"), msg);
+                tx.Update(Contact(peer, owner), "hidden", false);
+                recipients = [peer];
+            }
+            else
+            {
+                var group = db.Document($"groups/{target.Group}");
+                var header = await tx.GetSnapshotAsync(group, ct);
+                if (!Live(header)) throw new PhotoFailure(403);
+                var roster = await tx.GetSnapshotAsync(group.Collection("groupMembers").WhereEqualTo("state", "active"), ct);
+                var author = roster.Documents.FirstOrDefault(d => d.GetValue<long>("number") == owner);
+                if (author == null) throw new PhotoFailure(403);
+                recipients = roster.Documents.Select(d => d.GetValue<long>("number")).Where(n => n != owner).ToArray();
+                msg["authorName"] = author.GetValue<string>("displayName");
+                tx.Create(group.Collection("messages").Document(id.ToString("D")), msg);
+            }
+            var meta = new Dictionary<string, object>
+            {
+                ["sender"] = owner,
+                ["peer"] = target.Peer ?? 0,
+                ["group"] = target.Group ?? "",
+                ["size"] = size,
+                ["sha256"] = sha,
+                ["sentAt"] = FieldValue.ServerTimestamp
+            };
+            foreach (var recipient in recipients) tx.Create(Inbox(recipient, id), meta);
+            meta = new(meta) { ["total"] = recipients.Length, ["pending"] = recipients, ["delivered"] = 0 };
+            tx.Create(reference, meta);
+        }, cancellationToken: ct);
+
+    public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha) =>
+        doc.GetValue<long>("sender") == owner && doc.GetValue<long>("peer") == (target.Peer ?? 0) &&
+        doc.GetValue<string>("group") == (target.Group ?? "") && doc.GetValue<long>("size") == size && doc.GetValue<string>("sha256") == sha;
+
+    private async Task<HashSet<long>> Eligible(Transaction tx, DocumentSnapshot transfer, long[] pending, CancellationToken ct)
+    {
+        var groupId = transfer.GetValue<string>("group");
+        if (groupId.Length == 0 || pending.Length == 0) return pending.ToHashSet();
+        var group = db.Document($"groups/{groupId}");
+        if (!Live(await tx.GetSnapshotAsync(group, ct))) return [];
+        var rows = await tx.GetAllSnapshotsAsync(pending.Select(n => group.Collection("groupMembers").Document(n.ToString())), cancellationToken: ct);
+        var sent = transfer.GetValue<Timestamp>("sentAt");
+        return rows.Where(d => Active(d) && d.GetValue<Timestamp>("joinedAt") <= sent).Select(d => d.GetValue<long>("number")).ToHashSet();
+    }
+
+    public Task<bool> CanReceive(long user, Guid id, CancellationToken ct) => db.RunTransactionAsync(async tx =>
+    {
+        var doc = await tx.GetSnapshotAsync(Transfer(id), ct);
+        if (!doc.Exists || !doc.GetValue<long[]>("pending").Contains(user)) return false;
+        return (await Eligible(tx, doc, [user], ct)).Contains(user);
+    }, cancellationToken: ct);
+
+    // Removing the final pending delivery commits before the file is unlinked. The sweeper retries after a crash.
+    public Task<bool> Settle(Guid id, long? ack, CancellationToken ct) => db.RunTransactionAsync(async tx =>
+    {
+        var reference = Transfer(id);
+        var doc = await tx.GetSnapshotAsync(reference, ct);
+        if (!doc.Exists) throw new PhotoFailure(404);
+        var pending = doc.GetValue<long[]>("pending");
+        var eligible = await Eligible(tx, doc, pending, ct);
+        var revoked = pending.Length - eligible.Count;
+        var delivered = ack is long peer && eligible.Remove(peer);
+        if (revoked > 0 || delivered)
+        {
+            foreach (var n in pending.Where(n => !eligible.Contains(n))) tx.Delete(Inbox(n, id));
+            tx.Update(reference, new Dictionary<string, object>
+            {
+                ["pending"] = eligible.ToArray(),
+                ["total"] = doc.GetValue<long>("total") - revoked,
+                ["delivered"] = doc.GetValue<long>("delivered") + (delivered ? 1 : 0)
+            });
+        }
+        return eligible.Count == 0;
+    }, cancellationToken: ct);
+}

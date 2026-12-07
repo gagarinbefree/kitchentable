@@ -7,6 +7,8 @@ import 'chat.dart';
 import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
+import 'photo_widgets.dart';
+import 'photo_transfer.dart';
 import 'groups.dart';
 import 'group_pages.dart';
 import 'settings.dart';
@@ -106,6 +108,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       },
       onResume: () {
         ref.read(directChatProvider.notifier).refreshInbox();
+        ref.read(photoSyncProvider)?.run();
         if (kIsWeb &&
             widget.checkUpdatesOnStart &&
             ModalRoute.isCurrentOf(context) == true) {
@@ -137,6 +140,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   @override
   Widget build(BuildContext context) {
     final names = ref.watch(displayNamesProvider);
+    ref.watch(photoSyncProvider);
     final inbox = ref.watch(directChatProvider);
     final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
@@ -167,12 +171,18 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   PopupMenuButton<String>(
                     tooltip: 'Меню',
                     icon: const Icon(Icons.more_vert),
-                    onSelected: (_) => Navigator.of(context).push(
+                    onSelected: (item) => Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => const CreateGroupPage(),
+                        builder: (_) => item == 'photos'
+                            ? const SavedPhotos()
+                            : const CreateGroupPage(),
                       ),
                     ),
                     itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'photos',
+                        child: Text('Сохранённые фото'),
+                      ),
                       PopupMenuItem(
                         value: 'group',
                         enabled: ref.read(groupStoreProvider) != null,

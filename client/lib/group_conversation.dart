@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'groups.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
+import 'photo_widgets.dart';
 import 'room_transport.dart';
 import 'profiles.dart';
 import 'chat.dart';
@@ -216,10 +217,13 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                         : MessageStatus.sent;
                                     return MessageBubble(
                                       text: post.body,
+                                      photoId: post.photoId,
                                       time: at,
                                       author: author,
                                       mine: mine,
-                                      status: mine ? status : null,
+                                      status: mine && post.photoId == null
+                                          ? status
+                                          : null,
                                     );
                                   },
                                 );
@@ -238,6 +242,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                           ),
                         ),
                       MessageComposer(
+                        attachment: AttachPhoto(group: widget.session.id),
                         controller: text,
                         sending: saving,
                         onSend: submit,

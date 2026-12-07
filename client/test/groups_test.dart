@@ -27,6 +27,7 @@ class MemoryGroups implements GroupStore {
       sender: 100001,
       author: s.name,
       body: body,
+      photoId: null,
       joined: false,
       sentAt: Timestamp.now(),
     ));
@@ -305,6 +306,7 @@ void main() {
       sender: 100002,
       author: 'Абонент 100002',
       body: 'Привет',
+      photoId: null,
       joined: false,
       sentAt: Timestamp.now(),
     ));
@@ -318,6 +320,7 @@ void main() {
       sender: 100001,
       author: 'Я',
       body: 'Мой ответ',
+      photoId: null,
       joined: false,
       sentAt: null,
     ));
@@ -365,6 +368,7 @@ void main() {
         sender: 100002,
         author: 'Михаил',
         body: 'Приглашение принято',
+        photoId: null,
         joined: true,
         sentAt: Timestamp.now(),
       ));

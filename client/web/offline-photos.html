@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Сохранённые фото · KitchenTable</title>
+<style>
+:root{color-scheme:dark;background:#000;color:white;font:1rem system-ui}body{max-width:48rem;margin:auto;padding:1rem}
+header{display:flex;align-items:center;justify-content:space-between;gap:.75rem}h1{font-size:1.25rem}
+a{color:cyan}main{display:grid;grid-template-columns:repeat(auto-fill,minmax(8rem,1fr));gap:.5rem}
+button{background:none;border:1px solid #ccc;padding:.25rem;color:inherit}img{display:block;max-width:100%;object-fit:contain}
+dialog{max-width:95vw;max-height:95vh}dialog img{max-height:80vh}dialog button{margin-top:.5rem}
+</style>
+<header><h1>Сохранённые фото</h1><a href="./">Подключиться</a></header>
+<p role="status">Открываем фото на этом устройстве…</p><main></main>
+<dialog><img alt="Фото"><button>Закрыть</button></dialog>
+<script>
+const statusText=document.querySelector('[role=status]'), gallery=document.querySelector('main'), dialog=document.querySelector('dialog');
+dialog.querySelector('button').onclick=()=>dialog.close();
+const request=indexedDB.open('kitchentable-chat-photos',1);
+request.onupgradeneeded=()=>request.result.createObjectStore('files');
+request.onerror=()=>statusText.textContent='Не удалось открыть локальное хранилище';
+request.onsuccess=()=>{
+  const db=request.result;
+  const keys=db.transaction('files').objectStore('files').getAllKeys();
+  keys.onsuccess=()=>{
+    const photos=keys.result.filter(key=>typeof key==='string' && key.startsWith('image-'));
+    statusText.textContent=photos.length?'Без подключения':'На устройстве пока нет сохранённых фото';
+    const observer=new IntersectionObserver(entries=>{
+      for(const entry of entries){
+        if(!entry.isIntersecting)continue;
+        const button=entry.target;
+        observer.unobserve(button);
+        const read=db.transaction('files').objectStore('files').get(button.dataset.key);
+        read.onsuccess=()=>{
+          if(!read.result)return;
+          const url=URL.createObjectURL(new Blob([read.result]));
+          const image=new Image();image.alt='Открыть фото';image.src=url;button.replaceChildren(image);
+          button.onclick=()=>{dialog.querySelector('img').src=url;dialog.showModal()};
+        };
+      }
+    });
+    for(const key of photos){
+      const button=document.createElement('button');button.textContent='Фото';button.dataset.key=key;
+      gallery.append(button);observer.observe(button);
+    }
+  };
+};
+</script></html>

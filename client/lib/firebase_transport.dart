@@ -48,7 +48,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       _database ?? (throw const FormatException('Disconnected'));
   int get number => _number ?? (throw const FormatException('Disconnected'));
 
-  Future<Map<String, String>> _apiHeaders() async {
+  Future<Map<String, String>> apiHeaders() async {
     const channel = MethodChannel('kitchentable/app-check');
     final token =
         await (kIsWeb
@@ -68,7 +68,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final response = await http
         .post(
           Uri.parse('$chatServer/turn/credentials'),
-          headers: await _apiHeaders(),
+          headers: await apiHeaders(),
         )
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
@@ -255,7 +255,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final response = await http
         .post(
           Uri.parse('$chatServer/contacts/requests'),
-          headers: {...await _apiHeaders(), 'Content-Type': 'application/json'},
+          headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
           body: jsonEncode({'token': token}),
         )
         .timeout(const Duration(seconds: 20));

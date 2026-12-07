@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'room_transport.dart';
+import 'photo_widgets.dart';
 
 class _StatusIcon extends StatelessWidget {
   const _StatusIcon({required this.status, required this.ink});
@@ -34,7 +35,9 @@ class MessageBubble extends StatelessWidget {
     required this.mine,
     required this.author,
     required this.status,
+    this.photoId,
   });
+  final String? photoId;
   final MessageStatus? status;
   final String author;
   final String text;
@@ -89,9 +92,12 @@ class MessageBubble extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 3),
-                SelectionArea(
-                  child: Text(text, style: TextStyle(color: ink)),
-                ),
+                if (photoId != null)
+                  PhotoTile(photoId!, mine: mine)
+                else
+                  SelectionArea(
+                    child: Text(text, style: TextStyle(color: ink)),
+                  ),
               ],
             ),
           ),
