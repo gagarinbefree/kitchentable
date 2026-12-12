@@ -7,6 +7,8 @@
 // deviceCredentials and subscriberCounter are server-only and denied by catch-all.
 // groups/{group}: owner, firstGuest, title, createdAt. groupMembers/{uid}: pending invitation or active membership.
 // groups/{group}/messages/{id}: immutable text, author and timestamp; query from the current joinedAt.
+// Optional replyTo is the original document key in the same chat. Only an incoming
+// post visible at send time may be quoted. No quoted body or profile name is copied.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -35,8 +37,14 @@ service cloud.firestore {
     function messagePath(owner, id) {
       return /databases/$(database)/documents/subscribers/$(string(owner))/messages/$(string(id));
     }
+    function incomingSource(data) {
+      let source = get(messagePath(me(), data.replyTo)).data;
+      return source.sender == data.recipient && source.recipient == me();
+    }
     function validMessage(data) {
-      return data.keys().hasOnly(['id', 'sender', 'recipient', 'body', 'token', 'sentAt'])
+      return data.keys().hasOnly(['id', 'sender', 'recipient', 'body', 'token', 'sentAt', 'replyTo'])
+        && (!('replyTo' in data) || (data.replyTo is string
+          && data.replyTo.matches('^[0-9]{1,20}$') && incomingSource(data)))
         && data.keys().hasAll(['id', 'sender', 'recipient', 'body', 'token', 'sentAt'])
         && data.id is int && data.id > 0 && data.sender is int && data.recipient is int
         && data.sender > 0 && data.recipient > 0 && data.sender != data.recipient
@@ -56,6 +64,7 @@ service cloud.firestore {
         && exists(contactPath(data.recipient, data.sender))
         && getAfter(sentPath(data.sender, data.token)).data.id == data.id
         && getAfter(sentPath(data.sender, data.token)).data.body == data.body
+        && getAfter(sentPath(data.sender, data.token)).data.get('replyTo', '') == data.get('replyTo', '')
         && getAfter(messagePath(data.sender, data.id)).data == data
         && getAfter(messagePath(data.recipient, data.id)).data == data;
     }
@@ -147,7 +156,9 @@ service cloud.firestore {
     match /subscribers/{owner}/sent/{token} {
       allow get: if own(owner);
       allow create: if own(owner)
-        && request.resource.data.keys().hasOnly(['id', 'recipient', 'body'])
+        && request.resource.data.keys().hasOnly(['id', 'recipient', 'body', 'replyTo'])
+        && (!('replyTo' in request.resource.data) || (request.resource.data.replyTo is string
+          && request.resource.data.replyTo.matches('^[0-9]{1,20}$')))
         && request.resource.data.keys().hasAll(['id', 'recipient', 'body'])
         && request.resource.data.id is int && request.resource.data.recipient is int
         && request.resource.data.body is string
@@ -284,12 +295,20 @@ service cloud.firestore {
             && get(groupMemberPath(group, me())).data.state == 'invited'
             && author.joinedAt == request.time && author.readId == message;
         }
+        function visibleSource(id, author) {
+          let source = get(/databases/$(database)/documents/groups/$(group)/messages/$(id)).data;
+          return source.sender != me() && !('kind' in source) && source.sentAt >= author.joinedAt;
+        }
         function validGroupMessage(data) {
           let author = getAfter(groupMemberPath(group, me())).data;
           return getAfter(groupPath(group)).data.get('deleting', false) == false
             && data.sender == me() && author.state == 'active' && data.authorName == author.displayName
             && data.sentAt == request.time
-            && ((data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt']) && groupText(data.body, 32000))
+            && ((data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt', 'replyTo'])
+                && groupText(data.body, 32000)
+                && (!('replyTo' in data) || (data.replyTo is string
+                  && data.replyTo.matches('^([A-Za-z0-9]{20}|[0-9a-f-]{36})$')
+                  && visibleSource(data.replyTo, author))))
               || joinNotice(data, author));
         }
         allow read: if signedIn() && get(groupPath(group)).data.get('deleting', false) == false

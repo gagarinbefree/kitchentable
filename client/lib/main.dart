@@ -78,7 +78,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _sending = false;
   bool _sendFailed = false;
   String? _token;
-  String? _lastText;
+  (String, String?)? _lastDraft;
+  String? _replyTo;
+  final _focus = FocusNode();
 
   late final UnreadLedger _unread;
   late final AppLifecycleListener _lifecycle;
@@ -154,14 +156,16 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _unread.hideConversation(widget.peer);
     _scroll.dispose();
     _draft.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
   Future<void> _send() async {
     final text = _draft.text.trim();
     if (_sending || text.isEmpty) return;
-    if (_lastText != text) _token = const Uuid().v4();
-    _lastText = text;
+    final draft = (text, _replyTo);
+    if (_lastDraft != draft) _token = const Uuid().v4();
+    _lastDraft = draft;
     setState(() {
       _sending = true;
       _sendFailed = false;
@@ -169,10 +173,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     try {
       await ref
           .read(directChatProvider.notifier)
-          .sendTo(widget.peer, text, _token!);
+          .sendTo(widget.peer, text, _token!, replyTo: _replyTo);
       if (!mounted) return;
       if (_draft.text.trim() == text) _draft.clear();
-      _lastText = null;
+      _lastDraft = null;
+      _replyTo = null;
     } on Exception {
       if (mounted) setState(() => _sendFailed = true);
     } finally {
@@ -187,6 +192,21 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
     final owner = chat.number;
+    final sources = {
+      for (final m in chat.messages)
+        if ((m.sender == peer && m.recipient == owner) ||
+            (m.sender == owner && m.recipient == peer))
+          m.messageKey: m,
+    };
+    ReplyQuote quote(String id) {
+      final m = sources[id];
+      if (m == null) return const ReplyQuote();
+      return ReplyQuote(
+        author: m.sender == owner ? (names[null] ?? 'Вы') : peerName,
+        body: m.photoId == null ? m.text : 'Фото',
+      );
+    }
+
     final progress = owner == null
         ? const ReceiptProgress()
         : ref.watch(messageReceiptsProvider(peer)).value ??
@@ -296,6 +316,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                   ? progress.status(message.id)
                                   : null,
                               photoId: message.photoId,
+                              quote: message.replyTo == null
+                                  ? null
+                                  : quote(message.replyTo!),
+                              onReply: !mine && !_sending && message.id > 0
+                                  ? () {
+                                      setState(
+                                        () => _replyTo = message.messageKey,
+                                      );
+                                      _focus.requestFocus();
+                                    }
+                                  : null,
                               onDelete: mine && message.id > 0
                                   ? () => ref
                                         .read(directChatProvider.notifier)
@@ -332,7 +363,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 MessageComposer(
                   attachment: AttachPhoto(peer: peer),
                   controller: _draft,
-                  sending: _sending,
+                  focusNode: _focus,
+                  reply: _replyTo == null ? null : quote(_replyTo!),
+                  onCancelReply: _sending
+                      ? null
+                      : () => setState(() => _replyTo = null),
+                  sending:
+                      _sending ||
+                      (_replyTo != null && !sources.containsKey(_replyTo)),
                   onSend: _send,
                 ),
               ],

@@ -214,7 +214,9 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         .orderBy('id')
         .limit(200)
         .get(const GetOptions(source: Source.server));
-    return snapshot.docs.map((doc) => firebaseMessage(doc.data())).toList();
+    return snapshot.docs
+        .map((doc) => firebaseMessage(doc.data(), documentId: doc.id))
+        .toList();
   }
 
   CollectionReference<Map<String, dynamic>> _progress(
@@ -343,7 +345,12 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   }
 
   @override
-  Future<int> sendTo(int peer, String token, String text) async {
+  Future<int> sendTo(
+    int peer,
+    String token,
+    String text, {
+    String? replyTo,
+  }) async {
     final body = text.trim();
     if (peer <= 0 ||
         peer == number ||
@@ -362,7 +369,9 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           final previous = await transaction.get(request);
           if (previous.exists) {
             final data = previous.data()!;
-            if (data['recipient'] != peer || data['body'] != body) {
+            if (data['recipient'] != peer ||
+                data['body'] != body ||
+                data['replyTo'] != replyTo) {
               throw const FormatException('Conflicting message token');
             }
             return data['id'] as int;
@@ -379,6 +388,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
             'sender': number,
             'recipient': peer,
             'body': body,
+            'replyTo': ?replyTo,
             'token': token,
             'sentAt': FieldValue.serverTimestamp(),
           };
@@ -388,7 +398,12 @@ class FirebaseDirect implements DirectTransport, VideoWire {
             'recipient': peer,
             'token': token,
           });
-          transaction.set(request, {'id': id, 'recipient': peer, 'body': body});
+          transaction.set(request, {
+            'id': id,
+            'recipient': peer,
+            'body': body,
+            'replyTo': ?replyTo,
+          });
           transaction.set(subscriber.collection('messages').doc('$id'), data);
           transaction.set(
             database
@@ -408,7 +423,9 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         );
         if (previous.exists) {
           final data = previous.data()!;
-          if (data['recipient'] != peer || data['body'] != body) {
+          if (data['recipient'] != peer ||
+              data['body'] != body ||
+              data['replyTo'] != replyTo) {
             throw const FormatException('Conflicting message token');
           }
           return data['id'] as int;

@@ -57,6 +57,26 @@ function post(client, sender, authorName, body) {
   return setDoc(ref, { sender, authorName, body, sentAt: serverTimestamp() }).then(() => ref.id);
 }
 
+test('replies only reference visible posts by another member of this group', async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner);
+  const early = await post(owner, alice, 'Алиса', 'early');
+  await invite(owner);
+  const joined = await accept(guest);
+  const original = await post(owner, alice, 'Алиса', 'source');
+  const mine = await post(guest, bob, 'Боб', 'self');
+  const reply = (store, sender, authorName, replyTo) => setDoc(doc(collection(store, messages)), {
+    sender, authorName, replyTo, body: 'reply', sentAt: serverTimestamp()
+  });
+  for (const id of [mine, early, 'a'.repeat(20), 'bad/path', 7, null]) {
+    await assertFails(reply(guest, bob, 'Боб', id));
+  }
+  await assertFails(reply(owner, alice, 'Алиса', joined));
+  await assertSucceeds(reply(guest, bob, 'Боб', original));
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), messages, original)));
+  await assertFails(reply(guest, bob, 'Боб', original));
+});
+
 test('creation transaction invites eight contacts atomically and is safe to retry', async () => {
   const invited = Array.from({ length: 8 }, (_, i) => 200010 + i);
   await env.withSecurityRulesDisabled(async ctx => {

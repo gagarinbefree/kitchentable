@@ -10,9 +10,11 @@ void main() {
       'sender': 100001,
       'recipient': 100004,
       'body': 'Привет',
+      'replyTo': '00000000000000000017',
       'sentAt': timestamp,
     });
     expect(message.id, 42);
+    expect(message.replyTo, '00000000000000000017');
     expect(message.sender, 100001);
     expect(message.recipient, 100004);
     expect(message.text, 'Привет');

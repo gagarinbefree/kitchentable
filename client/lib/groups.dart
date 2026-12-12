@@ -44,6 +44,7 @@ typedef GroupPost = ({
   String body,
   bool joined,
   String? photoId,
+  String? replyTo,
   Timestamp? sentAt,
 });
 typedef GroupHistory = ({GroupSession session, int limit});
@@ -55,6 +56,14 @@ final groupHistoryProvider = StreamProvider.autoDispose
               .watch(groupStoreProvider)
               ?.history(request.session, request.limit) ??
           const Stream.empty(),
+    );
+
+// Used only for an original outside the loaded history page.
+final groupSourceProvider = StreamProvider.autoDispose
+    .family<GroupPost?, ({GroupSession session, String id})>(
+      (ref, request) =>
+          ref.watch(groupStoreProvider)?.source(request.session, request.id) ??
+          Stream.value(null),
     );
 
 typedef UnreadRange = ({
@@ -80,7 +89,13 @@ bool validGroupName(String name) =>
 
 abstract interface class GroupStore {
   Stream<List<GroupPost>> history(GroupSession session, int limit);
-  Future<void> send(GroupSession session, String id, String body);
+  Stream<GroupPost?> source(GroupSession session, String id);
+  Future<void> send(
+    GroupSession session,
+    String id,
+    String body, {
+    String? replyTo,
+  });
   Future<void> markRead(GroupSession session, GroupPost post);
   Future<int> unread(UnreadRange range);
   String newId();
@@ -248,23 +263,53 @@ class FirebaseGroups implements GroupStore {
           .limit(limit)
           .snapshots(includeMetadataChanges: true)
           .where((s) => !s.metadata.isFromCache)
-          .map(
-            (s) => [
-              for (final doc in s.docs)
-                (
-                  id: doc.id,
-                  sender: doc.get('sender') as int,
-                  author: doc.get('authorName') as String,
-                  body: doc.get('body') as String,
-                  photoId: doc.data()['photoId'] as String?,
-                  joined: doc.data()['kind'] == 'memberJoined',
-                  sentAt: doc.data()['sentAt'] as Timestamp?,
-                ),
-            ],
-          );
+          .map((s) => [for (final doc in s.docs) _post(doc)]);
+
+  GroupPost _post(DocumentSnapshot<Map<String, dynamic>> doc) {
+    final data = doc.data()!;
+    return (
+      id: doc.id,
+      sender: data['sender'] as int,
+      author: data['authorName'] as String,
+      body: data['body'] as String,
+      photoId: data['photoId'] as String?,
+      replyTo: data['replyTo'] as String?,
+      joined: data['kind'] == 'memberJoined',
+      sentAt: data['sentAt'] as Timestamp?,
+    );
+  }
 
   @override
-  Future<void> send(GroupSession session, String id, String body) async {
+  Stream<GroupPost?> source(GroupSession session, String id) async* {
+    final doc = _groups.doc(session.id).collection('messages').doc(id);
+    try {
+      await for (final snapshot in doc.snapshots(
+        includeMetadataChanges: true,
+      )) {
+        if (snapshot.metadata.isFromCache) continue;
+        final post = snapshot.exists ? _post(snapshot) : null;
+        final at = post?.sentAt;
+        yield post != null &&
+                at != null &&
+                at.compareTo(session.joinedAt) >= 0 &&
+                !post.joined
+            ? post
+            : null;
+      }
+    } on FirebaseException catch (error) {
+      // A removed post or one predating admission cannot be read. Do not retry.
+      if (error.code != 'permission-denied') rethrow;
+      yield null;
+    }
+  }
+
+  @override
+  Future<void> send(
+    GroupSession session,
+    String id,
+    String body, {
+    String? replyTo,
+  }) async {
     if (body.trim().isEmpty || body.length > 2000) {
       throw const FormatException('Invalid message');
     }
@@ -282,6 +327,7 @@ class FirebaseGroups implements GroupStore {
           'sender': number,
           'authorName': session.name,
           'body': body,
+          'replyTo': ?replyTo,
           'sentAt': FieldValue.serverTimestamp(),
         });
       });
@@ -290,6 +336,7 @@ class FirebaseGroups implements GroupStore {
           .data();
       if (stored?['sender'] != number ||
           stored?['body'] != body ||
+          stored?['replyTo'] != replyTo ||
           stored?['authorName'] != session.name) {
         rethrow;
       }

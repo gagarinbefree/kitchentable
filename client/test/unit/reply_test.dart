@@ -1,0 +1,99 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchentable/chat.dart';
+import 'package:kitchentable/main.dart';
+import 'package:kitchentable/room_transport.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/direct_fake.dart';
+
+void main() {
+  testWidgets(
+    'a recipient sees their own name above the quote and can reply to the reply',
+    (tester) async {
+      final api = DirectFake()..peers.add(100002);
+      api.rows.addAll([
+        Message(
+          1,
+          100001,
+          'Когда?',
+          DateTime(2026),
+          recipient: 100002,
+          documentId: '00000000000000000001',
+        ),
+        Message(
+          2,
+          100002,
+          'Завтра',
+          DateTime(2026),
+          recipient: 100001,
+          replyTo: '00000000000000000001',
+        ),
+      ]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [directTransportProvider.overrideWithValue(api)],
+          child: const MyApp(home: ChatPage(peer: 100002)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Вы'), findsOneWidget);
+      expect(find.text('Когда?'), findsNWidgets(2));
+      await tester.tap(find.byTooltip('Ответить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Завтра'), findsNWidgets(2));
+      expect(find.text('Когда?'), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'reply to an incoming message, cancel without clearing, send and reopen',
+    (tester) async {
+      final api = DirectFake()..peers.add(100002);
+      api.rows.addAll([
+        Message(1, 100002, 'Встречаемся?', DateTime(2026), recipient: 100001),
+        Message(2, 100001, 'Моё', DateTime(2026), recipient: 100002),
+      ]);
+      Future<void> open() async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [directTransportProvider.overrideWithValue(api)],
+            child: const MyApp(home: ChatPage(peer: 100002)),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await open();
+      final reply = find.byTooltip('Ответить');
+      expect(reply, findsOneWidget);
+      await tester.tap(reply);
+      await tester.pumpAndSettle();
+      expect(find.text('Встречаемся?'), findsNWidgets(2));
+      await tester.enterText(find.byType(TextField), 'Да');
+      await tester.tap(find.byTooltip('Отменить ответ'));
+      await tester.pumpAndSettle();
+      expect(find.text('Встречаемся?'), findsOneWidget);
+      expect(find.text('Да'), findsOneWidget);
+      await tester.tap(reply);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отправить'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Отменить ответ'), findsNothing);
+      expect(api.rows.last.text, 'Да');
+      expect(api.rows.last.replyTo, '1');
+      expect(find.text('Встречаемся?'), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+      await open();
+      expect(find.text('Встречаемся?'), findsNWidgets(2));
+      await tester.pumpWidget(const SizedBox());
+      api.rows.removeAt(0);
+      await open();
+      expect(find.text('Встречаемся?'), findsNothing);
+      expect(find.text('Сообщение недоступно'), findsOneWidget);
+      expect(find.text('Да'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+}

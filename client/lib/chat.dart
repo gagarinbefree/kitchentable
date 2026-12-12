@@ -238,7 +238,12 @@ class DirectChat extends Notifier<ChatState> {
     }
   }
 
-  Future<void> sendTo(int number, String text, String token) async {
+  Future<void> sendTo(
+    int number,
+    String text,
+    String token, {
+    String? replyTo,
+  }) async {
     if (!_ready) throw const FormatException('Disconnected');
     final session = _session;
     final owner = state.number!;
@@ -253,17 +258,26 @@ class DirectChat extends Notifier<ChatState> {
           DateTime.now(),
           recipient: number,
           token: token,
+          replyTo: replyTo,
         ),
       ]);
     }
     try {
-      final id = await _transport.sendTo(number, token, text);
+      final id = await _transport.sendTo(number, token, text, replyTo: replyTo);
       if (!ref.mounted) return;
       if (state.outbox.any((m) => m.token == token)) {
         state = state.withOutbox([
           for (final m in state.outbox)
             if (m.token == token)
-              Message(id, owner, text, m.time, recipient: number, token: token)
+              Message(
+                id,
+                owner,
+                text,
+                m.time,
+                recipient: number,
+                token: token,
+                replyTo: replyTo,
+              )
             else
               m,
         ]);

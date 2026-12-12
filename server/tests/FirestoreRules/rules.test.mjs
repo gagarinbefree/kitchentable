@@ -120,12 +120,13 @@ async function sendOnce(db, sender = a, recipient = b, options = {}) {
     const state = await transaction.get(doc(db, 'system/messageCounter'));
     const id = state.data().lastId + 1;
     const body = options.body ?? 'hello';
-    const data = { id, sender, recipient, body, token, sentAt: serverTimestamp() };
+    const reply = options.replyTo === undefined ? {} : { replyTo: options.replyTo };
+    const data = { id, sender, recipient, body, token, sentAt: serverTimestamp(), ...reply };
     transaction.set(doc(db, 'system/messageCounter'), { lastId: id });
     transaction.set(doc(db, `messageCommits/${id}`), { sender, recipient, token });
-    transaction.set(request, { id, recipient, body });
+    transaction.set(request, { id, recipient, body, ...reply, ...options.sentOverride });
     transaction.set(doc(db, messagePath(sender, id)), data);
-    if (!options.partial) transaction.set(doc(db, messagePath(recipient, id)), data);
+    if (!options.partial) transaction.set(doc(db, messagePath(recipient, id)), {...data, ...options.mirrorOverride});
     transaction.update(doc(db, ownContact(recipient, sender)), { hidden: false });
     return id;
   });
@@ -226,6 +227,37 @@ test('message creation is mirrored, immutable, idempotent and restores only the 
   await assertFails(getDoc(doc(client(c), messagePath(a, 1))));
   await assertFails(updateDoc(doc(client(a), messagePath(a, 1)), { body: 'changed' }));
   await assertFails(deleteDoc(doc(client(a), messagePath(a, 1))));
+});
+
+test('a legacy direct message can be referenced by its padded document key', async () => {
+  const replyTo = '00000000000000000001';
+  await environment.withSecurityRulesDisabled(async context => {
+    const store = context.firestore();
+    await setDoc(doc(store, 'system/messageCounter'), {lastId: 1});
+    await setDoc(doc(store, messagePath(a,replyTo)), {id: 1, sender: b, recipient: a, body: 'old'});
+  });
+  await assertSucceeds(sendOnce(client(a), a, b, {replyTo}));
+});
+
+test('a reply must target a received message in the same dialogue and keep both copies identical', async () => {
+  await environment.withSecurityRulesDisabled(async context => {
+    const store = context.firestore();
+    await setDoc(doc(store, 'system/messageCounter'), {lastId: 3});
+    for (const [id, sender, recipient] of [[1,b,a], [2,a,b], [3,c,a]]) {
+      await setDoc(doc(store, messagePath(a,id)), {id, sender, recipient, body: 'source'});
+    }
+  });
+  for (const replyTo of ['2', '3', '4', 'bad/path', null, 1]) {
+    await assertFails(sendOnce(client(a), a, b, {replyTo}));
+  }
+  await assertFails(sendOnce(client(a), a, b, {replyTo: '1', sentOverride: {replyTo: '2'}}));
+  await assertFails(sendOnce(client(a), a, b, {replyTo: '1', mirrorOverride: {replyTo: '2'}}));
+  await assertSucceeds(sendOnce(client(a), a, b, {replyTo: '1'}));
+  for (const n of [a,b]) {
+    const saved = (await getDoc(doc(client(n), messagePath(n,4)))).data();
+    assert.equal(saved.replyTo, '1');
+    assert.equal(saved.body, 'hello');
+  }
 });
 
 test('partial sends, counter jumps and spoofed senders are rejected', async () => {

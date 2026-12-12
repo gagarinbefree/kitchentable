@@ -60,7 +60,12 @@ class DirectFake implements DirectTransport {
   Future<List<Message>> history(int after) async =>
       rows.where((m) => m.id > after).toList();
   @override
-  Future<int> sendTo(int number, String token, String text) async {
+  Future<int> sendTo(
+    int number,
+    String token,
+    String text, {
+    String? replyTo,
+  }) async {
     recipients.add(number);
     rows.add(
       Message(
@@ -70,6 +75,7 @@ class DirectFake implements DirectTransport {
         DateTime(2026),
         recipient: number,
         token: token,
+        replyTo: replyTo,
       ),
     );
     changed();
