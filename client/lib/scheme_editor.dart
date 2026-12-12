@@ -18,6 +18,7 @@ class SchemeEditor extends ConsumerStatefulWidget {
 class _SchemeEditorState extends ConsumerState<SchemeEditor> {
   late final TextEditingController name;
   late Map<SchemeRole, Color> colors;
+  late SchemeFont font;
   final random = Random();
   SchemeRole role = SchemeRole.background;
   String? nameError;
@@ -29,6 +30,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     final a = ref.read(appearanceProvider);
     final source = widget.existing ?? a.current;
     colors = source?.colors ?? presetColors(a.isLight);
+    font = source?.font ?? SchemeFont.zxSpectrum;
     name = TextEditingController(text: widget.existing?.name ?? '');
   }
 
@@ -71,8 +73,9 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
       return;
     }
     await persist(
-      () =>
-          ref.read(appearanceProvider.notifier).save(UserScheme(title, colors)),
+      () => ref
+          .read(appearanceProvider.notifier)
+          .save(UserScheme(title, colors, font: font)),
     );
   }
 
@@ -103,7 +106,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final draft = UserScheme(name.text, colors);
+    final draft = UserScheme(name.text, colors, font: font);
     final theme = customTheme(draft);
     void selectRole(SchemeRole next) => setState(() => role = next);
     return Scaffold(
@@ -132,14 +135,43 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                     },
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<SchemeFont>(
+                    key: ValueKey(font),
+                    initialValue: font,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Шрифт'),
+                    items: [
+                      for (final option in SchemeFont.values)
+                        DropdownMenuItem(
+                          value: option,
+                          child: Text(
+                            option.family,
+                            style: TextStyle(fontFamily: option.family),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (next) {
+                            if (next != null) setState(() => font = next);
+                          },
+                  ),
+                  const SizedBox(height: 12),
                   Theme(
                     data: theme,
                     child: _Preview(select: selectRole),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
-                    onPressed: () =>
-                        setState(() => colors = randomPalette(random)),
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                            colors = randomPalette(random);
+                            final choices = SchemeFont.values.toList()
+                              ..remove(font);
+                            font = choices[random.nextInt(choices.length)];
+                          }),
                     icon: const Icon(Icons.casino_outlined),
                     label: const Text('Случайная схема'),
                   ),

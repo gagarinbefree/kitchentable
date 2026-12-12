@@ -23,6 +23,24 @@ final zxColors = Map<Color, String>.unmodifiable({
   Color(0xffffffff): 'Белый',
 });
 
+enum SchemeFont {
+  zxSpectrum('ZX Spectrum-7'),
+  jetBrainsMono('JetBrains Mono'),
+  firaCode('Fira Code'),
+  ibmPlexMono('IBM Plex Mono'),
+  robotoMono('Roboto Mono'),
+  sourceCodePro('Source Code Pro'),
+  martianMono('Martian Mono');
+
+  const SchemeFont(this.family);
+  final String family;
+
+  static SchemeFont parse(Object? value) => values.firstWhere(
+    (font) => font.family == value,
+    orElse: () => zxSpectrum,
+  );
+}
+
 enum SchemeRole {
   background('Фон'),
   outgoing('Свои сообщения'),
@@ -44,14 +62,19 @@ Map<SchemeRole, Color> randomPalette(Random random) {
 }
 
 class UserScheme {
-  UserScheme(this.name, Map<SchemeRole, Color> colors)
-    : colors = Map.unmodifiable(colors);
+  UserScheme(
+    this.name,
+    Map<SchemeRole, Color> colors, {
+    this.font = SchemeFont.zxSpectrum,
+  }) : colors = Map.unmodifiable(colors);
   final String name;
+  final SchemeFont font;
   final Map<SchemeRole, Color> colors;
   bool get isLight =>
       readableInk(colors[SchemeRole.background]!) == Colors.black;
   Map<String, Object> toJson() => {
     'name': name,
+    'font': font.family,
     'colors': {
       for (final entry in colors.entries)
         entry.key.name: entry.value.toARGB32(),
@@ -69,7 +92,7 @@ class UserScheme {
         if (value is! int || !zxColors.containsKey(Color(value))) return null;
         colors[role] = Color(value);
       }
-      return UserScheme(name, colors);
+      return UserScheme(name, colors, font: SchemeFont.parse(raw['font']));
     }
     return null;
   }

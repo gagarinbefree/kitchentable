@@ -77,6 +77,12 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fonts/readme.txt
+    - assets/fonts/jetbrainsmono/OFL.txt
+    - assets/fonts/firacode/OFL.txt
+    - assets/fonts/ibmplexmono/OFL.txt
+    - assets/fonts/robotomono/OFL.txt
+    - assets/fonts/sourcecodepro/OFL.txt
+    - assets/fonts/martianmono/OFL.txt
     - assets/theme_preview.png
   fonts:
     - family: ZX Spectrum-7
@@ -84,6 +90,26 @@ flutter:
         - asset: assets/fonts/zx_spectrum-7.ttf
         - asset: assets/fonts/zx_spectrum-7_bold.ttf
           weight: 700
+    - family: JetBrains Mono
+      fonts:
+        - asset: assets/fonts/jetbrainsmono/JetBrainsMono.ttf
+    - family: Fira Code
+      fonts:
+        - asset: assets/fonts/firacode/FiraCode.ttf
+    - family: IBM Plex Mono
+      fonts:
+        - asset: assets/fonts/ibmplexmono/IBMPlexMono-Regular.ttf
+        - asset: assets/fonts/ibmplexmono/IBMPlexMono-Bold.ttf
+          weight: 700
+    - family: Roboto Mono
+      fonts:
+        - asset: assets/fonts/robotomono/RobotoMono.ttf
+    - family: Source Code Pro
+      fonts:
+        - asset: assets/fonts/sourcecodepro/SourceCodePro.ttf
+    - family: Martian Mono
+      fonts:
+        - asset: assets/fonts/martianmono/MartianMono.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

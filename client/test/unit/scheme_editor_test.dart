@@ -28,6 +28,19 @@ void main() {
       }
     }
   });
+  test('missing or unknown fonts preserve the saved palette and use ZX', () {
+    final original = UserScheme('Старая', randomPalette(Random(12)));
+    final data = original.toJson()..remove('font');
+    for (final value in [
+      data,
+      {...data, 'font': 'unknown'},
+    ]) {
+      final restored = UserScheme.parse(value)!;
+      expect(restored.colors, original.colors);
+      expect(restored.font.family, 'ZX Spectrum-7');
+    }
+  });
+
   testWidgets('randomize, cancel, customize, restore, rename and delete', (
     tester,
   ) async {
@@ -55,10 +68,29 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    ThemeData preview() => Theme.of(tester.element(find.text('Предпросмотр')));
+    ThemeData applied() => Theme.of(tester.element(find.byType(SettingsPage)));
+
     await launch();
     await tap('Создать схему');
+    expect(preview().textTheme.bodyMedium!.fontFamily, 'ZX Spectrum-7');
+    await tap('Шрифт');
+    for (final family in const [
+      'JetBrains Mono',
+      'Fira Code',
+      'IBM Plex Mono',
+      'Roboto Mono',
+      'Source Code Pro',
+      'Martian Mono',
+    ]) {
+      final sample = tester.widget<Text>(find.text(family).last);
+      expect(sample.style!.fontFamily, family);
+    }
+    await tap('Fira Code');
+    expect(preview().textTheme.bodyMedium!.fontFamily, 'Fira Code');
     await tap('Случайная схема');
-    final previewTheme = Theme.of(tester.element(find.text('Предпросмотр')));
+    final previewTheme = preview();
+    expect(previewTheme.textTheme.bodyMedium!.fontFamily, isNot('Fira Code'));
     final fills = {
       previewTheme.colorScheme.surface,
       previewTheme.colorScheme.primaryContainer,
@@ -71,7 +103,13 @@ void main() {
     await tap('Отмена');
     expect(prefs.values, isEmpty);
     await tap('Создать схему');
+    expect(preview().textTheme.bodyMedium!.fontFamily, 'ZX Spectrum-7');
+    await tap('Шрифт');
+    await tap('JetBrains Mono');
     await tap('Случайная схема');
+    final generated = preview().textTheme.bodyMedium!.fontFamily!;
+    expect(generated, isNot('JetBrains Mono'));
+    expect(find.text(generated), findsOneWidget);
     final swatch = find.byTooltip('Ярко-голубой');
     await tester.ensureVisible(swatch);
     await tester.tap(swatch);
@@ -81,12 +119,15 @@ void main() {
     await tap('Сохранить и применить');
     final saved = await readAppearance(prefs);
     expect(saved.current!.name, 'Океан');
+    expect(saved.current!.font.family, generated);
     expect(
       saved.current!.colors[SchemeRole.background],
       const Color(0xff00ffff),
     );
     await launch();
     expect(find.text('Океан'), findsOneWidget);
+    expect(applied().textTheme.bodyMedium!.fontFamily, generated);
+    expect(applied().primaryTextTheme.titleLarge!.fontFamily, generated);
     expect(find.text('Создать схему'), findsNothing);
     expect(
       Theme.of(tester.element(find.byType(SettingsPage))).colorScheme.surface,
@@ -94,14 +135,19 @@ void main() {
     );
     await tester.tap(find.byTooltip('Редактировать схему'));
     await tester.pumpAndSettle();
+    expect(preview().textTheme.titleLarge!.fontFamily, generated);
+    await tap('Шрифт');
+    await tap('JetBrains Mono');
     await tester.enterText(find.byType(TextField), 'Ночь');
     await tap('Сохранить и применить');
     expect((await readAppearance(prefs)).custom!.name, 'Ночь');
+    expect(applied().textTheme.bodyLarge!.fontFamily, 'JetBrains Mono');
     await tester.tap(find.byTooltip('Редактировать схему'));
     await tester.pumpAndSettle();
     await tap('Удалить схему');
     await tap('Удалить');
     expect((await readAppearance(prefs)).active, 'dark');
     expect(find.text('Ночь'), findsNothing);
+    expect(applied().textTheme.bodyMedium!.fontFamily, 'ZX Spectrum-7');
   });
 }

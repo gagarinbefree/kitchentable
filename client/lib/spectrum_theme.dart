@@ -47,7 +47,7 @@ ThemeData _theme(bool dark) {
     borderRadius: BorderRadius.all(Radius.circular(4)),
   );
   return ThemeData(
-    fontFamily: 'ZX Spectrum-7',
+    fontFamily: SchemeFont.zxSpectrum.family,
     colorScheme: scheme,
     scaffoldBackgroundColor: surface,
     filledButtonTheme: FilledButtonThemeData(
@@ -101,11 +101,18 @@ ThemeData customTheme(UserScheme custom) {
     surfaceContainerHighest: bg,
   );
   // Build typography against the chosen surface so default Text widgets inherit legible ink.
-  final textTheme = base.textTheme.apply(bodyColor: ink, displayColor: ink);
+  final textTheme = base.textTheme.apply(
+    fontFamily: custom.font.family,
+    bodyColor: ink,
+    displayColor: ink,
+  );
   return base.copyWith(
     colorScheme: scheme,
     scaffoldBackgroundColor: bg,
     textTheme: textTheme,
+    primaryTextTheme: base.primaryTextTheme.apply(
+      fontFamily: custom.font.family,
+    ),
     extensions: [IncomingBubbleTheme(colors[SchemeRole.incoming]!)],
     appBarTheme: base.appBarTheme.copyWith(
       backgroundColor: bg,
