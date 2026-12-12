@@ -41,8 +41,45 @@ class MessageBubble extends StatelessWidget {
     required this.author,
     required this.status,
     this.photoId,
+    this.onDelete,
   });
   final String? photoId;
+  final Future<void> Function()? onDelete;
+
+  Future<void> confirmDeletion(BuildContext context) async {
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Удалить у всех?'),
+        content: Text(
+          photoId == null ? 'Сообщение исчезнет у всех участников чата.' : 'Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: const Text('Удалить у всех'),
+          ),
+        ],
+      ),
+    );
+    if (accepted != true || !context.mounted) return;
+    try {
+      await onDelete!();
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Не удалось удалить сообщение. Попробуйте ещё раз.'),
+          ),
+        );
+      }
+    }
+  }
+
   final MessageStatus? status;
   final String author;
   final String text;
@@ -108,6 +145,19 @@ class MessageBubble extends StatelessWidget {
                       const SizedBox(width: 4),
                       _StatusIcon(status: status!, ink: ink),
                     ],
+                    if (mine && onDelete != null)
+                      IconButton(
+                        tooltip: 'Удалить сообщение',
+                        onPressed: () => confirmDeletion(context),
+                        color: ink,
+                        iconSize: 18,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 32,
+                          height: 32,
+                        ),
+                        icon: const Icon(Icons.more_vert),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 3),

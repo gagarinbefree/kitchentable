@@ -6,9 +6,9 @@ public static class PhotoEndpoints
 {
     public static void MapPhotos(this WebApplication app)
     {
-        var routes = app.MapGroup("/photos/{id:guid}").RequireCors("photos").RequireRateLimiting("photos")
+        var authenticated = app.MapGroup("").RequireCors("photos").RequireRateLimiting("photos")
             .AddEndpointFilter<AppCheckFilter>();
-        routes.AddEndpointFilter(async (ctx, next) =>
+        authenticated.AddEndpointFilter(async (ctx, next) =>
         {
             var http = ctx.HttpContext;
             http.Response.Headers.CacheControl = "no-store";
@@ -21,6 +21,15 @@ public static class PhotoEndpoints
             try { return await next(ctx); }
             catch (PhotoFailure e) { return Results.StatusCode(e.Status); }
         });
+        authenticated.MapPost("/messages/delete", async (DeleteMessage request, HttpContext http,
+            FirestoreDb db, PhotoFiles disk, CancellationToken ct) =>
+        {
+            var owner = Owner(http);
+            var photo = await request.Execute(db, owner, ct);
+            if (photo.HasValue && Directory.Exists(disk.Root)) File.Delete(disk.Ready(owner, photo.Value));
+            return Results.NoContent();
+        });
+        var routes = authenticated.MapGroup("/photos/{id:guid}");
         routes.MapPut("", Upload);
         routes.MapPost("/publish", Publish);
         routes.MapGet("", Download);

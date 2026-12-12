@@ -100,6 +100,10 @@ service cloud.firestore {
         && request.resource.data.endpoint.matches('https://([a-z0-9.-]+[.]push[.]apple[.]com/|fcm[.]googleapis[.]com/fcm/send/|updates[.]push[.]services[.]mozilla[.]com/)[^# ]+');
       allow delete: if own(owner) && platform in ['android', 'web'];
     }
+    // Only the authenticated server writes removal notices after verifying the author.
+    match /subscribers/{owner}/removals/{notice} {
+      allow read: if own(owner);
+    }
     match /subscribers/{owner}/photoInbox/{photo} {
       allow read: if own(owner);
     }

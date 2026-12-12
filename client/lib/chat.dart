@@ -35,13 +35,22 @@ class ChatState {
     this.contacts = const [],
     this.outbox = const [],
     this.groupNames = const {},
+    this.removals = const MessageRemovals(),
   ]);
+  final MessageRemovals removals;
   final List<Message> outbox;
   final List<int> contacts;
   final Map<int, String> groupNames;
 
-  ChatState withOutbox(List<Message> items) =>
-      ChatState(messages, connection, number, contacts, items, groupNames);
+  ChatState withOutbox(List<Message> items) => ChatState(
+    messages,
+    connection,
+    number,
+    contacts,
+    items,
+    groupNames,
+    removals,
+  );
   final int? number;
   final List<Message> messages;
   final Connection connection;
@@ -51,6 +60,8 @@ class DirectChat extends Notifier<ChatState> {
   late DirectTransport _transport;
   late ReceiptWriter _receipts;
   Timer? _retry;
+  StreamSubscription<MessageRemovals>? _removals;
+  int _lastFetched = 0;
   int _session = 0;
   bool _ready = false;
   bool _reading = false;
@@ -68,6 +79,7 @@ class DirectChat extends Notifier<ChatState> {
     ref.onDispose(() {
       _session++;
       _retry?.cancel();
+      _removals?.cancel();
       unawaited(_transport.close());
     });
     return const ChatState([], Connection.connecting);
@@ -92,7 +104,11 @@ class DirectChat extends Notifier<ChatState> {
         state.contacts,
         state.outbox,
         state.groupNames,
+        state.removals,
       );
+      _removals = _transport.watchRemovals(number).listen((changes) {
+        if (_current(session)) _applyRemovals(changes);
+      }, onError: (Object _) => _disconnect(session));
       _ready = true;
       await _refresh(session);
     } on Exception {
@@ -113,7 +129,9 @@ class DirectChat extends Notifier<ChatState> {
       state.contacts,
       state.outbox,
       state.groupNames,
+      state.removals,
     );
+    _removals?.cancel();
     unawaited(_transport.close());
     _retry = Timer(const Duration(seconds: 2), _connect);
   }
@@ -126,14 +144,13 @@ class DirectChat extends Notifier<ChatState> {
     try {
       do {
         _dirty = false;
-        final current = state.messages;
-        final page = await _transport.history(
-          current.isEmpty ? 0 : current.last.id,
-        );
+        final page = await _transport.history(_lastFetched);
         if (!_current(session)) return;
         final directory = await _transport.contacts();
         final contacts = directory.peers;
         if (!_current(session)) return;
+        if (page.isNotEmpty) _lastFetched = page.last.id;
+        final removed = state.removals.direct;
         if (page.isNotEmpty ||
             state.connection != Connection.online ||
             !listEquals(state.contacts, contacts) ||
@@ -143,17 +160,18 @@ class DirectChat extends Notifier<ChatState> {
               if (m.sender == state.number) m.token,
           };
           for (final m in page) {
-            if (m.recipient == state.number) {
+            if (!removed.contains(m.id) && m.recipient == state.number) {
               _receipts.advance(m, ReceiptKind.delivered);
             }
           }
           state = ChatState(
-            [...current, ...page],
+            [...state.messages, ...page.where((m) => !removed.contains(m.id))],
             Connection.online,
             state.number,
             contacts,
             state.outbox.where((m) => !saved.contains(m.token)).toList(),
             directory.groupNames,
+            state.removals,
           );
         }
         if (page.length == 200) {
@@ -169,6 +187,38 @@ class DirectChat extends Notifier<ChatState> {
     } finally {
       if (_current(session)) _reading = false;
     }
+  }
+
+  void _applyRemovals(MessageRemovals changes) {
+    final removed = changes.direct;
+    state = ChatState(
+      state.messages.where((m) => !removed.contains(m.id)).toList(),
+      state.connection,
+      state.number,
+      state.contacts,
+      state.outbox.where((m) => !removed.contains(m.id)).toList(),
+      state.groupNames,
+      changes,
+    );
+    if (!_reading && state.connection == Connection.online) {
+      ref
+          .read(unreadProvider)
+          .receive(state.messages, state.number!, state.contacts.toSet());
+    }
+  }
+
+  Future<void> deleteMessage(String id, {String? group}) async {
+    if (!_ready) throw const FormatException('Disconnected');
+    await _transport.deleteMessage(id, group: group);
+    if (!ref.mounted || group != null) return;
+    final previous = state.removals;
+    _applyRemovals(
+      MessageRemovals(
+        direct: {...previous.direct, int.parse(id)},
+        photos: previous.photos,
+        groups: previous.groups,
+      ),
+    );
   }
 
   Future<void> refreshInbox() => _refresh(_session);

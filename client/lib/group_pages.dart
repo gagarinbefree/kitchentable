@@ -264,7 +264,7 @@ class _GroupPreview extends ConsumerWidget {
             : post.sender] ??
         post.author;
     final at = post.sentAt;
-    final unread = at != null && post.id != entry.readId
+    final unread = at != null && !entry.hasRead(post)
         ? ref
                   .watch(
                     groupUnreadProvider((

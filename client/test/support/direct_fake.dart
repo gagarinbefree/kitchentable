@@ -11,6 +11,17 @@ class DirectFake implements DirectTransport {
     confirmations.add((message.id, kind));
   }
 
+  @override
+  Stream<MessageRemovals> watchRemovals(int owner) => const Stream.empty();
+  final deleted = <(String, String?)>[];
+  @override
+  Future<void> deleteMessage(String id, {String? group}) async {
+    deleted.add((id, group));
+    if (group == null) {
+      rows.removeWhere((m) => m.id.toString() == id && m.sender == 100001);
+    }
+  }
+
   final rows = <Message>[];
   late VoidCallback changed;
   final recipients = <int>[];

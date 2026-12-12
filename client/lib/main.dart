@@ -296,6 +296,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                   ? progress.status(message.id)
                                   : null,
                               photoId: message.photoId,
+                              onDelete: mine && message.id > 0
+                                  ? () => ref
+                                        .read(directChatProvider.notifier)
+                                        .deleteMessage(message.id.toString())
+                                  : null,
                               text: message.text,
                               time: message.time,
                               mine: mine,

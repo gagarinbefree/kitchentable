@@ -155,6 +155,45 @@ class FirebaseDirect implements DirectTransport, VideoWire {
 
   @override
   Future<int> myNumber() async => number;
+
+  @override
+  Stream<MessageRemovals> watchRemovals(int owner) => database
+      .collection('subscribers/$owner/removals')
+      .snapshots()
+      .where((s) => !s.metadata.isFromCache || s.docs.isNotEmpty)
+      .map((snapshot) {
+        final direct = <int>{};
+        final photos = <String>{};
+        final groups = <String, Object>{};
+        for (final doc in snapshot.docs) {
+          final data = doc.data();
+          if (data['directId'] case final int id) direct.add(id);
+          if (data['photoId'] case final String id) photos.add(id);
+          if (data['group'] case final String group) {
+            final at = data['at'] as Timestamp;
+            final previous = groups[group] as Timestamp?;
+            if (previous == null || at.compareTo(previous) > 0) {
+              groups[group] = at;
+            }
+          }
+        }
+        return MessageRemovals(direct: direct, photos: photos, groups: groups);
+      });
+
+  @override
+  Future<void> deleteMessage(String id, {String? group}) async {
+    final response = await http
+        .post(
+          Uri.parse('$chatServer/messages/delete'),
+          headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
+          body: jsonEncode({'id': id, 'group': ?group}),
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 204) {
+      throw const FormatException('Message deletion failed');
+    }
+  }
+
   @override
   Future<ContactDirectory> contacts() async {
     final snapshot = await database

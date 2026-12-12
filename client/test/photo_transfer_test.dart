@@ -31,6 +31,32 @@ class MemoryPhotos implements PhotoStorage {
 }
 
 void main() {
+  test(
+    'revocation purges a downloaded image and prevents a queued retry',
+    () async {
+      final disk = MemoryPhotos();
+      for (final key in [
+        'image-deleted',
+        'part-deleted',
+        'out-1-deleted',
+        'image-kept',
+      ]) {
+        await disk.write(key, Uint8List(4));
+      }
+      final purged = Completer<void>();
+      final sync = PhotoSync(
+        () async => {},
+        () => const Stream.empty(),
+        1,
+        disk,
+        (id) => purged.complete(),
+      );
+      sync.revoke({'deleted'});
+      await purged.future.timeout(const Duration(seconds: 3));
+      expect(await disk.keys(), ['image-kept']);
+      sync.dispose();
+    },
+  );
   test('interrupted download resumes; durable bytes survive a lost acknowledgement', () async {
     final bytes = Uint8List.fromList([10, 20, 30, 40]);
     final meta = {'size': 4, 'sha256': sha256.convert(bytes).toString()};

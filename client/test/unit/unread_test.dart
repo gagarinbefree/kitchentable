@@ -6,6 +6,29 @@ Message row(int id, int sender, int recipient) =>
     Message(id, sender, 'text', DateTime(2026), recipient: recipient);
 
 void main() {
+  test('deleting the latest message preserves the Android sync time', () {
+    final ledger = UnreadLedger();
+    final first = row(1, 2, 1);
+    final last = Message(2, 2, 'photo', DateTime(2026, 2), recipient: 1);
+    ledger.receive([first, last], 1, {2});
+    ledger.receive([first], 1, {2});
+    expect(ledger.lastSyncedMessageTime, last.time.millisecondsSinceEpoch);
+  });
+  test(
+    'removing a message only subtracts it if it was unread, including offline',
+    () {
+      final ledger = UnreadLedger();
+      ledger.receive([row(1, 2, 1)], 1, {2});
+      ledger.receive([row(1, 2, 1), row(2, 2, 1), row(3, 2, 1)], 1, {2});
+      final restored = UnreadLedger.decode(ledger.encode());
+      restored.receive([row(2, 2, 1), row(3, 2, 1)], 1, {2});
+      expect(restored.total, 2);
+      restored.receive([row(2, 2, 1)], 1, {2});
+      expect(restored.total, 1);
+      restored.receive([], 1, {2});
+      expect(restored.total, 0);
+    },
+  );
   test('counts new incoming messages per conversation across restarts', () {
     final ledger = UnreadLedger();
     final history = [row(1, 2, 1)];

@@ -66,7 +66,20 @@ class ContactApproval {
 
 typedef ContactDirectory = ({List<int> peers, Map<int, String> groupNames});
 
+class MessageRemovals {
+  const MessageRemovals({
+    this.direct = const {},
+    this.photos = const {},
+    this.groups = const {},
+  });
+  final Set<int> direct;
+  final Set<String> photos;
+  final Map<String, Object> groups;
+}
+
 abstract interface class DirectTransport {
+  Stream<MessageRemovals> watchRemovals(int owner);
+  Future<void> deleteMessage(String id, {String? group});
   Stream<ReceiptProgress> watchReceipts(int owner, int peer);
   Future<void> acknowledge(Message message, ReceiptKind kind);
   Future<void> connect(VoidCallback onMessage, VoidCallback onClose);

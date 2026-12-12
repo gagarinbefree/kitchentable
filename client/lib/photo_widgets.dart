@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,16 +5,30 @@ import 'package:material_ui/material_ui.dart';
 import 'photo_transfer.dart';
 import 'photo_validation.dart';
 
-Future<void> openPhoto(BuildContext context, Uint8List bytes) =>
+Future<void> openPhoto(BuildContext context, String id) =>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           appBar: AppBar(title: const Text('Фото')),
-          body: Center(
-            child: InteractiveViewer(
-              maxScale: 5,
-              child: Image.memory(bytes, cacheWidth: 1800, fit: BoxFit.contain),
-            ),
+          body: Consumer(
+            builder: (_, ref, _) {
+              final photo = ref.watch(photoBytesProvider(id));
+              final bytes = photo.asData?.value;
+              return Center(
+                child: bytes == null
+                    ? (photo.isLoading
+                          ? const CircularProgressIndicator()
+                          : const Text('Фото недоступно'))
+                    : InteractiveViewer(
+                        maxScale: 5,
+                        child: Image.memory(
+                          bytes,
+                          cacheWidth: 1800,
+                          fit: BoxFit.contain,
+                        ),
+                      ),
+              );
+            },
           ),
         ),
       ),
@@ -164,7 +176,7 @@ class PhotoTile extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           InkWell(
-            onTap: () => openPhoto(context, bytes),
+            onTap: () => openPhoto(context, id),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 244, maxHeight: 210),
               child: Image.memory(
@@ -206,49 +218,37 @@ class PhotoTile extends ConsumerWidget {
   }
 }
 
-class SavedPhotos extends ConsumerStatefulWidget {
+class SavedPhotos extends ConsumerWidget {
   const SavedPhotos({super.key});
   @override
-  ConsumerState<SavedPhotos> createState() => _SavedPhotosState();
-}
-
-class _SavedPhotosState extends ConsumerState<SavedPhotos> {
-  late final items = ref
-      .read(photoStorageProvider)
-      .keys()
-      .then(
-        (ks) => ks
-            .where((k) => k.startsWith('image-'))
-            .map((k) => k.substring(6))
-            .toList(),
-      );
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Сохранённые фото')),
-    body: FutureBuilder<List<String>>(
-      future: items,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return const Center(child: Text('Не удалось открыть фото'));
-        }
-        if (!snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final ids = snapshot.requireData;
-        if (ids.isEmpty) {
-          return const Center(child: Text('Пока нет сохранённых фото'));
-        }
-        return GridView.builder(
-          padding: const EdgeInsets.all(8),
-          gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-            maxCrossAxisExtent: 200,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-          ),
-          itemCount: ids.length,
-          itemBuilder: (_, i) => PhotoTile(ids[i]),
-        );
-      },
-    ),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snapshot = ref.watch(savedPhotosProvider);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Сохранённые фото')),
+      body: Builder(
+        builder: (context) {
+          if (snapshot.hasError) {
+            return const Center(child: Text('Не удалось открыть фото'));
+          }
+          if (!snapshot.hasValue) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final ids = snapshot.requireValue;
+          if (ids.isEmpty) {
+            return const Center(child: Text('Пока нет сохранённых фото'));
+          }
+          return GridView.builder(
+            padding: const EdgeInsets.all(8),
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+            ),
+            itemCount: ids.length,
+            itemBuilder: (_, i) => PhotoTile(ids[i]),
+          );
+        },
+      ),
+    );
+  }
 }
