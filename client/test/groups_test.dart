@@ -176,6 +176,50 @@ Future<void> open(WidgetTester tester, MemoryGroups groups) async {
 }
 
 void main() {
+  test('removing the newest post does not roll the read cursor back', () {
+    final entry = GroupEntry('group', readAt: Timestamp(3, 0), readId: 'b');
+    GroupPost post(int second, String id) => (
+      id: id,
+      sender: 100002,
+      author: 'Иван',
+      body: 'Текст',
+      joined: false,
+      photoId: null,
+      sentAt: Timestamp(second, 0),
+    );
+    expect(entry.hasRead(post(2, 'z')), isTrue);
+    expect(entry.hasRead(post(3, 'a')), isTrue);
+    expect(entry.hasRead(post(3, 'c')), isFalse);
+    expect(entry.hasRead(post(4, 'a')), isFalse);
+  });
+  testWidgets(
+    'only own group messages can be removed, using the current group id',
+    (tester) async {
+      final groups = MemoryGroups();
+      final session = groups.session('group');
+      groups.records.add(GroupEntry(session.id, session: session));
+      groups.titles[session.id] = 'Кухня';
+      await groups.send(session, 'post', 'Моё сообщение');
+      await open(tester, groups);
+      await tester.tap(find.text('Кухня'));
+      await tester.pumpAndSettle();
+      final api = ProviderScope.containerOf(
+        tester.element(find.text('Моё сообщение')),
+        listen: false,
+      ).read(directTransportProvider) as DirectFake;
+      await tester.tap(find.byTooltip('Удалить сообщение'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Удалить у всех'));
+      await tester.pumpAndSettle();
+      expect(api.deleted, [('post', 'group')]);
+      groups.posts.clear();
+      groups.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Моё сообщение'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await groups.changed.close();
+    },
+  );
   testWidgets(
     'reading a group clears its badge after a temporary write failure',
     (tester) async {
@@ -200,7 +244,7 @@ void main() {
       await tester.pump(const Duration(seconds: 2));
       await tester.pumpAndSettle();
       expect(groups.records.single.readId, 'message1');
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.byType(Badge), findsNothing);
       groups.posts.insert(0, (
@@ -268,7 +312,7 @@ void main() {
 
       final directOutline = outline();
       final directButton = tester.getRect(send);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('За столом'));
       await tester.pumpAndSettle();
@@ -439,7 +483,7 @@ void main() {
       await tester.pumpAndSettle();
       const label = 'Приглашение принято · Миша';
       expect(tester.widget<Text>(find.text(label)).textAlign, TextAlign.center);
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.text(label), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());

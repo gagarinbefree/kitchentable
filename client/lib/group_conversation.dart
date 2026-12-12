@@ -90,7 +90,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
 
   void observe(GroupEntry entry, GroupPost latest) {
     if (latest.sentAt == null ||
-        entry.readId == latest.id ||
+        entry.hasRead(latest) ||
         marking == latest.id ||
         !atNewest ||
         ModalRoute.isCurrentOf(context) != true ||
@@ -244,6 +244,16 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                     return MessageBubble(
                                       text: post.body,
                                       photoId: post.photoId,
+                                      onDelete: mine && at != null
+                                          ? () => ref
+                                                .read(
+                                                  directChatProvider.notifier,
+                                                )
+                                                .deleteMessage(
+                                                  post.id,
+                                                  group: widget.session.id,
+                                                )
+                                          : null,
                                       time: at,
                                       author: author,
                                       mine: mine,

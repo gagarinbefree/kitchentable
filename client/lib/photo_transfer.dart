@@ -33,11 +33,30 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
         .map((snap) => {for (final doc in snap.docs) doc.id: doc.data()}),
     owner,
     ref.watch(photoStorageProvider),
-    (id) => ref.invalidate(photoBytesProvider(id)),
+    (id) {
+      if (!ref.mounted) return;
+      ref.invalidate(photoBytesProvider(id));
+      ref.invalidate(savedPhotosProvider);
+    },
   );
   ref.onDispose(sync.dispose);
+  ref.listen(
+    directChatProvider.select((s) => s.removals.photos),
+    (_, photos) => sync.revoke(photos),
+    fireImmediately: true,
+  );
   sync.start();
   return sync;
+});
+
+final savedPhotosProvider = FutureProvider.autoDispose<List<String>>((
+  ref,
+) async {
+  final keys = await ref.watch(photoStorageProvider).keys();
+  return keys
+      .where((key) => key.startsWith('image-'))
+      .map((key) => key.substring(6))
+      .toList();
 });
 
 final photoBytesProvider = FutureProvider.autoDispose
@@ -88,6 +107,22 @@ class PhotoSync extends ChangeNotifier {
   bool _closed = false, _busy = false, _again = false;
   void _update() {
     if (!_closed) notifyListeners();
+  }
+
+  final _revoked = <String>{};
+  final _cleanup = <String>{};
+  void revoke(Set<String> ids) {
+    _cleanup.addAll(ids.difference(_revoked));
+    _revoked.addAll(ids);
+    if (_cleanup.isNotEmpty) unawaited(run());
+  }
+
+  Future<void> _purge(String id) async {
+    await disk.remove('out-$owner-$id');
+    await disk.remove('part-$id');
+    await disk.remove('image-$id');
+    if (!_closed) stored(id);
+    _cleanup.remove(id);
   }
 
   void start() {
@@ -212,6 +247,7 @@ class PhotoSync extends ChangeNotifier {
       if (partial != null && partial.length <= size) bytes.add(partial);
       while (bytes.length < size) {
         final next = await _request('GET', id, {'offset': '${bytes.length}'});
+        if (_revoked.contains(id) || _closed) return;
         if (next.bodyBytes.isEmpty ||
             next.bodyBytes.length > size - bytes.length) {
           throw const FormatException('Invalid part');
@@ -245,14 +281,27 @@ class PhotoSync extends ChangeNotifier {
         _again = false;
         final prefix = 'out-$owner-';
         final tasks = <String, Future<void> Function()>{};
-        for (final key in await disk.keys()) {
+        final keys = (await disk.keys()).toSet();
+        _cleanup.removeWhere(
+          (id) =>
+              !keys.contains('$prefix$id') &&
+              !keys.contains('part-$id') &&
+              !keys.contains('image-$id'),
+        );
+        final purging = _cleanup.toSet();
+        for (final id in purging) {
+          tasks[id] = () => _purge(id);
+        }
+        for (final key in keys) {
           if (key.startsWith(prefix)) {
             final id = key.substring(prefix.length);
-            tasks[id] = () => _send(id, key);
+            if (!_revoked.contains(id)) tasks[id] = () => _send(id, key);
           }
         }
         for (final e in _inbox.entries) {
-          tasks[e.key] = () => _receive(e.key, e.value);
+          if (!_revoked.contains(e.key)) {
+            tasks[e.key] = () => _receive(e.key, e.value);
+          }
         }
         errors.removeWhere((id, _) => !tasks.containsKey(id));
         for (final entry in tasks.entries) {
@@ -261,7 +310,11 @@ class PhotoSync extends ChangeNotifier {
             progress[entry.key] = 0;
             errors.remove(entry.key);
             _update();
-            await entry.value();
+            if (_revoked.contains(entry.key) && !purging.contains(entry.key)) {
+              _again = true;
+            } else {
+              await entry.value();
+            }
             progress.remove(entry.key);
           } catch (e) {
             errors[entry.key] = switch (e) {

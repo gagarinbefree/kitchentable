@@ -94,6 +94,18 @@ public class PhotoDeliveryTests
             Assert.False(File.Exists(disk.Ready(sender, id)));
             Assert.False((await db.Document($"subscribers/{recipient}/photoInbox/{id:D}").GetSnapshotAsync()).Exists);
             Assert.Equal(bytes, saved);
+
+            var nextId = Guid.NewGuid();
+            var nextUrl = $"/photos/{nextId:D}";
+            using var author = await Device(sender, android);
+            (await author.PutAsync(nextUrl + query + "&offset=0", new ByteArrayContent(bytes))).EnsureSuccessStatusCode();
+            (await author.PostAsync(nextUrl + "/publish" + query + "&sha256=" + hash, null)).EnsureSuccessStatusCode();
+            var deletion = new { id = "2" };
+            Assert.Equal(HttpStatusCode.Forbidden, (await to.PostAsJsonAsync("/messages/delete", deletion)).StatusCode);
+            Assert.True(File.Exists(disk.Ready(sender, nextId)));
+            Assert.Equal(HttpStatusCode.NoContent, (await author.PostAsJsonAsync("/messages/delete", deletion)).StatusCode);
+            Assert.False(File.Exists(disk.Ready(sender, nextId)));
+            Assert.Equal(HttpStatusCode.NotFound, (await to.GetAsync(nextUrl + "?offset=0")).StatusCode);
         }
         finally { await app.StopAsync(); dir.Delete(true); }
     }

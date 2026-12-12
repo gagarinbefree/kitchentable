@@ -25,6 +25,15 @@ class GroupEntry {
   final String id;
   final int? inviter;
   final DateTime? invitedAt;
+
+  bool hasRead(GroupPost post) {
+    final cursor = readAt;
+    final at = post.sentAt;
+    if (readId == post.id) return true;
+    if (cursor == null || at == null) return false;
+    return cursor.compareTo(at) > 0 ||
+        (cursor == at && (readId ?? '').compareTo(post.id) >= 0);
+  }
 }
 
 typedef GroupSession = ({String id, Timestamp joinedAt, String name});
@@ -56,8 +65,12 @@ typedef UnreadRange = ({
   String endId,
 });
 final groupUnreadProvider = FutureProvider.autoDispose.family<int, UnreadRange>(
-  (ref, range) =>
-      ref.watch(groupStoreProvider)?.unread(range) ?? Future.value(0),
+  (ref, range) {
+    ref.watch(
+      directChatProvider.select((s) => s.removals.groups[range.session.id]),
+    );
+    return ref.watch(groupStoreProvider)?.unread(range) ?? Future.value(0);
+  },
 );
 
 // Two contact reads per guest, plus group and membership checks in one commit.

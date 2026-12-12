@@ -17,6 +17,7 @@ class UnreadLedger extends ChangeNotifier {
   int? _visiblePeer;
   bool _synced = false;
   final _counts = <int, int>{};
+  final _unreadIds = <int, int>{};
 
   int countFor(int peer) => _counts[peer] ?? 0;
   int get total => _counts.values.fold(0, (sum, count) => sum + count);
@@ -33,12 +34,20 @@ class UnreadLedger extends ChangeNotifier {
     for (final entry in (data['counts'] as Map<String, dynamic>).entries) {
       ledger._counts[int.parse(entry.key)] = entry.value as int;
     }
+    if (data['unreadIds'] case final Map<String, dynamic> ids) {
+      for (final entry in ids.entries) {
+        ledger._unreadIds[int.parse(entry.key)] = entry.value as int;
+      }
+    }
     return ledger;
   }
 
   String encode() => jsonEncode({
     'owner': _owner,
     'cursor': _cursor,
+    'unreadIds': {
+      for (final e in _unreadIds.entries) e.key.toString(): e.value,
+    },
     'lastSyncedMessageTime': lastSyncedMessageTime,
     'counts': {for (final e in _counts.entries) e.key.toString(): e.value},
   });
@@ -48,22 +57,45 @@ class UnreadLedger extends ChangeNotifier {
     _synced = true;
     final last = history.isEmpty ? 0 : history.last.id;
     final lastTime = history.lastOrNull?.time.millisecondsSinceEpoch;
-    final timeChanged = lastTime != null && lastTime != lastSyncedMessageTime;
-    if (lastTime != null || _owner != owner) _lastSyncedMessageTime = lastTime;
+    final timeChanged =
+        lastTime != null &&
+        (lastSyncedMessageTime == null || lastTime > lastSyncedMessageTime!);
+    if (timeChanged || _owner != owner) _lastSyncedMessageTime = lastTime;
     if (_owner != owner) {
       // Existing conversations predate read tracking on the first launch.
       _owner = owner;
       _cursor = last;
       _counts.clear();
+      _unreadIds.clear();
       notifyListeners();
       return;
     }
-    final previousCount = _counts.length;
-    _counts.removeWhere(
-      (peer, _) => peer == _visiblePeer || !contacts.contains(peer),
+    final previousCount = total;
+    // Reconstruct the newest unread IDs once for snapshots from before deletion support.
+    if (_counts.isNotEmpty && _unreadIds.isEmpty) {
+      final remaining = Map.of(_counts);
+      for (final row in history.reversed) {
+        if (row.id <= _cursor &&
+            row.recipient == owner &&
+            (remaining[row.sender] ?? 0) > 0) {
+          _unreadIds[row.id] = row.sender;
+          remaining[row.sender] = remaining[row.sender]! - 1;
+        }
+      }
+    }
+    final present = history.map((m) => m.id).toSet();
+    _unreadIds.removeWhere(
+      (id, peer) =>
+          !present.contains(id) ||
+          peer == _visiblePeer ||
+          !contacts.contains(peer),
     );
+    _counts.clear();
+    for (final peer in _unreadIds.values) {
+      _counts[peer] = countFor(peer) + 1;
+    }
     if (last <= _cursor) {
-      if (timeChanged || _counts.length != previousCount) notifyListeners();
+      if (timeChanged || total != previousCount) notifyListeners();
       return;
     }
     for (final message in history.reversed) {
@@ -71,6 +103,7 @@ class UnreadLedger extends ChangeNotifier {
       if (message.recipient == owner &&
           message.sender != _visiblePeer &&
           contacts.contains(message.sender)) {
+        _unreadIds[message.id] = message.sender;
         _counts[message.sender] = countFor(message.sender) + 1;
       }
     }
@@ -80,7 +113,10 @@ class UnreadLedger extends ChangeNotifier {
 
   void showConversation(int? peer) {
     _visiblePeer = peer;
-    if (_synced && _counts.remove(peer) != null) notifyListeners();
+    if (_synced && _counts.remove(peer) != null) {
+      _unreadIds.removeWhere((_, sender) => sender == peer);
+      notifyListeners();
+    }
   }
 
   void hideConversation(int peer) {

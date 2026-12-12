@@ -32,6 +32,15 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('only the subscriber can read removal notices and only the server can write them', async () => {
+  const path = 'subscribers/' + a + '/removals/d42';
+  await environment.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), {directId: 42}));
+  await assertSucceeds(getDocs(collection(client(a), 'subscribers/' + a + '/removals')));
+  await assertFails(getDoc(doc(client(b), path)));
+  await assertFails(setDoc(doc(client(a), path), {directId: 43}));
+  await assertFails(deleteDoc(doc(client(a), path)));
+});
+
 test('group contacts can message and call, while clients cannot create the relationship or change shared names', async () => {
   const guest = client(c), peer = client(a);
   const path = ownContact(c, a);

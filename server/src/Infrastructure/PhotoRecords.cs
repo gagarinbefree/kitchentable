@@ -84,6 +84,8 @@ public sealed class PhotoRecords(FirestoreDb db)
             };
             foreach (var recipient in recipients) tx.Create(Inbox(recipient, id), meta);
             meta = new(meta) { ["total"] = recipients.Length, ["pending"] = recipients, ["delivered"] = 0 };
+            // Pending shrinks after each download. Keep the original audience for recalls after a member leaves.
+            if (target.Group != null) meta["recipients"] = recipients;
             tx.Create(reference, meta);
         }, cancellationToken: ct);
 
