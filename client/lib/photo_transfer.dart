@@ -36,6 +36,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
     (id) {
       if (!ref.mounted) return;
       ref.invalidate(photoBytesProvider(id));
+      ref.invalidate(videoBytesProvider(id));
       ref.invalidate(savedPhotosProvider);
     },
   );
@@ -63,6 +64,13 @@ final photoBytesProvider = FutureProvider.autoDispose
     .family<Uint8List?, String>(
       (ref, id) async => ref.watch(photoStorageProvider).read('image-$id'),
     );
+
+final videoBytesProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>((ref, id) async {
+      final storage = ref.watch(photoStorageProvider);
+      // Older clients acknowledged the same transfer using the image prefix.
+      return await storage.read('video-$id') ?? await storage.read('image-$id');
+    });
 
 final photoReceiptProvider = StreamProvider.autoDispose
     .family<({int saved, int total}), String>((ref, id) {
@@ -121,6 +129,7 @@ class PhotoSync extends ChangeNotifier {
     await disk.remove('out-$owner-$id');
     await disk.remove('part-$id');
     await disk.remove('image-$id');
+    await disk.remove('video-$id');
     if (!_closed) stored(id);
     _cleanup.remove(id);
   }
@@ -149,22 +158,37 @@ class PhotoSync extends ChangeNotifier {
     );
   }
 
-  Future<String> enqueue(Uint8List bytes, {int? peer, String? group}) async {
+  Future<String> enqueue(
+    Uint8List bytes, {
+    int? peer,
+    String? group,
+    int? roundSeconds,
+  }) async {
+    if (roundSeconds != null && (roundSeconds < 1 || roundSeconds > 60)) {
+      throw const FormatException('Кружочек должен длиться до минуты');
+    }
     if (bytes.isEmpty || bytes.length > maxPhotoSize) {
-      throw const FormatException('Размер фото превышает 10 МБ');
+      throw const FormatException('Прикрепите файл размером до 10 МБ');
     }
     final id = const Uuid().v4();
-    await disk.write('image-$id', bytes);
+    final key = roundSeconds == null ? 'image-$id' : 'video-$id';
+    await disk.write(key, bytes);
     final job = {
       'size': bytes.length,
       'sha256': sha256.convert(bytes).toString(),
       'peer': ?peer,
       'group': ?group,
+      'roundSeconds': ?roundSeconds,
     };
-    await disk.write(
-      'out-$owner-$id',
-      Uint8List.fromList(utf8.encode(jsonEncode(job))),
-    );
+    try {
+      await disk.write(
+        'out-$owner-$id',
+        Uint8List.fromList(utf8.encode(jsonEncode(job))),
+      );
+    } catch (_) {
+      await disk.remove(key);
+      rethrow;
+    }
     unawaited(run());
     return id;
   }
@@ -198,7 +222,9 @@ class PhotoSync extends ChangeNotifier {
     final raw = await disk.read(key);
     if (raw == null) return;
     final job = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
-    final bytes = await disk.read('image-$id');
+    final bytes = await disk.read(
+      job['roundSeconds'] == null ? 'image-$id' : 'video-$id',
+    );
     if (bytes == null) {
       throw const FormatException('Локальная копия недоступна');
     }
@@ -229,6 +255,7 @@ class PhotoSync extends ChangeNotifier {
     await _request('POST', '$id/publish', {
       ...params,
       'sha256': job['sha256'] as String,
+      if (job['roundSeconds'] != null) 'roundSeconds': '${job['roundSeconds']}',
     });
     await disk.remove(key);
   }
@@ -238,7 +265,8 @@ class PhotoSync extends ChangeNotifier {
     if (size <= 0 || size > maxPhotoSize) {
       throw const FormatException('Invalid size');
     }
-    final previous = await disk.read('image-$id');
+    final key = meta['roundSeconds'] == null ? 'image-$id' : 'video-$id';
+    final previous = await disk.read(key);
     if (previous == null ||
         previous.length != size ||
         sha256.convert(previous).toString() != meta['sha256']) {
@@ -260,9 +288,9 @@ class PhotoSync extends ChangeNotifier {
       final complete = bytes.takeBytes();
       if (sha256.convert(complete).toString() != meta['sha256']) {
         await disk.remove('part-$id');
-        throw const FormatException('Ошибка проверки фото');
+        throw const FormatException('Ошибка проверки файла');
       }
-      await disk.write('image-$id', complete);
+      await disk.write(key, complete);
       if (!_closed) stored(id);
       await disk.remove('part-$id');
     }
@@ -286,7 +314,8 @@ class PhotoSync extends ChangeNotifier {
           (id) =>
               !keys.contains('$prefix$id') &&
               !keys.contains('part-$id') &&
-              !keys.contains('image-$id'),
+              !keys.contains('image-$id') &&
+              !keys.contains('video-$id'),
         );
         final purging = _cleanup.toSet();
         for (final id in purging) {
@@ -319,7 +348,7 @@ class PhotoSync extends ChangeNotifier {
           } catch (e) {
             errors[entry.key] = switch (e) {
               PhotoRequestError(status: 507) => 'На сервере мало места',
-              PhotoRequestError(status: 403 || 404) => 'Фото недоступно',
+              PhotoRequestError(status: 403 || 404) => 'Файл недоступен',
               _ => 'Передача прервана',
             };
             progress.remove(entry.key);

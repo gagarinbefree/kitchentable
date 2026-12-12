@@ -64,9 +64,10 @@ test('background push displays a notification and tapping opens the installed ap
   handlers.push(event); await done;
   handlers.push({...event,data:{text:()=>'{"type":"message"}'}}); await done;
   handlers.push({...event,data:{text:()=>'{"type":"photo"}'}}); await done;
+  handlers.push({...event,data:{text:()=>'{"type":"roundVideo"}'}}); await done;
   windows = [{url: scope + '../other/', focus() {assert.fail('unrelated app');}}];
   handlers.notificationclick(event); await done;
   windows.push({url: scope, focus() {seen.push('focused');}});
   handlers.notificationclick(event); await done;
-  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],scope,'focused']);
+  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],['KitchenTable','Видеокружок'],scope,'focused']);
 });

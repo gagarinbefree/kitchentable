@@ -26,6 +26,7 @@ Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
     recipient: recipient,
     token: data['token'] as String?,
     photoId: data['photoId'] as String?,
+    roundSeconds: data['roundSeconds'] as int?,
     replyTo: data['replyTo'] as String?,
     documentId: documentId,
   );

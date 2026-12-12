@@ -41,7 +41,7 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
     private readonly Lazy<WebPushAuthorization> signer = new(() =>
         new WebPushAuthorization(File.ReadAllText(config["WebPush:KeyFile"] ?? "/run/secrets/web-push.pem")));
 
-    public async Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false)
+    public async Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false)
     {
         if (!registration.TryGetValue<string>("p256dh", out var p256dh)
             || !registration.TryGetValue<string>("auth", out var auth)
@@ -54,7 +54,7 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
             Endpoint = endpoint.AbsoluteUri,
             Keys = new Dictionary<string, string> { { "auth", auth }, { "p256dh", p256dh } }
         };
-        var message = new PushMessage(photo ? "{\"type\":\"photo\"}" : "{\"type\":\"message\"}")
+        var message = new PushMessage(video ? "{\"type\":\"roundVideo\"}" : photo ? "{\"type\":\"photo\"}" : "{\"type\":\"message\"}")
         {
             TimeToLive = Math.Max(0, (int)remaining.TotalSeconds),
             // APNs validates the Base64URL encoding of the coalescing topic.

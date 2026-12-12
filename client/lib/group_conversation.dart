@@ -174,7 +174,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         author:
             names[source.sender == number ? null : source.sender] ??
             source.author,
-        body: source.photoId == null ? source.body : 'Фото',
+        body: source.roundSeconds != null ? 'Видеокружок' : source.photoId == null ? source.body : 'Фото',
       );
     }
 
@@ -267,6 +267,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                 return MessageBubble(
                                   text: post.body,
                                   photoId: post.photoId,
+                                  roundSeconds: post.roundSeconds,
                                   quote: post.replyTo == null
                                       ? null
                                       : Consumer(

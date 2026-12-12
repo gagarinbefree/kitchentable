@@ -83,11 +83,13 @@ class MessageBubble extends StatelessWidget {
     required this.author,
     required this.status,
     this.photoId,
+    this.roundSeconds,
     this.onDelete,
     this.onReply,
     this.quote,
   });
   final String? photoId;
+  final int? roundSeconds;
   final Future<void> Function()? onDelete;
   final VoidCallback? onReply;
   final Widget? quote;
@@ -98,7 +100,7 @@ class MessageBubble extends StatelessWidget {
       builder: (dialog) => AlertDialog(
         title: const Text('Удалить у всех?'),
         content: Text(
-          photoId == null ? 'Сообщение исчезнет у всех участников чата.' : 'Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.',
+          roundSeconds != null ? 'Видеокружок исчезнет у всех участников чата.' : photoId == null ? 'Сообщение исчезнет у всех участников чата.' : 'Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.',
         ),
         actions: [
           TextButton(
@@ -229,7 +231,7 @@ class MessageBubble extends StatelessWidget {
                     ),
                   ),
                 if (photoId != null)
-                  PhotoTile(photoId!, mine: mine)
+                  PhotoTile(photoId!, mine: mine, roundSeconds: roundSeconds)
                 else
                   SelectionArea(
                     child: Text(text, style: TextStyle(color: ink)),

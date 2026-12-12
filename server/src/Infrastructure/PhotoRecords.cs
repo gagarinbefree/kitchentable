@@ -29,24 +29,26 @@ public sealed class PhotoRecords(FirestoreDb db)
         return Live(docs[0]) && Active(docs[1]);
     }
 
-    public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct) =>
+    public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct, int? roundSeconds = null) =>
         db.RunTransactionAsync(async tx =>
         {
             var reference = Transfer(id);
             var existing = await tx.GetSnapshotAsync(reference, ct);
             if (existing.Exists)
             {
-                if (!Matches(existing, owner, target, size, sha)) throw new PhotoFailure(409);
+                if (!Matches(existing, owner, target, size, sha, roundSeconds)) throw new PhotoFailure(409);
                 return;
             }
+            var body = roundSeconds.HasValue ? "Видеокружок" : "Фото";
             long[] recipients;
             var msg = new Dictionary<string, object>
             {
                 ["sender"] = owner,
-                ["body"] = "Фото",
+                ["body"] = body,
                 ["photoId"] = id.ToString("D"),
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
+            if (roundSeconds.HasValue) msg["roundSeconds"] = roundSeconds.Value;
             if (target.Peer is long peer)
             {
                 var counter = db.Document("system/messageCounter");
@@ -55,7 +57,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                 var next = checked(docs[2].GetValue<long>("lastId") + 1);
                 msg["id"] = next; msg["recipient"] = peer; msg["token"] = id.ToString("D");
                 tx.Update(counter, "lastId", next);
-                tx.Create(db.Document($"subscribers/{owner}/sent/{id:D}"), new { id = next, recipient = peer, body = "Фото" });
+                tx.Create(db.Document($"subscribers/{owner}/sent/{id:D}"), new { id = next, recipient = peer, body });
                 tx.Create(db.Document($"subscribers/{owner}/messages/{next}"), msg);
                 tx.Create(db.Document($"subscribers/{peer}/messages/{next}"), msg);
                 tx.Update(Contact(peer, owner), "hidden", false);
@@ -82,6 +84,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                 ["sha256"] = sha,
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
+            if (roundSeconds.HasValue) meta["roundSeconds"] = roundSeconds.Value;
             foreach (var recipient in recipients) tx.Create(Inbox(recipient, id), meta);
             meta = new(meta) { ["total"] = recipients.Length, ["pending"] = recipients, ["delivered"] = 0 };
             // Pending shrinks after each download. Keep the original audience for recalls after a member leaves.
@@ -89,7 +92,8 @@ public sealed class PhotoRecords(FirestoreDb db)
             tx.Create(reference, meta);
         }, cancellationToken: ct);
 
-    public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha) =>
+    public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha, int? roundSeconds = null) =>
+        (doc.TryGetValue<long>("roundSeconds", out var duration) ? duration : 0) == (roundSeconds ?? 0) &&
         doc.GetValue<long>("sender") == owner && doc.GetValue<long>("peer") == (target.Peer ?? 0) &&
         doc.GetValue<string>("group") == (target.Group ?? "") && doc.GetValue<long>("size") == size && doc.GetValue<string>("sha256") == sha;
 

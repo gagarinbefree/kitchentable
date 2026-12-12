@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'photo_transfer.dart';
 import 'photo_validation.dart';
+import 'round_video.dart';
 
 Future<void> openPhoto(BuildContext context, String id) =>
     Navigator.of(context).push(
@@ -45,6 +46,47 @@ class AttachPhoto extends ConsumerStatefulWidget {
 class _AttachPhotoState extends ConsumerState<AttachPhoto> {
   String? pending;
   bool choosing = false;
+  Future<void> record() async {
+    FocusScope.of(context).unfocus();
+    setState(() => choosing = true);
+    try {
+      final recorder = CameraRecorder();
+      final clip = await Navigator.push<RoundClip>(
+        context,
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => RoundRecording(recorder: recorder),
+        ),
+      );
+      if (clip == null || !mounted) return;
+      final sync = ref.read(photoSyncProvider);
+      if (sync == null) {
+        throw const FormatException('Нет подключения. Видео не отправлено.');
+      }
+      final id = await sync.enqueue(
+        clip.bytes,
+        peer: widget.peer,
+        group: widget.group,
+        roundSeconds: clip.seconds,
+      );
+      if (mounted) setState(() => pending = id);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is FormatException
+                  ? e.message
+                  : 'Не удалось отправить видеокружок',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => choosing = false);
+    }
+  }
+
   Future<void> pick(PhotoSync sync) async {
     setState(() => choosing = true);
     var errorMessage = 'Не удалось открыть выбранный файл.';
@@ -125,10 +167,20 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
   @override
   Widget build(BuildContext context) {
     final sync = ref.watch(photoSyncProvider);
-    final button = IconButton(
-      tooltip: 'Прикрепить фото',
-      icon: const Icon(Icons.attach_file),
-      onPressed: sync == null || choosing ? null : () => pick(sync),
+    final button = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        IconButton(
+          tooltip: 'Прикрепить фото',
+          icon: const Icon(Icons.attach_file),
+          onPressed: sync == null || choosing ? null : () => pick(sync),
+        ),
+        IconButton(
+          tooltip: 'Записать кружочек',
+          icon: const Icon(Icons.video_camera_front_outlined),
+          onPressed: sync == null || choosing ? null : record,
+        ),
+      ],
     );
     if (sync == null || pending == null) return button;
     return ListenableBuilder(
@@ -162,12 +214,19 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
 }
 
 class PhotoTile extends ConsumerWidget {
-  const PhotoTile(this.id, {this.mine = false, super.key});
+  const PhotoTile(this.id, {this.mine = false, this.roundSeconds, super.key});
+  final int? roundSeconds;
   final String id;
   final bool mine;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final bytes = ref.watch(photoBytesProvider(id)).value;
+    final seconds = roundSeconds;
+    final label = seconds == null ? 'Фото' : 'Видеокружок';
+    final bytes = ref
+        .watch(
+          seconds == null ? photoBytesProvider(id) : videoBytesProvider(id),
+        )
+        .value;
     final sync = ref.watch(photoSyncProvider);
     final receipt = mine ? ref.watch(photoReceiptProvider(id)).value : null;
     if (bytes != null) {
@@ -175,20 +234,32 @@ class PhotoTile extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: () => openPhoto(context, id),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 244, maxHeight: 210),
-              child: Image.memory(
-                bytes,
-                semanticLabel: 'Открыть фото',
-                cacheWidth: 480,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) =>
-                    const Text('Не удалось показать фото'),
+          if (seconds != null)
+            SizedBox(
+              width: 220,
+              child: RoundPlayer(
+                key: ValueKey(id),
+                clip: (bytes: bytes, seconds: seconds),
+              ),
+            )
+          else
+            InkWell(
+              onTap: () => openPhoto(context, id),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 244,
+                  maxHeight: 210,
+                ),
+                child: Image.memory(
+                  bytes,
+                  semanticLabel: 'Открыть фото',
+                  cacheWidth: 480,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) =>
+                      const Text('Не удалось показать фото'),
+                ),
               ),
             ),
-          ),
           if (receipt != null)
             Text(
               'Доставлено ${receipt.saved} из ${receipt.total}',
@@ -197,7 +268,7 @@ class PhotoTile extends ConsumerWidget {
         ],
       );
     }
-    if (sync == null) return const Text('Фото · Ожидание подключения');
+    if (sync == null) return Text('$label · Ожидание подключения');
     return ListenableBuilder(
       listenable: sync,
       builder: (_, _) {
@@ -209,9 +280,7 @@ class PhotoTile extends ConsumerWidget {
           );
         }
         return Text(
-          p == null
-              ? 'Фото · Ожидание'
-              : 'Загрузка фото · ${(100 * p).round()}%',
+          p == null ? '$label · Ожидание' : '$label · ${(100 * p).round()}%',
         );
       },
     );

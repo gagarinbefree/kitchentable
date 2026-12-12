@@ -29,6 +29,30 @@ public class PhotoTests
         finally { directory.Delete(true); }
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task Round_video_requires_a_video_track_and_cannot_masquerade_as_a_photo()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var disk = new PhotoFiles(directory.FullName);
+            async Task Seal(byte[] data, bool video)
+            {
+                var id = Guid.NewGuid();
+                await disk.Append(1, id, 0, data, data.Length, default);
+                await disk.Seal(1, id, data.Length, Convert.ToHexStringLower(SHA256.HashData(data)), default, video);
+            }
+            byte[] mp4 = "\0\0\0\u0018ftypisom....moov....vide....mdat"u8.ToArray();
+            byte[] webm = [0x1a, 0x45, 0xdf, 0xa3, .. "....webm....V_VP9...."u8];
+            await Seal(mp4, true);
+            await Seal(webm, true);
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal(mp4, false));
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal("\0\0\0\u0018ftypisom....moov....soun....mdat"u8.ToArray(), true));
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal("RIFF....WEBP"u8.ToArray(), true));
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact, Trait("Category", "GroupIntegration")]
     public async Task Group_waits_for_each_recipient_and_revokes_a_rejoined_member()
     {
@@ -42,8 +66,12 @@ public class PhotoTests
         foreach (var n in new long[] { 811, 812, 813, 814 }) await Join(n);
         await roster.Document("815").SetAsync(new { number = 815L, state = "invited" });
         var target = new PhotoTarget(null, group.Id);
-        await photos.Publish(811, id, target, 64, new string('a', 64), default);
-        await photos.Publish(811, id, target, 64, new string('a', 64), default);
+        await photos.Publish(811, id, target, 64, new string('a', 64), default, 12);
+        await photos.Publish(811, id, target, 64, new string('a', 64), default, 12);
+        var circle = await group.Collection("messages").Document(id.ToString("D")).GetSnapshotAsync();
+        Assert.Equal(12, circle.GetValue<long>("roundSeconds"));
+        Assert.Equal("Видеокружок", circle.GetValue<string>("body"));
+        await Assert.ThrowsAsync<PhotoFailure>(() => photos.Publish(811, id, target, 64, new string('a', 64), default));
         Assert.True(await photos.CanReceive(812, id, default));
         Assert.False(await photos.CanReceive(815, id, default));
         Assert.False(await photos.Settle(id, 812, default));

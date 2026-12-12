@@ -18,6 +18,7 @@ class Message implements ChatEntry {
     required this.recipient,
     this.token,
     this.photoId,
+    this.roundSeconds,
     this.replyTo,
     this.documentId,
   });
@@ -32,6 +33,7 @@ class Message implements ChatEntry {
   );
   final String? token;
   final String? photoId;
+  final int? roundSeconds;
   final String? replyTo;
   final String? documentId;
   String get messageKey => documentId ?? '$id';

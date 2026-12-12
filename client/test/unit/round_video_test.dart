@@ -1,0 +1,214 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:kitchentable/message_bubble.dart';
+import 'package:kitchentable/photo_transfer.dart';
+import 'package:kitchentable/round_video.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../photo_transfer_test.dart' show MemoryPhotos;
+
+class FakeRecorder implements RoundRecorder {
+  bool closed = false;
+  @override
+  Future<void> start() async {}
+  @override
+  Widget preview() => const Text('camera');
+  @override
+  Future<Uint8List> stop() async => Uint8List.fromList([1, 2, 3]);
+  @override
+  Future<void> close() async {
+    closed = true;
+  }
+}
+
+void main() {
+  test('recordings containing only headers cannot be sent', () {
+    expect(() => validateCapture(Uint8List(110)), throwsFormatException);
+  });
+
+  test(
+    'video queue stores separate bytes, duration, recipient and group',
+    () async {
+      for (final direct in [true, false]) {
+        final disk = MemoryPhotos();
+        final sent = Completer<Uri>();
+        final sync = PhotoSync(
+          () async => {},
+          () => const Stream.empty(),
+          17,
+          disk,
+          (_) {},
+          client: MockClient((req) async {
+            if (req.method == 'PUT') return http.Response('{"offset":3}', 200);
+            sent.complete(req.url);
+            return http.Response('', 204);
+          }),
+        );
+        addTearDown(sync.dispose);
+        final bytes = Uint8List.fromList([1, 2, 3]);
+        final id = await sync.enqueue(
+          bytes,
+          peer: direct ? 18 : null,
+          group: direct ? null : 'room',
+          roundSeconds: 9,
+        );
+        final url = await sent.future.timeout(const Duration(seconds: 3));
+        expect(url.queryParameters['roundSeconds'], '9');
+        expect(
+          url.queryParameters[direct ? 'peer' : 'group'],
+          direct ? '18' : 'room',
+        );
+        expect(url.queryParameters['sha256'], sha256.convert(bytes).toString());
+        expect(await disk.read('video-$id'), bytes);
+        expect(await disk.read('image-$id'), isNull);
+        await expectLater(
+          sync.enqueue(bytes, peer: 18, roundSeconds: 61),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+
+  testWidgets('record, preview, discard or explicitly send at the time limit', (
+    tester,
+  ) async {
+    RoundClip? result;
+    late FakeRecorder recorder;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                recorder = FakeRecorder();
+                result = await Navigator.push<RoundClip>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RoundRecording(recorder: recorder),
+                  ),
+                );
+              },
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final cancel in [true, false]) {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      expect(find.text('camera'), findsOneWidget);
+      await tester.pump(Duration(seconds: cancel ? 2 : 60));
+      if (cancel) await tester.tap(find.byTooltip('Остановить запись'));
+      // Platform video decoding is asynchronous. The draft can be discarded
+      // or sent as soon as its bytes are available.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.byType(RoundPlayer), findsOneWidget);
+      expect(recorder.closed, isTrue);
+      expect(result, isNull);
+      await tester.tap(find.text(cancel ? 'Отмена' : 'Отправить'));
+      await tester.pumpAndSettle();
+      if (cancel) expect(result, isNull);
+    }
+    expect(result!.seconds, 60);
+    expect(result!.bytes, [1, 2, 3]);
+  });
+
+  test(
+    'recipient saves video before confirming and removes it on recall',
+    () async {
+      final disk = MemoryPhotos();
+      final bytes = Uint8List.fromList([3, 2, 1]);
+      final ack = Completer<void>(), removed = Completer<void>();
+      final queue = StreamController<Map<String, Map<String, dynamic>>>();
+      final sync = PhotoSync(
+        () async => {},
+        () => queue.stream,
+        18,
+        disk,
+        (id) {
+          if (!disk.files.containsKey('video-$id')) removed.complete();
+        },
+        client: MockClient((req) async {
+          if (req.method == 'GET') return http.Response.bytes(bytes, 200);
+          expect(req.url.path, endsWith('/saved'));
+          expect(disk.files['video-clip'], orderedEquals(bytes));
+          expect(disk.files.containsKey('image-clip'), isFalse);
+          if (!ack.isCompleted) ack.complete();
+          return http.Response('', 204);
+        }),
+      );
+      addTearDown(queue.close);
+      addTearDown(sync.dispose);
+      sync.start();
+      queue.add({
+        'clip': {
+          'size': 3,
+          'sha256': sha256.convert(bytes).toString(),
+          'roundSeconds': 5,
+        },
+      });
+      await ack.future.timeout(const Duration(seconds: 3));
+      sync.revoke({'clip'});
+      await removed.future.timeout(const Duration(seconds: 3));
+      expect(disk.files, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'going to background releases camera and discards the recording',
+    (tester) async {
+      final recorder = FakeRecorder();
+      await tester.pumpWidget(
+        MaterialApp(home: RoundRecording(recorder: recorder)),
+      );
+      await tester.pump();
+      expect(find.text('camera'), findsOneWidget);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump();
+      expect(recorder.closed, isTrue);
+      expect(find.text('Запись прервана'), findsOneWidget);
+      expect(find.text('Отправить'), findsNothing);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    },
+  );
+
+  testWidgets('incoming round video has circular play control and duration', (
+    tester,
+  ) async {
+    final disk = MemoryPhotos();
+    await disk.write('video-clip', Uint8List.fromList([1, 2, 3]));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          photoStorageProvider.overrideWithValue(disk),
+          photoSyncProvider.overrideWithValue(null),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: MessageBubble(
+              text: 'Видеокружок',
+              time: DateTime(2026),
+              mine: false,
+              author: 'Анна',
+              status: null,
+              photoId: 'clip',
+              roundSeconds: 9,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ClipOval), findsWidgets);
+    expect(find.text('0:09'), findsOneWidget);
+    expect(find.byTooltip('Воспроизвести кружочек'), findsOneWidget);
+  });
+}

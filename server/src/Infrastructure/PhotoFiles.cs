@@ -38,7 +38,18 @@ public sealed class PhotoFiles(string root)
         return stream.Length;
     }
 
-    public async Task Seal(long owner, Guid id, int size, string hash, CancellationToken ct)
+    // Bounded signature checks for CameraX and MediaRecorder. Never decode on the VPS.
+    private static bool VideoContainer(ReadOnlySpan<byte> data)
+    {
+        if (data.Length < 20) return false;
+        if (data[4..8].SequenceEqual("ftyp"u8))
+            return data.IndexOf("moov"u8) >= 0 && data.IndexOf("vide"u8) >= 0 && data.IndexOf("mdat"u8) >= 0;
+        return data.StartsWith(new byte[] { 0x1a, 0x45, 0xdf, 0xa3 }) &&
+            data[..Math.Min(128, data.Length)].IndexOf("webm"u8) >= 0 &&
+            (data.IndexOf("V_VP"u8) >= 0 || data.IndexOf("V_AV1"u8) >= 0 || data.IndexOf("V_MPEG4"u8) >= 0);
+    }
+
+    public async Task Seal(long owner, Guid id, int size, string hash, CancellationToken ct, bool video = false)
     {
         var ready = Ready(owner, id);
         var partial = Partial(owner, id);
@@ -51,7 +62,14 @@ public sealed class PhotoFiles(string root)
             var count = await stream.ReadAtLeastAsync(header, 12, false, ct);
             stream.Position = 0;
             var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
-            valid = count >= 12 && hash == digest && (
+            if (video)
+            {
+                stream.Position = 0;
+                var data = new byte[size];
+                await stream.ReadExactlyAsync(data, ct);
+                valid = hash == digest && VideoContainer(data);
+            }
+            else valid = count >= 12 && hash == digest && (
                 header.AsSpan(0, 8).SequenceEqual(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ||
                 (header[0] == 255 && header[1] == 216 && header[2] == 255) ||
                 (header.AsSpan(0, 4).SequenceEqual("RIFF"u8) && header.AsSpan(8, 4).SequenceEqual("WEBP"u8)));

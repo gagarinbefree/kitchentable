@@ -63,11 +63,12 @@ public static class PhotoEndpoints
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Publish(Guid id, int size, string sha256, long? peer, string? group,
+    private static async Task<IResult> Publish(Guid id, int size, string sha256, long? peer, string? group, int? roundSeconds,
         HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         var owner = Owner(http);
         var target = new PhotoTarget(peer, group);
+        if (roundSeconds is < 1 or > 60) return Results.BadRequest();
         if (!target.Valid(owner) || size is <= 0 or > PhotoFiles.MaxSize || sha256.Length != 64 || !sha256.All(char.IsAsciiHexDigit))
             return Results.BadRequest();
         var gate = disk.Gate(id);
@@ -75,9 +76,9 @@ public static class PhotoEndpoints
         try
         {
             var doc = await records.Transfer(id).GetSnapshotAsync(ct);
-            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256) ? Results.NoContent() : Results.Conflict();
-            await disk.Seal(owner, id, size, sha256, ct);
-            await records.Publish(owner, id, target, size, sha256, ct);
+            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256, roundSeconds) ? Results.NoContent() : Results.Conflict();
+            await disk.Seal(owner, id, size, sha256, ct, roundSeconds.HasValue);
+            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds);
             if ((await records.Transfer(id).GetSnapshotAsync(ct)).GetValue<long[]>("pending").Length == 0)
                 File.Delete(disk.Ready(owner, id));
             return Results.NoContent();
