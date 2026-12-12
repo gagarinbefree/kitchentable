@@ -32,6 +32,48 @@ class _StatusIcon extends StatelessWidget {
   }
 }
 
+class ReplyQuote extends StatelessWidget {
+  const ReplyQuote({this.author, this.body, this.loading = false, super.key});
+
+  final String? author;
+  final String? body;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink =
+        DefaultTextStyle.of(context).style.color ??
+        Theme.of(context).colorScheme.onSurface;
+    final style = Theme.of(context).textTheme.bodySmall?.copyWith(color: ink);
+    return Container(
+      decoration: BoxDecoration(
+        color: ink.withValues(alpha: .08),
+        border: Border(left: BorderSide(color: ink, width: 3)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (author != null)
+            Text(
+              author!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: style?.copyWith(fontWeight: FontWeight.bold),
+            ),
+          Text(
+            loading ? 'Загрузка сообщения…' : body ?? 'Сообщение недоступно',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class MessageBubble extends StatelessWidget {
   const MessageBubble({
     super.key,
@@ -42,9 +84,13 @@ class MessageBubble extends StatelessWidget {
     required this.status,
     this.photoId,
     this.onDelete,
+    this.onReply,
+    this.quote,
   });
   final String? photoId;
   final Future<void> Function()? onDelete;
+  final VoidCallback? onReply;
+  final Widget? quote;
 
   Future<void> confirmDeletion(BuildContext context) async {
     final accepted = await showDialog<bool>(
@@ -145,6 +191,19 @@ class MessageBubble extends StatelessWidget {
                       const SizedBox(width: 4),
                       _StatusIcon(status: status!, ink: ink),
                     ],
+                    if (!mine && onReply != null)
+                      IconButton(
+                        tooltip: 'Ответить',
+                        onPressed: onReply,
+                        color: ink,
+                        iconSize: 19,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 36,
+                          height: 36,
+                        ),
+                        icon: const Icon(Icons.reply),
+                      ),
                     if (mine && onDelete != null)
                       IconButton(
                         tooltip: 'Удалить сообщение',
@@ -161,6 +220,14 @@ class MessageBubble extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 3),
+                if (quote != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 6),
+                    child: DefaultTextStyle.merge(
+                      style: TextStyle(color: ink),
+                      child: quote!,
+                    ),
+                  ),
                 if (photoId != null)
                   PhotoTile(photoId!, mine: mine)
                 else

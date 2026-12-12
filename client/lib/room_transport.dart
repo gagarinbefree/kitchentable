@@ -18,6 +18,8 @@ class Message implements ChatEntry {
     required this.recipient,
     this.token,
     this.photoId,
+    this.replyTo,
+    this.documentId,
   });
   factory Message.fromJson(Map<String, dynamic> json) => Message(
     json['id'] as int,
@@ -26,9 +28,13 @@ class Message implements ChatEntry {
     DateTime.parse(json['sentAt'] as String).toLocal(),
     recipient: json['recipient'] as int,
     token: json['token'] as String?,
+    replyTo: json['replyTo'] as String?,
   );
   final String? token;
   final String? photoId;
+  final String? replyTo;
+  final String? documentId;
+  String get messageKey => documentId ?? '$id';
   final int recipient;
   final int id;
   final int sender;
@@ -91,7 +97,7 @@ abstract interface class DirectTransport {
   Future<ContactApproval> requestApproval(String token);
   Stream<ContactApproval?> watchApproval(int owner);
   Future<void> hideContact(int peer);
-  Future<int> sendTo(int number, String token, String text);
+  Future<int> sendTo(int number, String token, String text, {String? replyTo});
 }
 
 abstract interface class VideoWire {

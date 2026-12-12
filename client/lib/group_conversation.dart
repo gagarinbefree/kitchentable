@@ -29,7 +29,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
   bool saving = false;
   String? failure;
   String? pendingId;
-  String? pendingBody;
+  (String, String?)? pendingDraft;
+  String? replyTo;
+  final focus = FocusNode();
   String? marking;
   Timer? _readRetry;
   int _retrySeconds = 1;
@@ -57,6 +59,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     WidgetsBinding.instance.removeObserver(this);
     scroll.dispose();
     text.dispose();
+    focus.dispose();
     super.dispose();
   }
 
@@ -64,20 +67,22 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     final store = ref.read(groupStoreProvider);
     final body = text.text.trim();
     if (saving || store == null || body.isEmpty) return;
-    if (pendingBody != body) {
+    final draft = (body, replyTo);
+    if (pendingDraft != draft) {
       pendingId = store.newId();
-      pendingBody = body;
+      pendingDraft = draft;
     }
     setState(() {
       saving = true;
       failure = null;
     });
     try {
-      await store.send(widget.session, pendingId!, body);
+      await store.send(widget.session, pendingId!, body, replyTo: replyTo);
       if (!mounted) return;
       if (text.text.trim() == body) text.clear();
       pendingId = null;
-      pendingBody = null;
+      pendingDraft = null;
+      replyTo = null;
       if (scroll.hasClients) scroll.jumpTo(0);
     } catch (_) {
       if (mounted) {
@@ -148,6 +153,32 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         !header.hasError;
     final names = ref.watch(displayNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
+    final history = active
+        ? ref.watch(
+            groupHistoryProvider((session: widget.session, limit: limit)),
+          )
+        : null;
+    final posts = history?.value ?? const <GroupPost>[];
+    final sources = {for (final post in posts) post.id: post};
+    ReplyQuote quote(WidgetRef scope, String id) {
+      var source = sources[id];
+      if (source == null && posts.length == limit) {
+        final older = scope.watch(
+          groupSourceProvider((session: widget.session, id: id)),
+        );
+        if (older.isLoading) return const ReplyQuote(loading: true);
+        source = older.asData?.value;
+      }
+      if (source == null || source.joined) return const ReplyQuote();
+      return ReplyQuote(
+        author:
+            names[source.sender == number ? null : source.sender] ??
+            source.author,
+        body: source.photoId == null ? source.body : 'Фото',
+      );
+    }
+
+    final draftQuote = replyTo == null || !active ? null : quote(ref, replyTo!);
     return Scaffold(
       appBar: AppBar(
         title: Text(header.value?.title ?? widget.title),
@@ -173,98 +204,100 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                   child: Column(
                     children: [
                       Expanded(
-                        child: ref
-                            .watch(
-                              groupHistoryProvider((
-                                session: widget.session,
-                                limit: limit,
-                              )),
-                            )
-                            .when(
-                              loading: () => const Center(
-                                child: CircularProgressIndicator(),
+                        child: history!.when(
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
+                          error: (_, _) => Center(
+                            child: TextButton(
+                              onPressed: () => ref.invalidate(
+                                groupHistoryProvider((
+                                  session: widget.session,
+                                  limit: limit,
+                                )),
                               ),
-                              error: (_, _) => Center(
-                                child: TextButton(
-                                  onPressed: () => ref.invalidate(
-                                    groupHistoryProvider((
-                                      session: widget.session,
-                                      limit: limit,
-                                    )),
-                                  ),
-                                  child: const Text('Повторить загрузку'),
-                                ),
-                              ),
-                              data: (posts) {
-                                if (posts.isEmpty) {
-                                  return const Center(
-                                    child: Text('Пока нет сообщений'),
+                              child: const Text('Повторить загрузку'),
+                            ),
+                          ),
+                          data: (posts) {
+                            if (posts.isEmpty) {
+                              return const Center(
+                                child: Text('Пока нет сообщений'),
+                              );
+                            }
+                            observe(entry, posts.first);
+                            return ListView.builder(
+                              reverse: true,
+                              controller: scroll,
+                              padding: const EdgeInsets.all(16),
+                              itemCount:
+                                  posts.length +
+                                  (posts.length == limit ? 1 : 0),
+                              itemBuilder: (_, i) {
+                                if (i == posts.length) {
+                                  return TextButton(
+                                    onPressed: () =>
+                                        setState(() => limit += 40),
+                                    child: const Text('Ранние сообщения'),
                                   );
                                 }
-                                observe(entry, posts.first);
-                                return ListView.builder(
-                                  reverse: true,
-                                  controller: scroll,
-                                  padding: const EdgeInsets.all(16),
-                                  itemCount:
-                                      posts.length +
-                                      (posts.length == limit ? 1 : 0),
-                                  itemBuilder: (_, i) {
-                                    if (i == posts.length) {
-                                      return TextButton(
-                                        onPressed: () =>
-                                            setState(() => limit += 40),
-                                        child: const Text('Ранние сообщения'),
-                                      );
-                                    }
-                                    final post = posts[i];
-                                    final mine = post.sender == number;
-                                    final author =
-                                        names[mine ? null : post.sender] ??
-                                        post.author;
-                                    if (post.joined) {
-                                      return Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 8,
-                                          horizontal: 16,
+                                final post = posts[i];
+                                final mine = post.sender == number;
+                                final author =
+                                    names[mine ? null : post.sender] ??
+                                    post.author;
+                                if (post.joined) {
+                                  return Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 8,
+                                      horizontal: 16,
+                                    ),
+                                    child: Text(
+                                      '${post.body} · $author',
+                                      textAlign: TextAlign.center,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  );
+                                }
+                                final at = post.sentAt?.toDate().toLocal();
+                                final status = at == null
+                                    ? MessageStatus.sending
+                                    : MessageStatus.sent;
+                                return MessageBubble(
+                                  text: post.body,
+                                  photoId: post.photoId,
+                                  quote: post.replyTo == null
+                                      ? null
+                                      : Consumer(
+                                          builder: (_, scope, _) =>
+                                              quote(scope, post.replyTo!),
                                         ),
-                                        child: Text(
-                                          '${post.body} · $author',
-                                          textAlign: TextAlign.center,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall,
-                                        ),
-                                      );
-                                    }
-                                    final at = post.sentAt?.toDate().toLocal();
-                                    final status = at == null
-                                        ? MessageStatus.sending
-                                        : MessageStatus.sent;
-                                    return MessageBubble(
-                                      text: post.body,
-                                      photoId: post.photoId,
-                                      onDelete: mine && at != null
-                                          ? () => ref
-                                                .read(
-                                                  directChatProvider.notifier,
-                                                )
-                                                .deleteMessage(
-                                                  post.id,
-                                                  group: widget.session.id,
-                                                )
-                                          : null,
-                                      time: at,
-                                      author: author,
-                                      mine: mine,
-                                      status: mine && post.photoId == null
-                                          ? status
-                                          : null,
-                                    );
-                                  },
+                                  onReply: !mine && !saving && at != null
+                                      ? () {
+                                          setState(() => replyTo = post.id);
+                                          focus.requestFocus();
+                                        }
+                                      : null,
+                                  onDelete: mine && at != null
+                                      ? () => ref
+                                            .read(directChatProvider.notifier)
+                                            .deleteMessage(
+                                              post.id,
+                                              group: widget.session.id,
+                                            )
+                                      : null,
+                                  time: at,
+                                  author: author,
+                                  mine: mine,
+                                  status: mine && post.photoId == null
+                                      ? status
+                                      : null,
                                 );
                               },
-                            ),
+                            );
+                          },
+                        ),
                       ),
                       const Divider(height: 1),
                       if (failure != null)
@@ -280,7 +313,14 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                       MessageComposer(
                         attachment: AttachPhoto(group: widget.session.id),
                         controller: text,
-                        sending: saving,
+                        focusNode: focus,
+                        reply: draftQuote,
+                        onCancelReply: saving
+                            ? null
+                            : () => setState(() => replyTo = null),
+                        sending:
+                            saving ||
+                            (replyTo != null && draftQuote?.body == null),
                         onSend: submit,
                       ),
                     ],

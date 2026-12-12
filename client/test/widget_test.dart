@@ -22,10 +22,15 @@ class RetryTransport extends DirectFake {
   }
 
   @override
-  Future<int> sendTo(int number, String token, String text) async {
+  Future<int> sendTo(
+    int number,
+    String token,
+    String text, {
+    String? replyTo,
+  }) async {
     tokens.add(token);
     if (tokens.length == 1) throw Exception('ack lost');
-    return super.sendTo(number, token, text);
+    return super.sendTo(number, token, text, replyTo: replyTo);
   }
 }
 
@@ -35,9 +40,14 @@ class SlowTransport extends DirectFake {
   @override
   Stream<ReceiptProgress> watchReceipts(int owner, int peer) => receipts.stream;
   @override
-  Future<int> sendTo(int number, String token, String text) async {
+  Future<int> sendTo(
+    int number,
+    String token,
+    String text, {
+    String? replyTo,
+  }) async {
     await allowSend.future;
-    return super.sendTo(number, token, text);
+    return super.sendTo(number, token, text, replyTo: replyTo);
   }
 
   bool holdHistory = true;

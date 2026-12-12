@@ -2,7 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'room_transport.dart';
 
-Message firebaseMessage(Map<String, dynamic> data) {
+Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
   final id = data['id'];
   final sender = data['sender'];
   final recipient = data['recipient'];
@@ -26,6 +26,8 @@ Message firebaseMessage(Map<String, dynamic> data) {
     recipient: recipient,
     token: data['token'] as String?,
     photoId: data['photoId'] as String?,
+    replyTo: data['replyTo'] as String?,
+    documentId: documentId,
   );
 }
 
@@ -38,6 +40,7 @@ bool sameMessages(List<Message> first, List<Message> second) {
         a.sender != b.sender ||
         a.recipient != b.recipient ||
         a.text != b.text ||
+        a.replyTo != b.replyTo ||
         !a.time.isAtSameMomentAs(b.time)) {
       return false;
     }

@@ -21,13 +21,25 @@ class MemoryGroups implements GroupStore {
   @override
   Future<void> markRead(GroupSession s, GroupPost post) async {}
   @override
-  Future<void> send(GroupSession s, String id, String body) async {
+  Stream<GroupPost?> source(GroupSession s, String id) => history(
+    s,
+    posts.length,
+  ).map((page) => page.where((p) => p.id == id).firstOrNull);
+
+  @override
+  Future<void> send(
+    GroupSession s,
+    String id,
+    String body, {
+    String? replyTo,
+  }) async {
     posts.insert(0, (
       id: id,
       sender: 100001,
       author: s.name,
       body: body,
       photoId: null,
+      replyTo: replyTo,
       joined: false,
       sentAt: Timestamp.now(),
     ));
@@ -176,6 +188,81 @@ Future<void> open(WidgetTester tester, MemoryGroups groups) async {
 }
 
 void main() {
+  testWidgets(
+    'reply to a member using the local name and hide a deleted quote',
+    (tester) async {
+      final groups = MemoryGroups();
+      final session = groups.session('group');
+      groups.records.add(GroupEntry(session.id, session: session));
+      groups.titles[session.id] = 'Кухня';
+      groups.posts.add((
+        id: 'source',
+        sender: 100002,
+        author: 'Михаил',
+        body: 'Во сколько?',
+        photoId: null,
+        replyTo: null,
+        joined: false,
+        sentAt: Timestamp(2, 0),
+      ));
+      await open(tester, groups);
+      await tester.tap(find.text('Кухня'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Ответить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Миша'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'В пять');
+      await tester.pump();
+      await tester.tap(find.text('Отправить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Во сколько?'), findsNWidgets(2));
+      expect(groups.posts.first.replyTo, 'source');
+      expect(find.text('В пять'), findsOneWidget);
+      expect(find.byTooltip('Отменить ответ'), findsNothing);
+      groups.posts.removeLast();
+      groups.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Во сколько?'), findsNothing);
+      expect(find.text('Сообщение недоступно'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await groups.changed.close();
+    },
+  );
+
+  testWidgets('a quote can refer to a photo outside the loaded group page', (
+    tester,
+  ) async {
+    final groups = MemoryGroups();
+    final session = groups.session('group');
+    groups.records.add(GroupEntry(session.id, session: session));
+    groups.titles[session.id] = 'Кухня';
+    groups.posts.add((
+      id: 'old',
+      sender: 100002,
+      author: 'Михаил',
+      body: 'old image',
+      joined: false,
+      photoId: 'photo',
+      replyTo: null,
+      sentAt: Timestamp(2, 0),
+    ));
+    for (var i = 1; i <= 39; i++) {
+      await groups.send(session, 'post$i', 'Текст $i');
+    }
+    await groups.send(session, 'last', 'Ответ на фото', replyTo: 'old');
+    await open(tester, groups);
+    await tester.tap(find.text('Кухня'));
+    await tester.pumpAndSettle();
+    expect(find.text('Фото'), findsOneWidget);
+    expect(find.text('Миша'), findsOneWidget);
+    groups.posts.removeLast();
+    groups.changed.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('Сообщение недоступно'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await groups.changed.close();
+  });
+
   test('removing the newest post does not roll the read cursor back', () {
     final entry = GroupEntry('group', readAt: Timestamp(3, 0), readId: 'b');
     GroupPost post(int second, String id) => (
@@ -185,6 +272,7 @@ void main() {
       body: 'Текст',
       joined: false,
       photoId: null,
+      replyTo: null,
       sentAt: Timestamp(second, 0),
     );
     expect(entry.hasRead(post(2, 'z')), isTrue);
@@ -234,6 +322,7 @@ void main() {
         author: 'Миша',
         body: 'Привет',
         photoId: null,
+        replyTo: null,
         joined: false,
         sentAt: Timestamp(2, 0),
       ));
@@ -253,6 +342,7 @@ void main() {
         author: 'Миша',
         body: 'Ещё одно',
         photoId: null,
+        replyTo: null,
         joined: false,
         sentAt: Timestamp(3, 0),
       ));
@@ -414,6 +504,7 @@ void main() {
       author: 'Абонент 100002',
       body: 'Привет',
       photoId: null,
+      replyTo: null,
       joined: false,
       sentAt: Timestamp.now(),
     ));
@@ -428,6 +519,7 @@ void main() {
       author: 'Я',
       body: 'Мой ответ',
       photoId: null,
+      replyTo: null,
       joined: false,
       sentAt: null,
     ));
@@ -476,6 +568,7 @@ void main() {
         author: 'Михаил',
         body: 'Приглашение принято',
         photoId: null,
+        replyTo: null,
         joined: true,
         sentAt: Timestamp.now(),
       ));
