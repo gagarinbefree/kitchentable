@@ -2,12 +2,47 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/main.dart';
+import 'package:kitchentable/message_bubble.dart';
 import 'package:kitchentable/room_transport.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/direct_fake.dart';
 
 void main() {
+  for (final mine in [true, false]) {
+    testWidgets('text and quote have five-pixel insets (mine=$mine)', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MessageBubble(
+              text: 'Хорошо',
+              author: mine ? 'Вы' : 'Анна',
+              time: DateTime(2026, 12, 13, 10, 45),
+              mine: mine,
+              status: null,
+              quote: const ReplyQuote(author: 'Саша', body: 'Встречаемся?'),
+            ),
+          ),
+        ),
+      );
+      final text = find.text('Хорошо');
+      final quote = find.byType(ReplyQuote);
+      final card = find
+          .ancestor(of: text, matching: find.byType(Container))
+          .first;
+      final citation = find.descendant(
+        of: quote,
+        matching: find.byType(Container),
+      );
+      for (final box in [card, citation]) {
+        expect(tester.widget<Container>(box).padding, const EdgeInsets.all(5));
+      }
+      expect(tester.getTopLeft(text).dy - tester.getBottomLeft(quote).dy, 5);
+    });
+  }
+
   testWidgets(
     'a recipient sees their own name above the quote and can reply to the reply',
     (tester) async {

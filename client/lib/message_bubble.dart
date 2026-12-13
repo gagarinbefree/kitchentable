@@ -50,7 +50,7 @@ class ReplyQuote extends StatelessWidget {
         color: ink.withValues(alpha: .08),
         border: Border(left: BorderSide(color: ink, width: 3)),
       ),
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+      padding: const EdgeInsets.all(5),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -159,9 +159,7 @@ class MessageBubble extends StatelessWidget {
           alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             margin: const EdgeInsets.only(bottom: 8),
-            padding: isPhoto
-                ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            padding: isPhoto ? EdgeInsets.zero : const EdgeInsets.all(5),
             decoration: isPhoto
                 ? null
                 : BoxDecoration(
@@ -224,7 +222,7 @@ class MessageBubble extends StatelessWidget {
                 const SizedBox(height: 3),
                 if (quote != null)
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 6),
+                    padding: const EdgeInsets.only(bottom: 5),
                     child: DefaultTextStyle.merge(
                       style: TextStyle(color: ink),
                       child: quote!,
