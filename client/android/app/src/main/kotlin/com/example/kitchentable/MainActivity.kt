@@ -53,6 +53,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
+        registerMessagingKeys(flutterEngine.dartExecutor.binaryMessenger, noBackupFilesDir)
         registerRoundPosters(flutterEngine.dartExecutor.binaryMessenger, cacheDir)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/app-check")
             .setMethodCallHandler { call, result ->

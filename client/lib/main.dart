@@ -10,6 +10,7 @@ import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
 import 'message_bubble.dart';
+import 'messaging_keys.dart';
 import 'photo_widgets.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
@@ -23,6 +24,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = SharedPreferencesAsync();
   final credential = await installationKey(prefs);
+  unawaited(prepareMessagingKey(credential));
   final appearance = await readAppearance(prefs);
   final profilePrefs = openProfilePreferences();
   final names = await readProfileNames(profilePrefs);

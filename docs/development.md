@@ -104,6 +104,14 @@ docker --context default run --rm --network host -e KT_TEST_APP_CHECK_TOKEN -v "
 
 ## GitHub Actions и production
 
+### Проверка ключей на клиенте
+
+При запуске KitchenTable готовит локальную пару X25519. Android защищает исходные 32 байта через Android Keystore, PWA использует Web Crypto и IndexedDB. На этом этапе клиент не публикует ключи и не шифрует переписку.
+
+На Windows после `flutter pub get` в `client` запустите из корня проекта `pwsh -File ci/test-web.ps1`. Скрипт проверяет ключи и IndexedDB в браузере в режиме JavaScript. Для Flutter 3.50.1 он исправляет разделители путей CanvasKit и селекторов тестов во временной копии Flutter Tools. Можно передать путь к браузеру через `-Chrome`. Для проверки других тестов используйте, например, `./ci/test-web.ps1 -Tests test/unit/reply_test.dart`.
+
+### Публикация
+
 До push проверяем изменения локально. CI на временных Ubuntu запускает только юнит-тесты Flutter/C#, анализ Dart, сборки Docker и APK. Интеграционные тесты и эмуляторы выполняются локально. PVS-Studio запускается локально из `D:\windows\PVS-Studio\`; Hawk отключён.
 
 Push в main собирает подписанный APK, отправляет проверенный образ в GHCR и разворачивает его по digest на `157.22.180.167`. Администратор устанавливает `deploy/compose.yaml` в `/opt/kitchentable/compose.yaml`. Nginx предоставляет API на `https://gagarinbefree.clodocd.com:9443`. После успешной проверки `/health` APK публикуется в GitHub Releases. При ошибке образ откатывается контроллером `deploy/apply.sh`.
