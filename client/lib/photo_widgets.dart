@@ -232,15 +232,14 @@ class PhotoTile extends ConsumerWidget {
     if (bytes != null) {
       return Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: mine && seconds != null
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           if (seconds != null)
-            SizedBox(
-              width: 220,
-              child: RoundPlayer(
-                key: ValueKey(id),
-                clip: (bytes: bytes, seconds: seconds),
-              ),
+            RoundPlayer(
+              key: ValueKey(id),
+              clip: (bytes: bytes, seconds: seconds),
             )
           else
             InkWell(

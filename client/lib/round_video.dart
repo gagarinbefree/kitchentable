@@ -217,7 +217,7 @@ class _RoundRecordingState extends State<RoundRecording>
                       : stopping
                       ? const CircularProgressIndicator()
                       : draft != null
-                      ? RoundPlayer(clip: draft)
+                      ? RoundPlayer(clip: draft, draft: true)
                       : recording
                       ? _Circle(
                           progress: elapsed / 60,
@@ -306,8 +306,9 @@ class _Circle extends StatelessWidget {
 }
 
 class RoundPlayer extends StatefulWidget {
-  const RoundPlayer({super.key, required this.clip});
+  const RoundPlayer({super.key, required this.clip, this.draft = false});
   final RoundClip clip;
+  final bool draft;
   @override
   State<RoundPlayer> createState() => _RoundPlayerState();
 }
@@ -388,63 +389,74 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
     final error = failed || video.failed;
     final progress = video.progress.clamp(0.0, 1.0);
     final duration = widget.clip.seconds;
-    return Tooltip(
-      message: playing ? 'Пауза' : 'Воспроизвести кружочек',
-      child: GestureDetector(
-        onTap: toggle,
-        behavior: HitTestBehavior.opaque,
-        child: _Circle(
-          progress: progress,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (video.ready && !error)
-                IgnorePointer(child: video.frame())
-              else
-                ColoredBox(
-                  color: Theme.of(context).colorScheme.primaryContainer,
-                ),
-              if (!playing)
-                Center(
-                  child: loading
-                      ? const CircularProgressIndicator()
-                      : DecoratedBox(
-                          decoration: const BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.black54,
+    final diameter = widget.draft ? 380.0 : 220.0;
+    final compact = !playing && !widget.draft;
+    return SizedBox.square(
+      dimension: playing ? diameter : diameter / 2,
+      child: Tooltip(
+        message: playing ? 'Пауза' : 'Воспроизвести кружочек',
+        child: GestureDetector(
+          onTap: toggle,
+          behavior: HitTestBehavior.opaque,
+          child: _Circle(
+            progress: progress,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                if (video.ready && !error)
+                  IgnorePointer(child: video.frame())
+                else
+                  ColoredBox(
+                    color: Theme.of(context).colorScheme.primaryContainer,
+                  ),
+                if (!playing)
+                  Center(
+                    child: loading
+                        ? const CircularProgressIndicator()
+                        : DecoratedBox(
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: Colors.black54,
+                            ),
+                            child: Icon(
+                              error ? Icons.refresh : Icons.play_arrow_rounded,
+                              size: compact ? 34 : 56,
+                              color: Colors.white,
+                            ),
                           ),
-                          child: Icon(
-                            error ? Icons.refresh : Icons.play_arrow_rounded,
-                            size: 56,
+                  ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: compact ? 9 : 18,
+                  child: Center(
+                    child: Container(
+                      color: Colors.black54,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          error
+                              ? 'Повторить'
+                              : _clock(
+                                  playing
+                                      ? (duration * (1 - progress)).ceil()
+                                      : duration,
+                                ),
+                          style: TextStyle(
                             color: Colors.white,
+                            fontSize: compact ? 11 : 14,
                           ),
                         ),
-                ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 18,
-                child: Center(
-                  child: Container(
-                    color: Colors.black54,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: Text(
-                      error
-                          ? 'Повторить'
-                          : _clock(
-                              playing
-                                  ? (duration * (1 - progress)).ceil()
-                                  : duration,
-                            ),
-                      style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

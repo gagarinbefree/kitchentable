@@ -111,6 +111,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));
       expect(find.byType(RoundPlayer), findsOneWidget);
+      expect(
+        tester.getSize(find.byTooltip('Воспроизвести кружочек')),
+        const Size.square(190),
+      );
       expect(recorder.closed, isTrue);
       expect(result, isNull);
       await tester.tap(find.text(cancel ? 'Отмена' : 'Отправить'));
@@ -209,6 +213,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ClipOval), findsWidgets);
     expect(find.text('0:09'), findsOneWidget);
-    expect(find.byTooltip('Воспроизвести кружочек'), findsOneWidget);
+    final preview = find.byTooltip('Воспроизвести кружочек');
+    expect(tester.getSize(preview), const Size.square(110));
+    final play = find.byIcon(Icons.play_arrow_rounded);
+    expect(
+      tester.getRect(play).bottom,
+      lessThan(tester.getRect(find.text('0:09')).top),
+    );
   });
 }
