@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
@@ -10,8 +11,6 @@ const unreadableMessage = 'Не удалось расшифровать сооб
 class MissingMessagingKey implements Exception {
   const MissingMessagingKey(this.number);
   final int number;
-  String get description =>
-      'У абонента $number пока нет ключа. Попросите его открыть обновлённое приложение.';
 }
 
 /// FlutterFire web can replace a Dart exception with a JavaScript wrapper.
@@ -53,7 +52,14 @@ final class SecureMessages {
   Future<SimplePublicKey> _peer(int number) =>
       _keys.putIfAbsent(number, () async {
         try {
-          final value = await _lookup(number);
+          final String? value;
+          try {
+            value = await Future.sync(() => _lookup(number))
+                .timeout(const Duration(seconds: 6));
+          } catch (_) {
+            // A web SDK error may cross the JS boundary as an opaque object.
+            throw MissingMessagingKey(number);
+          }
           if (value == null) throw MissingMessagingKey(number);
           final bytes = base64Decode(value);
           if (bytes.length != 32 || base64Encode(bytes) != value) {
@@ -110,9 +116,28 @@ final class SecureMessages {
       return unreadableMessage;
     }
   }
+}
 
-  // A repeat uses the original allocated id. Only a matching authenticated
-  // sender copy may satisfy a retry, even if the server has removed the text.
+/// Select a single representation per message. Only the absence of a local
+/// session or an unavailable peer key permits a plaintext send. Cryptographic
+/// and validation failures must never retry an existing packet as plaintext.
+extension OutgoingMessages on SecureMessages? {
+  Future<Map<String, String>> forSend(
+    MessageHeader header,
+    String text,
+    Set<int> peers,
+  ) async {
+    final secure = this;
+    if (secure != null) {
+      try {
+        return await secure.seal(header, text, peers);
+      } on MissingMessagingKey {
+        // A missing lookup isn't cached. The next send tries encryption again.
+      }
+    }
+    return {'body': text};
+  }
+
   Future<int> checkRetry(
     Map<String, dynamic> sent,
     int peer,
@@ -123,13 +148,19 @@ final class SecureMessages {
     if (id is! int || sent['recipient'] != peer || sent['replyTo'] != replyTo) {
       throw const FormatException('Conflicting message token');
     }
+    // A retry must use the original format, even after key availability changes.
+    if (sent['plain'] == true && sent['body'] == text) return id;
+    final secure = this;
+    if (secure == null || sent['plain'] == true) {
+      throw const FormatException('Conflicting message token');
+    }
     final header = MessageHeader.direct(
-      sender: cipher.number,
+      sender: secure.cipher.number,
       recipient: peer,
       id: '$id',
       replyTo: replyTo,
     );
-    if (await _open(header, sent['body']) != text) {
+    if (await secure._open(header, sent['body']) != text) {
       throw const FormatException('Conflicting message token');
     }
     return id;
@@ -139,8 +170,12 @@ final class SecureMessages {
     MessageHeader header,
     Map<String, dynamic> data,
     String text,
-  ) async =>
-      data['sender'] == header.sender &&
-      data['replyTo'] == header.replyTo &&
-      await _open(header, data['cipher']) == text;
+  ) async {
+    if (data['sender'] != header.sender || data['replyTo'] != header.replyTo) {
+      return false;
+    }
+    if (!data.containsKey('cipher')) return data['body'] == text;
+    final secure = this;
+    return secure != null && await secure._open(header, data['cipher']) == text;
+  }
 }

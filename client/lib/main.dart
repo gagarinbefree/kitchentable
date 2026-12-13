@@ -8,7 +8,6 @@ import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
 import 'message_bubble.dart';
-import 'secure_messages.dart';
 import 'photo_widgets.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
@@ -177,12 +176,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (_draft.text.trim() == text) _draft.clear();
       _lastDraft = null;
       _replyTo = null;
-    } on Exception catch (error) {
+    } on Exception {
       if (mounted) {
         setState(
-          () => _sendFailure = error is MissingMessagingKey
-              ? error.description
-              : 'Не удалось отправить. Попробуйте ещё раз.',
+          () => _sendFailure = 'Не удалось отправить. Попробуйте ещё раз.',
         );
       }
     } finally {

@@ -57,10 +57,16 @@ const sealed = sender => ({
   body: 'Обновите KitchenTable для чтения сообщения',
   cipher: JSON.stringify({v:1,boxes:{[sender]:'A'.repeat(56)}})
 });
-test('group rejects new plaintext, malformed packets and unencrypted previews', async () => {
+test('group accepts plain text but rejects malformed or mixed packets', async () => {
   const owner = db(alice);
   await create(owner);
-  for (const data of [{body:'plain'},{...sealed(alice),cipher:'invalid'}, {...sealed(alice),body:'leak'}]) {
+  const write = (body) => setDoc(doc(collection(owner,messages)), {
+    sender:alice,authorName:'Алиса',body,sentAt:serverTimestamp()
+  });
+  await assertSucceeds(write('plain'));
+  await assertFails(write('   '));
+  await assertFails(write('я'.repeat(16001)));
+  for (const data of [{body:'plain',cipher:null},{...sealed(alice),cipher:'invalid'}, {...sealed(alice),body:'leak'}]) {
     await assertFails(setDoc(doc(collection(owner,messages)), {
       sender:alice,authorName:'Алиса',sentAt:serverTimestamp(),...data
     }));

@@ -127,12 +127,36 @@ test('messaging keys are immutable, owner-published and readable only by contact
   await assertFails(updateDoc(mine,{key:'B'.repeat(42)+'E='}));
   await assertFails(deleteDoc(mine));
 });
-test('direct text requires matching encrypted copies and no plaintext', async () => {
+test('encrypted direct messages require matching ciphertext and a fixed placeholder', async () => {
   await assertFails(sendOnce(client(a), a, b, {body:'plain'}));
   await assertFails(sendOnce(client(a), a, b, {plain:'leak'}));
   await assertFails(sendOnce(client(a), a, b, {mirrorOverride:{cipher:packet(a,c)}}));
   await assertFails(sendOnce(client(a), a, b, {sentOverride:{body:'leak'}}));
   await assertFails(sendOnce(client(a), a, b, {body:packet(a,c)}));
+});
+test('direct plaintext is mirrored and retry-safe when key lookup is unavailable', async () => {
+  const source='12';
+  await environment.withSecurityRulesDisabled(async ctx=>{
+    await setDoc(doc(ctx.firestore(),messagePath(a,source)),{sender:b,recipient:a,body:'old'});
+    for(const id of [a,b]) await setDoc(doc(ctx.firestore(),'messagingKeys/'+id),{key:'B'.repeat(42)+'E='});
+  });
+  const options={clear:true,body:'Без ключа',replyTo:source};
+  await assertFails(sendOnce(client(a),a,b,{...options,mirrorOverride:{body:'changed'}}));
+  await assertFails(sendOnce(client(a),a,b,{...options,sentOverride:{body:'changed'}}));
+  await assertFails(sendOnce(client(a),a,b,{...options,body:' '}));
+  await assertFails(sendOnce(client(a),a,b,{...options,body:'я'.repeat(16001)}));
+  await assertFails(sendOnce(client(a),a,b,{...options,replyTo:'11'}));
+  await assertFails(sendOnce(client(a),a,b,{...options,partial:true}));
+  await assertFails(sendOnce(client(a),a,b,{sentOverride:{plain:true}}));
+  await assertSucceeds(sendOnce(client(a),a,b,options));
+  assert.equal(await sendOnce(client(a),a,b,options),1);
+  const copy=(await getDoc(doc(client(b),messagePath(b,1)))).data();
+  assert.equal(copy.body,options.body);
+  assert.equal(copy.replyTo,source);
+  assert.equal(copy.cipher,undefined);
+});
+test('legacy plaintext send without a retry format marker remains compatible', async () => {
+  await assertSucceeds(sendOnce(client(a),a,b,{clear:true,body:'hello',legacy:true}));
 });
 async function sendOnce(db, sender = a, recipient = b, options = {}) {
   return runTransaction(db, async transaction => {
@@ -146,10 +170,10 @@ async function sendOnce(db, sender = a, recipient = b, options = {}) {
     const id = state.data().lastId + 1;
     const body = options.body ?? packet(sender,recipient);
     const reply = options.replyTo === undefined ? {} : { replyTo: options.replyTo };
-    const data = { id, sender, recipient, body: options.plain ?? marker, cipher: body, token, sentAt: serverTimestamp(), ...reply };
+    const data = { id, sender, recipient, ...(options.clear ? {body} : {body: options.plain ?? marker, cipher: body}), token, sentAt: serverTimestamp(), ...reply };
     transaction.set(doc(db, 'system/messageCounter'), { lastId: id });
     transaction.set(doc(db, `messageCommits/${id}`), { sender, recipient, token });
-    transaction.set(request, { id, recipient, body, ...reply, ...options.sentOverride });
+    transaction.set(request, { id, recipient, body, ...(options.clear && !options.legacy ? {plain:true}:{}), ...reply, ...options.sentOverride });
     transaction.set(doc(db, messagePath(sender, id)), data);
     if (!options.partial) transaction.set(doc(db, messagePath(recipient, id)), {...data, ...options.mirrorOverride});
     transaction.update(doc(db, ownContact(recipient, sender)), { hidden: false });

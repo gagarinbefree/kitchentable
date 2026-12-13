@@ -334,7 +334,7 @@ class FirebaseGroups implements GroupStore {
     }
     final group = _groups.doc(session.id);
     final doc = group.collection('messages').doc(id);
-    final secure = await encryption.messages;
+    final secure = await encryption.forSending();
     final header = MessageHeader.group(
       sender: number,
       groupId: session.id,
@@ -368,11 +368,11 @@ class FirebaseGroups implements GroupStore {
         if (!peers.remove(number)) {
           throw const FormatException('Membership changed');
         }
-        final sealed = await secure.seal(header, body, peers);
+        final payload = await secure.forSend(header, body, peers);
         tx.set(doc, {
           'sender': number,
           'authorName': session.name,
-          ...sealed,
+          ...payload,
           'replyTo': ?replyTo,
           'sentAt': FieldValue.serverTimestamp(),
         });

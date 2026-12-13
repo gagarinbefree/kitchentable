@@ -27,7 +27,9 @@ final class FirebaseEncryption {
       final secure = SecureMessages(MessageCipher(number, pair), (peer) async {
         final snapshot = await _document(peer)
             .get(const GetOptions(source: Source.server));
-        return snapshot.data()?['key'] as String?;
+        if (!snapshot.exists) return null;
+        final key = snapshot.data()?['key'];
+        return key is String ? key : '';
       });
       final value = await secure.publicKey;
       final ref = _document(number);
@@ -49,11 +51,13 @@ final class FirebaseEncryption {
     }
   }
 
-  Future<void> publish() async {
+  Future<SecureMessages?> forSending() async {
+    if (_closed) throw const FormatException('Disconnected');
     try {
-      await messages;
+      return await messages.timeout(const Duration(seconds: 8));
     } on Exception {
-      // Allow calls and legacy history. A send must retry publication first.
+      if (_closed) rethrow;
+      return null;
     }
   }
 

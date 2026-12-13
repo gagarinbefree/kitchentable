@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
-import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
 import 'photo_widgets.dart';
@@ -85,13 +84,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       pendingDraft = null;
       replyTo = null;
       if (scroll.hasClients) scroll.jumpTo(0);
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
-        setState(
-          () => failure = error is MissingMessagingKey
-              ? error.description
-              : 'Не удалось отправить. Попробуйте ещё раз.',
-        );
+        setState(() => failure = 'Не удалось отправить. Попробуйте ещё раз.');
       }
     } finally {
       if (mounted) setState(() => saving = false);

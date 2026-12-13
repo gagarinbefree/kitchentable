@@ -133,7 +133,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     if (generation != _generation) return;
     _encryption?.close();
     _encryption = FirebaseEncryption(database, number, credential);
-    await encryption.publish();
+    await encryption.forSending();
     if (generation != _generation) return;
     void changed(Object? _) {
       if (generation == _generation) onMessage();
@@ -383,7 +383,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       throw const FormatException('Invalid message');
     }
     final subscriber = database.collection('subscribers').doc('$number');
-    final secure = await encryption.messages;
+    final secure = await encryption.forSending();
     final request = subscriber.collection('sent').doc(token);
     final counter = database.collection('system').doc('messageCounter');
     for (var attempt = 0; ; attempt++) {
@@ -403,7 +403,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
             }
             final id = (state.data()!['lastId'] as int) + 1;
             proposedId = id;
-            final sealed = await secure.seal(
+            final payload = await secure.forSend(
               MessageHeader.direct(
                 sender: number,
                 recipient: peer,
@@ -417,7 +417,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
               'id': id,
               'sender': number,
               'recipient': peer,
-              ...sealed,
+              ...payload,
               'replyTo': ?replyTo,
               'token': token,
               'sentAt': FieldValue.serverTimestamp(),
@@ -431,7 +431,8 @@ class FirebaseDirect implements DirectTransport, VideoWire {
             transaction.set(request, {
               'id': id,
               'recipient': peer,
-              'body': sealed['cipher'],
+              'body': payload['cipher'] ?? payload['body'],
+              if (!payload.containsKey('cipher')) 'plain': true,
               'replyTo': ?replyTo,
             });
             transaction.set(subscriber.collection('messages').doc('$id'), data);

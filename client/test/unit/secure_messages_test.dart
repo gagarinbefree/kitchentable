@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -92,26 +93,122 @@ void main() {
     );
   });
 
-  test('pending members are excluded and a missing active key blocks the entire send', () async {
-    directory.remove(3);
-    await expectLater(
-      alice.seal(group, text, {2, 3}),
-      throwsA(isA<MissingMessagingKey>()),
-    );
-    final data = await alice.seal(group, text, {2});
-    expect(await bob.display(group, data), text);
-    expect(await carol.display(group, data), unreadableMessage);
-    expect(await alice.display(group, await alice.seal(group, text, {})), text);
-    directory.remove(2);
-    final newSession = SecureMessages(
-      alice.cipher,
-      (id) async => directory[id],
-    );
-    await expectLater(
-      newSession.seal(direct, text, {2}),
-      throwsA(isA<MissingMessagingKey>()),
-    );
-  });
+  test(
+    'either or both keys absent sends plain and upgrades after publication',
+    () async {
+      final b = directory.remove(2)!;
+      final SecureMessages? noKey = null;
+      expect(await noKey.forSend(direct, text, {2}), {'body': text});
+      expect(await alice.forSend(direct, text, {2}), {'body': text});
+      directory[2] = b;
+      expect(await noKey.forSend(direct, text, {2}), {'body': text});
+      final packet = await alice.forSend(direct, text, {2});
+      expect(await bob.display(direct, packet), text);
+      expect(packet.containsKey('cipher'), isTrue);
+      expect(jsonEncode(packet), isNot(contains(text)));
+    },
+  );
+
+  test(
+    'network failure uses plaintext once and retries the lookup on next send',
+    () async {
+      var reads = 0;
+      final channel = SecureMessages(alice.cipher, (id) async {
+        if (++reads == 1) throw TimeoutException('unreachable');
+        return directory[id];
+      });
+      expect(await channel.forSend(direct, text, {2}), {'body': text});
+      final next = await channel.forSend(direct, text, {2});
+      expect(next.containsKey('cipher'), isTrue);
+      expect(await bob.display(direct, next), text);
+      expect(reads, 2);
+    },
+  );
+
+  test(
+    'one missing active group key uses a single readable post, then encrypts',
+    () async {
+      final saved = directory.remove(3)!;
+      final plain = await alice.forSend(group, text, {2, 3});
+      expect(plain, {'body': text});
+      expect(await carol.display(group, plain), text);
+      final stored = {...plain, 'sender': 1};
+      expect(await alice.matches(group, stored, text), isTrue);
+      expect(await alice.matches(group, stored, 'other'), isFalse);
+      directory[3] = saved;
+      final packet = await alice.forSend(group, text, {2, 3});
+      expect(packet.containsKey('cipher'), isTrue);
+      expect(await bob.display(group, packet), text);
+      expect(await carol.display(group, packet), text);
+      expect(await alice.matches(group, stored, text), isTrue);
+    },
+  );
+
+  test(
+    'plaintext retries stay idempotent after an upgrade and validate replies',
+    () async {
+      final sent = {
+        'id': 42,
+        'recipient': 2,
+        'body': text,
+        'plain': true,
+        'replyTo': '11',
+      };
+      final SecureMessages? noKey = null;
+      expect(await noKey.checkRetry(sent, 2, text, '11'), 42);
+      expect(await alice.checkRetry(sent, 2, text, '11'), 42);
+      await expectLater(
+        alice.checkRetry(sent, 2, text, '12'),
+        throwsFormatException,
+      );
+      await expectLater(
+        alice.checkRetry(sent, 2, 'different', '11'),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'a malformed key or encryption failure is not a network failure',
+    () async {
+      final invalid = SecureMessages(alice.cipher, (_) async => 'bad');
+      await expectLater(
+        invalid.forSend(direct, text, {2}),
+        throwsFormatException,
+      );
+      await expectLater(
+        alice.forSend(direct, 'x' * 32001, {2}),
+        throwsFormatException,
+      );
+    },
+  );
+
+  test(
+    'strict cipher excludes pending members and rejects incomplete audiences',
+    () async {
+      directory.remove(3);
+      await expectLater(
+        alice.seal(group, text, {2, 3}),
+        throwsA(isA<MissingMessagingKey>()),
+      );
+      final data = await alice.seal(group, text, {2});
+      expect(await bob.display(group, data), text);
+      expect(await carol.display(group, data), unreadableMessage);
+      expect(
+        await alice.display(group, await alice.seal(group, text, {})),
+        text,
+      );
+      directory.remove(2);
+      final newSession = SecureMessages(
+        alice.cipher,
+        (id) async => directory[id],
+      );
+      await expectLater(
+        newSession.seal(direct, text, {2}),
+        throwsA(isA<MissingMessagingKey>()),
+      );
+    },
+  );
 
   test(
     'legacy history is readable and damaged packets never use a supplied body',

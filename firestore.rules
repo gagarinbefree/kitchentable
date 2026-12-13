@@ -1,5 +1,6 @@
-// messagingKeys/{uid}: public X25519 key. Text messages carry a cipher string and a static fallback label.
-// sent.body contains only the encrypted packet. Historical records remain readable.
+// messagingKeys/{uid}: public X25519 key. Clients decide based on key availability.
+// Encrypted posts have a fixed body and cipher. Plain posts omit cipher.
+// sent.body mirrors the packet or plain text. Legacy plaintext records omit plain.
 // Numeric Firebase UID = preserved subscriber number. Subscribers read only their
 // own contacts/messages/sent records. QR hashes are unguessable bearer invitations;
 // owner pointers are private. Trusted services create contacts after QR approval or group admission.
@@ -70,14 +71,17 @@ service cloud.firestore {
       let box = boxFor('[1-9][0-9]{0,15}');
       return encryptedText(data, box + '(,' + box + ')*', 950000);
     }
+    function retryBody(data) {
+      return data.get('cipher', data.body);
+    }
     function validMessage(data) {
       return data.keys().hasOnly(['id', 'sender', 'recipient', 'body', 'cipher', 'token', 'sentAt', 'replyTo'])
         && (!('replyTo' in data) || (data.replyTo is string
           && data.replyTo.matches('^[0-9]{1,20}$') && incomingSource(data)))
-        && data.keys().hasAll(['id', 'sender', 'recipient', 'body', 'cipher', 'token', 'sentAt'])
+        && data.keys().hasAll(['id', 'sender', 'recipient', 'body', 'token', 'sentAt'])
         && data.id is int && data.id > 0 && data.sender is int && data.recipient is int
         && data.sender > 0 && data.recipient > 0 && data.sender != data.recipient
-        && directCipher(data)
+        && ('cipher' in data ? directCipher(data) : validText(data.body, 32000))
         && data.token is string && data.token.matches('^[0-9a-f-]{36}$')
         && data.sentAt == request.time;
     }
@@ -91,7 +95,7 @@ service cloud.firestore {
         && exists(contactPath(data.sender, data.recipient))
         && exists(contactPath(data.recipient, data.sender))
         && getAfter(sentPath(data.sender, data.token)).data.id == data.id
-        && getAfter(sentPath(data.sender, data.token)).data.body == data.cipher
+        && getAfter(sentPath(data.sender, data.token)).data.body == retryBody(data)
         && getAfter(sentPath(data.sender, data.token)).data.get('replyTo', '') == data.get('replyTo', '')
         && getAfter(messagePath(data.sender, data.id)).data == data
         && getAfter(messagePath(data.recipient, data.id)).data == data;
@@ -184,7 +188,7 @@ service cloud.firestore {
     match /subscribers/{owner}/sent/{token} {
       allow get: if own(owner);
       allow create: if own(owner)
-        && request.resource.data.keys().hasOnly(['id', 'recipient', 'body', 'replyTo'])
+        && request.resource.data.keys().hasOnly(['id', 'recipient', 'body', 'replyTo', 'plain'])
         && (!('replyTo' in request.resource.data) || (request.resource.data.replyTo is string
           && request.resource.data.replyTo.matches('^[0-9]{1,20}$')))
         && request.resource.data.keys().hasAll(['id', 'recipient', 'body'])
@@ -194,7 +198,9 @@ service cloud.firestore {
         && getAfter(commitPath(request.resource.data.id)).data.token == token
         && getAfter(counterPath()).data.lastId == request.resource.data.id
         && getAfter(commitPath(request.resource.data.id)).data.recipient == request.resource.data.recipient
-        && getAfter(messagePath(me(), request.resource.data.id)).data.cipher == request.resource.data.body;
+        && (!('plain' in request.resource.data) || (request.resource.data.plain == true
+          && !('cipher' in getAfter(messagePath(me(), request.resource.data.id)).data)))
+        && retryBody(getAfter(messagePath(me(), request.resource.data.id)).data) == request.resource.data.body;
     }
     match /messageCommits/{id} {
       allow create: if signedIn()
@@ -215,7 +221,7 @@ service cloud.firestore {
         && getAfter(commitPath(request.resource.data.lastId)).data.sender == me()
         && !exists(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token))
         && getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.id == request.resource.data.lastId
-        && getAfter(messagePath(me(), request.resource.data.lastId)).data.cipher ==
+        && retryBody(getAfter(messagePath(me(), request.resource.data.lastId)).data) ==
            getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.body;
     }
 
@@ -228,7 +234,7 @@ service cloud.firestore {
     function groupOwner(group) {
       return signedIn() && get(groupPath(group)).data.owner == me();
     }
-    function groupText(value, maxBytes) {
+    function validText(value, maxBytes) {
       return value is string && value.toUtf8().size() <= maxBytes && value.matches('(?s).*\\S.*');
     }
 
@@ -241,7 +247,7 @@ service cloud.firestore {
       function validGroup(data) {
         return data.keys().hasOnly(['owner', 'firstGuest', 'title', 'createdAt', 'lastAdmission'])
           && data.firstGuest is int && data.firstGuest > 0
-          && data.owner is int && data.owner > 0 && groupText(data.title, 256)
+          && data.owner is int && data.owner > 0 && validText(data.title, 256)
           && data.createdAt is timestamp;
       }
       function myMembership() {
@@ -271,7 +277,7 @@ service cloud.firestore {
       match /groupMembers/{entry} {
         function active(data) {
           return data.number is int && data.number > 0 && string(data.number) == entry
-            && data.state == 'active' && groupText(data.displayName, 256) && data.joinedAt == request.time;
+            && data.state == 'active' && validText(data.displayName, 256) && data.joinedAt == request.time;
         }
         function visibleContacts(owner, guest) {
           return get(contactPath(owner, guest)).data.hidden == false
@@ -341,7 +347,7 @@ service cloud.firestore {
             && data.sender == me() && author.state == 'active' && data.authorName == author.displayName
             && data.sentAt == request.time
             && ((data.keys().hasOnly(['sender', 'authorName', 'body', 'cipher', 'sentAt', 'replyTo'])
-                && groupCipher(data)
+                && ('cipher' in data ? groupCipher(data) : validText(data.body, 32000))
                 && (!('replyTo' in data) || (data.replyTo is string
                   && data.replyTo.matches('^([A-Za-z0-9]{20}|[0-9a-f-]{36})$')
                   && visibleSource(data.replyTo, author))))
