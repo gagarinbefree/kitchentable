@@ -2,7 +2,11 @@
 # Run the JS test harness with URL paths without modifying the installed SDK.
 [CmdletBinding()]
 param(
-    [string[]] $Tests = @('test/messaging_keys_browser_test.dart', 'test/unit/messaging_keys_test.dart'),
+    [string[]] $Tests = @(
+        'test/messaging_keys_browser_test.dart',
+        'test/unit/messaging_keys_test.dart',
+        'test/unit/message_cipher_test.dart'
+    ),
     [string] $FlutterRoot = $env:FLUTTER_ROOT,
     [string] $Chrome = $env:CHROME_EXECUTABLE
 )
