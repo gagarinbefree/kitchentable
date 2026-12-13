@@ -159,7 +159,9 @@ class MessageBubble extends StatelessWidget {
           alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
           child: Container(
             margin: const EdgeInsets.only(bottom: 8),
-            padding: isPhoto ? EdgeInsets.zero : const EdgeInsets.all(5),
+            padding: isPhoto
+                ? EdgeInsets.zero
+                : const EdgeInsets.fromLTRB(5, 0, 5, 5),
             decoration: isPhoto
                 ? null
                 : BoxDecoration(
@@ -179,47 +181,47 @@ class MessageBubble extends StatelessWidget {
               children: [
                 Row(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Flexible(
-                      child: Text(
-                        label,
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: ink),
+                      child: Padding(
+                        // The frame contributes one pixel to the top inset.
+                        padding: EdgeInsets.only(
+                          top: isPhoto ? 5 : 4,
+                          bottom: 5,
+                        ),
+                        child: Text(
+                          label,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: ink),
+                        ),
                       ),
                     ),
-                    if (status != null) ...[
-                      const SizedBox(width: 4),
-                      _StatusIcon(status: status!, ink: ink),
-                    ],
-                    if (!mine && onReply != null)
-                      IconButton(
-                        tooltip: 'Ответить',
-                        onPressed: onReply,
-                        color: ink,
-                        iconSize: 19,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 36,
-                          height: 36,
-                        ),
-                        icon: const Icon(Icons.reply),
+                    if (status != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 4, top: 4),
+                        child: _StatusIcon(status: status!, ink: ink),
                       ),
-                    if (mine && onDelete != null)
+                    if (mine ? onDelete != null : onReply != null)
                       IconButton(
-                        tooltip: 'Удалить сообщение',
-                        onPressed: () => confirmDeletion(context),
+                        tooltip: mine ? 'Удалить сообщение' : 'Ответить',
+                        onPressed: mine
+                            ? () => confirmDeletion(context)
+                            : onReply,
                         color: ink,
-                        iconSize: 18,
+                        iconSize: mine ? 18 : 19,
                         padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
+                        style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        icon: const Icon(Icons.more_vert),
+                        constraints: const BoxConstraints.tightFor(
+                          width: 44,
+                          height: 25,
+                        ),
+                        icon: Icon(mine ? Icons.more_vert : Icons.reply),
                       ),
                   ],
                 ),
-                const SizedBox(height: 3),
                 if (quote != null)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 5),

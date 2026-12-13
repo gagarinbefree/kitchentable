@@ -4,43 +4,61 @@ import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/message_bubble.dart';
 import 'package:kitchentable/room_transport.dart';
+import 'package:kitchentable/spectrum_theme.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/direct_fake.dart';
 
 void main() {
   for (final mine in [true, false]) {
-    testWidgets('text and quote have five-pixel insets (mine=$mine)', (
-      tester,
-    ) async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: MessageBubble(
-              text: 'Хорошо',
-              author: mine ? 'Вы' : 'Анна',
-              time: DateTime(2026, 12, 13, 10, 45),
-              mine: mine,
-              status: null,
-              quote: const ReplyQuote(author: 'Саша', body: 'Встречаемся?'),
+    for (final reply in [true, false]) {
+      testWidgets('five-pixel message insets (mine=$mine, reply=$reply)', (
+        tester,
+      ) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: spectrumBlack,
+            home: Scaffold(
+              body: MessageBubble(
+                text: 'Хорошо',
+                author: mine ? 'Вы' : 'Анна',
+                time: DateTime(2026, 12, 13, 10, 45),
+                mine: mine,
+                status: mine ? MessageStatus.read : null,
+                onReply: mine ? null : () {},
+                onDelete: mine ? () async {} : null,
+                quote: reply
+                    ? const ReplyQuote(author: 'Саша', body: 'Встречаемся?')
+                    : null,
+              ),
             ),
           ),
-        ),
-      );
-      final text = find.text('Хорошо');
-      final quote = find.byType(ReplyQuote);
-      final card = find
-          .ancestor(of: text, matching: find.byType(Container))
-          .first;
-      final citation = find.descendant(
-        of: quote,
-        matching: find.byType(Container),
-      );
-      for (final box in [card, citation]) {
-        expect(tester.widget<Container>(box).padding, const EdgeInsets.all(5));
-      }
-      expect(tester.getTopLeft(text).dy - tester.getBottomLeft(quote).dy, 5);
-    });
+        );
+        final text = find.text('Хорошо');
+        final quote = find.byType(ReplyQuote);
+        final card = find
+            .ancestor(of: text, matching: find.byType(DecoratedBox))
+            .first;
+        final header = find.text(mine ? 'Вы · 10:45' : 'Анна · 10:45');
+        final bounds = tester.getRect(card);
+        expect(tester.getRect(header).top - bounds.top, 5);
+        expect(
+          tester.getRect(reply ? quote : text).top -
+              tester.getRect(header).bottom,
+          5,
+        );
+        if (reply) {
+          expect(
+            tester.getRect(find.text('Саша')).top - tester.getRect(quote).top,
+            5,
+          );
+          expect(
+            tester.getTopLeft(text).dy - tester.getBottomLeft(quote).dy,
+            5,
+          );
+        }
+      });
+    }
   }
 
   testWidgets(
