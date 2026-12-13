@@ -403,12 +403,15 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                if (video.ready && !error)
+                ColoredBox(
+                  color: Theme.of(context).colorScheme.primaryContainer,
+                ),
+                if (video.ready &&
+                    !error &&
+                    (playing || (progress > 0 && progress < 1)))
                   IgnorePointer(child: video.frame())
-                else
-                  ColoredBox(
-                    color: Theme.of(context).colorScheme.primaryContainer,
-                  ),
+                else if (video.poster case final image?)
+                  Image.memory(image, fit: BoxFit.cover, gaplessPlayback: true),
                 if (!playing)
                   Center(
                     child: loading

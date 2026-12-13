@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:material_ui/material_ui.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:video_player/video_player.dart';
@@ -15,6 +17,20 @@ class RoundPlayback extends ChangeNotifier {
   VideoPlayerController? _video;
   File? _file;
   bool _closed = false;
+  Uint8List? poster;
+  Future<void> _extractPoster(File file) async {
+    try {
+      final image = await const MethodChannel('kitchentable/round-poster')
+          .invokeMethod<Uint8List>('extract', file.path);
+      if (!_closed && image != null) {
+        poster = image;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Keep the fallback cover if the device cannot extract a frame.
+    }
+  }
+
   bool get playing => _video?.value.isPlaying ?? false;
   bool get failed => _video?.value.hasError ?? false;
   bool get ready => _video?.value.isInitialized ?? false;
@@ -32,6 +48,7 @@ class RoundPlayback extends ChangeNotifier {
     try {
       await file.writeAsBytes(bytes);
       if (_closed) return;
+      unawaited(_extractPoster(file));
       final video = VideoPlayerController.file(file);
       _video = video;
       await video.initialize();
