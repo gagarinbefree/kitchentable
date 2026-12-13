@@ -1,5 +1,3 @@
-import 'dart:math' show max;
-
 import 'package:material_ui/material_ui.dart';
 
 class MessageComposer extends StatelessWidget {
@@ -25,74 +23,65 @@ class MessageComposer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final textStyle = Theme.of(context).textTheme.bodyLarge!;
-    final lineHeight =
-        MediaQuery.textScalerOf(context).scale(textStyle.fontSize!) *
-        (textStyle.height ?? 1.0);
-    final composerHeight = max(40.0, lineHeight + 8);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: maxWidth),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (reply != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  children: [
-                    Expanded(child: reply!),
-                    IconButton(
-                      tooltip: 'Отменить ответ',
-                      onPressed: onCancelReply,
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              ),
-            Row(
-              children: [
-                if (reply == null) ?attachment,
-                Expanded(
-                  child: TextField(
-                    controller: controller,
-                    focusNode: focusNode,
-                    textAlignVertical: TextAlignVertical.center,
-                    decoration: InputDecoration(
-                      constraints: BoxConstraints.tightFor(
-                        height: composerHeight,
-                      ),
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                      ),
-                      hintText: 'Сообщение',
-                      border: const OutlineInputBorder(),
-                      counterText: '',
-                    ),
-                    expands: true,
-                    maxLines: null,
-                    maxLength: 2000,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (reply != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  Expanded(child: reply!),
+                  IconButton(
+                    tooltip: 'Отменить ответ',
+                    onPressed: onCancelReply,
+                    icon: const Icon(Icons.close),
                   ),
-                ),
-                const SizedBox(width: 8),
-                ValueListenableBuilder<TextEditingValue>(
+                ],
+              ),
+            ),
+          TextField(
+            controller: controller,
+            focusNode: focusNode,
+            decoration: const InputDecoration(
+              isDense: true,
+              contentPadding: EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 10,
+              ),
+              hintText: 'Сообщение',
+              border: OutlineInputBorder(),
+              counterText: '',
+            ),
+            minLines: 1,
+            maxLines: 4,
+            maxLength: 2000,
+          ),
+          const SizedBox(height: 4),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              if (reply == null && attachment != null)
+                attachment!
+              else
+                const SizedBox.shrink(),
+              Flexible(
+                child: ValueListenableBuilder<TextEditingValue>(
                   valueListenable: controller,
                   builder: (context, value, _) => FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: Size(64, composerHeight),
-                    ),
                     onPressed: value.text.trim().isEmpty || sending
                         ? null
                         : onSend,
                     child: const Text('Отправить'),
                   ),
                 ),
-              ],
-            ),
-          ],
-        ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

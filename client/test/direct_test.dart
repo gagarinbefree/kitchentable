@@ -86,8 +86,19 @@ void main() {
           tester.element(find.byType(EditableText)),
         )!;
         final bounds = outline.localToGlobal(Offset.zero) & outline.size;
-        expect(bounds.top, closeTo(tester.getRect(button).top, 0.01));
-        expect(bounds.bottom, closeTo(tester.getRect(button).bottom, 0.01));
+        final send = tester.getRect(button);
+        final paperclip = tester.getRect(
+          find.widgetWithIcon(IconButton, Icons.attach_file),
+        );
+        final camera = tester.getRect(
+          find.widgetWithIcon(IconButton, Icons.video_camera_front_outlined),
+        );
+        expect(bounds.bottom, lessThan(send.top));
+        expect(bounds.left, closeTo(paperclip.left, 0.01));
+        expect(bounds.right, closeTo(send.right, 0.01));
+        expect(paperclip.right, lessThanOrEqualTo(camera.left));
+        expect(camera.right, lessThan(send.left));
+        expect(camera.center.dy, closeTo(send.center.dy, 0.01));
       }
 
       expectAlignedComposer();
