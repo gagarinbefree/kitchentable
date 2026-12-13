@@ -11,6 +11,7 @@ import 'chat.dart';
 import 'firebase_transport.dart';
 import 'firebase_encryption.dart';
 import 'message_cipher.dart';
+import 'secure_messages.dart';
 
 class GroupEntry {
   const GroupEntry(
@@ -342,7 +343,9 @@ class FirebaseGroups implements GroupStore {
     );
     final members = group.collection('groupMembers');
     try {
-      await database.runTransaction((tx) async {
+      await encryptedWrite<void, Transaction>(database.runTransaction<void>, (
+        tx,
+      ) async {
         // A join updates the group document. A removal changes a member doc.
         // Either invalidates this snapshot before a stale send can commit.
         await tx.get(group);

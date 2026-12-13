@@ -14,6 +14,30 @@ class MissingMessagingKey implements Exception {
       'У абонента $number пока нет ключа. Попросите его открыть обновлённое приложение.';
 }
 
+/// FlutterFire web can replace a Dart exception with a JavaScript wrapper.
+/// Preserve the reason for the last failed attempt, without changing retries.
+Future<T> encryptedWrite<T, Tx>(
+  Future<T> Function(Future<T> Function(Tx)) run,
+  Future<T> Function(Tx) write,
+) async {
+  Exception? failure;
+  try {
+    return await run((tx) async {
+      failure = null;
+      try {
+        return await write(tx);
+      } on Exception catch (error) {
+        failure = error;
+        rethrow;
+      }
+    });
+  } catch (error, stack) {
+    final cause = failure;
+    if (cause != null) Error.throwWithStackTrace(cause, stack);
+    rethrow;
+  }
+}
+
 /// Keys are write-once in Firestore. Only successful lookups live for the
 /// connection. Failed and missing reads must be retried after a peer upgrades.
 final class SecureMessages {

@@ -14,6 +14,7 @@ import 'package:http/http.dart' as http;
 import 'firebase_contacts.dart';
 import 'firebase_encryption.dart';
 import 'message_cipher.dart';
+import 'secure_messages.dart';
 import 'firebase_identity.dart';
 import 'firebase_history.dart';
 import 'firebase_calls.dart';
@@ -388,61 +389,64 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     for (var attempt = 0; ; attempt++) {
       int? proposedId;
       try {
-        return await database.runTransaction((transaction) async {
-          final previous = await transaction.get(request);
-          if (previous.exists) {
-            return secure.checkRetry(previous.data()!, peer, body, replyTo);
-          }
-          final first = await transaction.get(_contact(number, peer));
-          final state = await transaction.get(counter);
-          if (!first.exists || !state.exists) {
-            throw const FormatException('Contact required');
-          }
-          final id = (state.data()!['lastId'] as int) + 1;
-          proposedId = id;
-          final sealed = await secure.seal(
-            MessageHeader.direct(
-              sender: number,
-              recipient: peer,
-              id: '$id',
-              replyTo: replyTo,
-            ),
-            body,
-            {peer},
-          );
-          final data = {
-            'id': id,
-            'sender': number,
-            'recipient': peer,
-            ...sealed,
-            'replyTo': ?replyTo,
-            'token': token,
-            'sentAt': FieldValue.serverTimestamp(),
-          };
-          transaction.set(counter, {'lastId': id});
-          transaction.set(database.collection('messageCommits').doc('$id'), {
-            'sender': number,
-            'recipient': peer,
-            'token': token,
-          });
-          transaction.set(request, {
-            'id': id,
-            'recipient': peer,
-            'body': sealed['cipher'],
-            'replyTo': ?replyTo,
-          });
-          transaction.set(subscriber.collection('messages').doc('$id'), data);
-          transaction.set(
-            database
-                .collection('subscribers')
-                .doc('$peer')
-                .collection('messages')
-                .doc('$id'),
-            data,
-          );
-          transaction.update(_contact(peer, number), {'hidden': false});
-          return id;
-        });
+        return await encryptedWrite<int, Transaction>(
+          database.runTransaction<int>,
+          (transaction) async {
+            final previous = await transaction.get(request);
+            if (previous.exists) {
+              return secure.checkRetry(previous.data()!, peer, body, replyTo);
+            }
+            final first = await transaction.get(_contact(number, peer));
+            final state = await transaction.get(counter);
+            if (!first.exists || !state.exists) {
+              throw const FormatException('Contact required');
+            }
+            final id = (state.data()!['lastId'] as int) + 1;
+            proposedId = id;
+            final sealed = await secure.seal(
+              MessageHeader.direct(
+                sender: number,
+                recipient: peer,
+                id: '$id',
+                replyTo: replyTo,
+              ),
+              body,
+              {peer},
+            );
+            final data = {
+              'id': id,
+              'sender': number,
+              'recipient': peer,
+              ...sealed,
+              'replyTo': ?replyTo,
+              'token': token,
+              'sentAt': FieldValue.serverTimestamp(),
+            };
+            transaction.set(counter, {'lastId': id});
+            transaction.set(database.collection('messageCommits').doc('$id'), {
+              'sender': number,
+              'recipient': peer,
+              'token': token,
+            });
+            transaction.set(request, {
+              'id': id,
+              'recipient': peer,
+              'body': sealed['cipher'],
+              'replyTo': ?replyTo,
+            });
+            transaction.set(subscriber.collection('messages').doc('$id'), data);
+            transaction.set(
+              database
+                  .collection('subscribers')
+                  .doc('$peer')
+                  .collection('messages')
+                  .doc('$id'),
+              data,
+            );
+            transaction.update(_contact(peer, number), {'hidden': false});
+            return id;
+          },
+        );
       } on FirebaseException catch (error) {
         if (error.code != 'permission-denied' || attempt == 4) rethrow;
         final previous = await request.get(

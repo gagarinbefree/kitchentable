@@ -18,6 +18,30 @@ void main() {
   const group = MessageHeader.group(sender: 1, groupId: 'group', id: 'post');
   const text = 'Секретное сообщение';
 
+  test(
+    'preserves missing keys when a web transaction wraps Dart errors',
+    () async {
+      Future<int> web(Future<int> Function(int) write) async {
+        try {
+          return await write(42);
+        } catch (_) {
+          throw Object();
+        }
+      }
+
+      await expectLater(
+        encryptedWrite<int, int>(
+          web,
+          (_) async => throw const MissingMessagingKey(2),
+        ),
+        throwsA(
+          isA<MissingMessagingKey>().having((e) => e.number, 'number', 2),
+        ),
+      );
+      expect(await encryptedWrite<int, int>(web, (id) async => id), 42);
+    },
+  );
+
   setUp(() async {
     directory = {};
     Future<SecureMessages> installation(int number) async {
