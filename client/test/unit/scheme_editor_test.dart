@@ -80,6 +80,7 @@ void main() {
       'Fira Code',
       'IBM Plex Mono',
       'Roboto Mono',
+      'Roboto',
       'Source Code Pro',
       'Martian Mono',
     ]) {
@@ -137,11 +138,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(preview().textTheme.titleLarge!.fontFamily, generated);
     await tap('Шрифт');
-    await tap('JetBrains Mono');
+    await tap('Roboto');
+    expect(preview().textTheme.bodyMedium!.fontFamily, 'Roboto');
     await tester.enterText(find.byType(TextField), 'Ночь');
     await tap('Сохранить и применить');
     expect((await readAppearance(prefs)).custom!.name, 'Ночь');
-    expect(applied().textTheme.bodyLarge!.fontFamily, 'JetBrains Mono');
+    expect(applied().textTheme.bodyLarge!.fontFamily, 'Roboto');
+    await launch();
+    expect(applied().textTheme.bodyMedium!.fontFamily, 'Roboto');
     await tester.tap(find.byTooltip('Редактировать схему'));
     await tester.pumpAndSettle();
     await tap('Удалить схему');

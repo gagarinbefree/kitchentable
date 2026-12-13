@@ -107,6 +107,9 @@ flutter:
     - family: Roboto Mono
       fonts:
         - asset: assets/fonts/robotomono/RobotoMono.ttf
+    - family: Roboto
+      fonts:
+        - asset: assets/fonts/roboto/Roboto.ttf
     - family: Source Code Pro
       fonts:
         - asset: assets/fonts/sourcecodepro/SourceCodePro.ttf

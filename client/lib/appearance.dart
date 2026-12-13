@@ -29,6 +29,7 @@ enum SchemeFont {
   firaCode('Fira Code'),
   ibmPlexMono('IBM Plex Mono'),
   robotoMono('Roboto Mono'),
+  roboto('Roboto'),
   sourceCodePro('Source Code Pro'),
   martianMono('Martian Mono');
 
