@@ -136,7 +136,7 @@ void main() {
         expect(await disk.read('video-$id'), bytes);
         expect(await disk.read('image-$id'), isNull);
         await expectLater(
-          sync.enqueue(bytes, peer: 18, roundSeconds: 61),
+          sync.enqueue(bytes, peer: 18, roundSeconds: 31),
           throwsFormatException,
         );
       }
@@ -172,7 +172,10 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('camera'), findsOneWidget);
-      await tester.pump(Duration(seconds: cancel ? 2 : 60));
+      expect(find.textContaining('/ 0:30'), findsOneWidget);
+      await tester.pump(Duration(seconds: cancel ? 2 : 29));
+      expect(recorder.closed, isFalse);
+      if (!cancel) await tester.pump(const Duration(seconds: 1));
       if (cancel) await tester.tap(find.byTooltip('Остановить запись'));
       // Platform video decoding is asynchronous. The draft can be discarded
       // or sent as soon as its bytes are available.
@@ -189,7 +192,7 @@ void main() {
       await tester.pumpAndSettle();
       if (cancel) expect(result, isNull);
     }
-    expect(result!.seconds, 60);
+    expect(result!.seconds, 30);
     expect(result!.bytes, [1, 2, 3]);
   });
 

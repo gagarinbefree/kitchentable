@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:image_size_getter/image_size_getter.dart';
 
+const maxRoundSeconds = 30;
 const maxPhotoSize = 10 * 1024 * 1024;
 
 void validatePhoto(Uint8List bytes) {

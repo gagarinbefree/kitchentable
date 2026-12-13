@@ -103,10 +103,10 @@ public class PhotoDeliveryTests
             using var author = await Device(sender, android);
             (await author.PutAsync(nextUrl + query + "&offset=0", new ByteArrayContent(bytes))).EnsureSuccessStatusCode();
             var publish = nextUrl + "/publish" + query + "&sha256=" + hash;
-            Assert.Equal(HttpStatusCode.BadRequest, (await author.PostAsync(publish + "&roundSeconds=61", null)).StatusCode);
-            (await author.PostAsync(publish + "&roundSeconds=7", null)).EnsureSuccessStatusCode();
+            Assert.Equal(HttpStatusCode.BadRequest, (await author.PostAsync(publish + "&roundSeconds=31", null)).StatusCode);
+            (await author.PostAsync(publish + "&roundSeconds=30", null)).EnsureSuccessStatusCode();
             var video = await db.Document($"subscribers/{recipient}/messages/2").GetSnapshotAsync();
-            Assert.Equal(7, video.GetValue<long>("roundSeconds"));
+            Assert.Equal(30, video.GetValue<long>("roundSeconds"));
             Assert.Equal("Видеокружок", video.GetValue<string>("body"));
             Assert.Equal(bytes, await to.GetByteArrayAsync(nextUrl + "?offset=0"));
             var deletion = new { id = "2" };

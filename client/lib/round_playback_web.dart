@@ -133,8 +133,9 @@ class RoundPlayback extends ChangeNotifier {
       _listeners.add(events.listen((_) => notifyListeners()));
     }
     _video.src = _url!;
-    if (bytes.length >= 512)
+    if (bytes.length >= 512) {
       unawaited(_extractPoster(_url!, type == 'video/webm'));
+    }
   }
 
   Widget frame() => HtmlElementView.fromTagName(

@@ -68,7 +68,7 @@ public static class PhotoEndpoints
     {
         var owner = Owner(http);
         var target = new PhotoTarget(peer, group);
-        if (roundSeconds is < 1 or > 60) return Results.BadRequest();
+        if (roundSeconds is < 1 or > 30) return Results.BadRequest();
         if (!target.Valid(owner) || size is <= 0 or > PhotoFiles.MaxSize || sha256.Length != 64 || !sha256.All(char.IsAsciiHexDigit))
             return Results.BadRequest();
         var gate = disk.Gate(id);

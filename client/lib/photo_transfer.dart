@@ -164,8 +164,11 @@ class PhotoSync extends ChangeNotifier {
     String? group,
     int? roundSeconds,
   }) async {
-    if (roundSeconds != null && (roundSeconds < 1 || roundSeconds > 60)) {
-      throw const FormatException('Кружочек должен длиться до минуты');
+    if (roundSeconds != null &&
+        (roundSeconds < 1 || roundSeconds > maxRoundSeconds)) {
+      throw const FormatException(
+        'Кружочек должен длиться до $maxRoundSeconds секунд',
+      );
     }
     if (bytes.isEmpty || bytes.length > maxPhotoSize) {
       throw const FormatException('Прикрепите файл размером до 10 МБ');

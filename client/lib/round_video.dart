@@ -136,8 +136,8 @@ class _RoundRecordingState extends State<RoundRecording>
       if (!mounted || closed) return;
       setState(() => recording = true);
       timer = Timer.periodic(const Duration(seconds: 1), (t) {
-        setState(() => elapsed = math.min(t.tick, 60));
-        if (elapsed >= 60) _finish();
+        setState(() => elapsed = math.min(t.tick, maxRoundSeconds));
+        if (elapsed >= maxRoundSeconds) _finish();
       });
     } catch (e) {
       await _close();
@@ -220,7 +220,7 @@ class _RoundRecordingState extends State<RoundRecording>
                       ? RoundPlayer(clip: draft, draft: true)
                       : recording
                       ? _Circle(
-                          progress: elapsed / 60,
+                          progress: elapsed / maxRoundSeconds,
                           child: widget.recorder.preview(),
                         )
                       : const CircularProgressIndicator(),
@@ -237,7 +237,7 @@ class _RoundRecordingState extends State<RoundRecording>
               ),
             if (recording)
               Text(
-                '●  ${_clock(elapsed)} / 1:00',
+                '●  ${_clock(elapsed)} / ${_clock(maxRoundSeconds)}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             Padding(
