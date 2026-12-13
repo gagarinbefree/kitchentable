@@ -306,7 +306,13 @@ class _Circle extends StatelessWidget {
 }
 
 class RoundPlayer extends StatefulWidget {
-  const RoundPlayer({super.key, required this.clip, this.draft = false});
+  const RoundPlayer({
+    super.key,
+    required this.clip,
+    this.draft = false,
+    this.createPlayback = RoundPlayback.new,
+  });
+  final RoundPlayback Function(int seconds) createPlayback;
   final RoundClip clip;
   final bool draft;
   @override
@@ -327,7 +333,7 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
   }
 
   Future<void> _load() async {
-    player = RoundPlayback(widget.clip.seconds);
+    player = widget.createPlayback(widget.clip.seconds);
     try {
       await player.load(widget.clip.bytes);
     } catch (_) {
@@ -336,13 +342,23 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  // Keep the control and diameter stable across transient decoder and buffering events.
+  bool get isPlaying =>
+      active == this && !failed && !player.failed && !player.completed;
+
+  Future<void> _pause() async {
+    if (active == this) setState(() => active = null);
+    await player.pause();
+  }
+
   Future<void> toggle() async {
     if (loading) return;
-    if (player.playing) {
-      await player.pause();
+    if (isPlaying) {
+      await _pause();
       return;
     }
-    if (active != this) active?.player.pause();
+    if (active != this) await active?._pause();
+    if (!mounted) return;
     active = this;
     setState(() => loading = true);
     try {
@@ -362,9 +378,8 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
-      if (active == this) active = null;
-      player.pause();
+    if (state != AppLifecycleState.resumed && active == this) {
+      unawaited(_pause());
     }
   }
 
@@ -385,7 +400,7 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
   }
 
   Widget controls(RoundPlayback video) {
-    final playing = video.playing;
+    final playing = isPlaying;
     final error = failed || video.failed;
     final progress = video.progress.clamp(0.0, 1.0);
     final duration = widget.clip.seconds;

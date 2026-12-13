@@ -31,6 +31,7 @@ class RoundPlayback extends ChangeNotifier {
     }
   }
 
+  bool get completed => _video?.value.isCompleted ?? false;
   bool get playing => _video?.value.isPlaying ?? false;
   bool get failed => _video?.value.hasError ?? false;
   bool get ready => _video?.value.isInitialized ?? false;

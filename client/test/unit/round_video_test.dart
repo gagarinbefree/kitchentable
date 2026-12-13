@@ -9,6 +9,8 @@ import 'package:http/testing.dart';
 import 'package:kitchentable/message_bubble.dart';
 import 'package:kitchentable/photo_transfer.dart';
 import 'package:kitchentable/round_video.dart';
+import 'package:kitchentable/round_playback_io.dart'
+    if (dart.library.js_interop) 'package:kitchentable/round_playback_web.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../photo_transfer_test.dart' show MemoryPhotos;
@@ -27,7 +29,73 @@ class FakeRecorder implements RoundRecorder {
   }
 }
 
+class BufferingPlayback extends RoundPlayback {
+  BufferingPlayback() : super(9);
+
+  @override
+  Future<void> load(Uint8List bytes) async {}
+  @override
+  bool get ready => true;
+  @override
+  bool playing = false;
+  @override
+  bool completed = false;
+  @override
+  Widget frame() => const SizedBox.expand();
+  @override
+  Future<void> play() async {
+    playing = true;
+    completed = false;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> pause() async {
+    playing = false;
+    notifyListeners();
+  }
+
+  void signal({bool ended = false}) {
+    playing = false;
+    completed = ended;
+    notifyListeners();
+  }
+}
+
 void main() {
+  testWidgets('buffering never flashes play or shrinks the active clip', (
+    tester,
+  ) async {
+    final playback = BufferingPlayback();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: RoundPlayer(
+            clip: (bytes: Uint8List(4), seconds: 9),
+            createPlayback: (_) => playback,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final play = find.byIcon(Icons.play_arrow_rounded);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    expect(play, findsNothing);
+    playback.signal();
+    await tester.pump();
+    expect(play, findsNothing);
+    expect(tester.getSize(find.byTooltip('Пауза')), const Size.square(220));
+    await tester.tap(find.byTooltip('Пауза'));
+    await tester.pumpAndSettle();
+    expect(play, findsOneWidget);
+    await tester.tap(play);
+    await tester.pumpAndSettle();
+    playback.signal(ended: true);
+    await tester.pump();
+    expect(play, findsOneWidget);
+  });
+
   test('recordings containing only headers cannot be sent', () {
     expect(() => validateCapture(Uint8List(110)), throwsFormatException);
   });

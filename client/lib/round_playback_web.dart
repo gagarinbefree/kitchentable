@@ -99,6 +99,7 @@ class RoundPlayback extends ChangeNotifier {
   String? _url;
   RoundPlayback(this.seconds);
   final int seconds;
+  bool get completed => _video.ended;
   bool get playing => !_video.paused && !_video.ended;
   bool get failed => _video.error != null;
   bool get ready => _video.readyState >= 1;
