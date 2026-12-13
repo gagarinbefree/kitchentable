@@ -5,7 +5,8 @@ param(
     [string[]] $Tests = @(
         'test/messaging_keys_browser_test.dart',
         'test/unit/messaging_keys_test.dart',
-        'test/unit/message_cipher_test.dart'
+        'test/unit/message_cipher_test.dart',
+        'test/unit/secure_messages_test.dart'
     ),
     [string] $FlutterRoot = $env:FLUTTER_ROOT,
     [string] $Chrome = $env:CHROME_EXECUTABLE

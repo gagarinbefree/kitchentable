@@ -48,13 +48,27 @@ const notice = (number, name) => ({
 function accept(guest) {
   const ref = doc(collection(guest, messages));
   const batch = writeBatch(guest);
+  batch.update(doc(guest,group), {lastAdmission:serverTimestamp()});
   batch.set(doc(guest, member(bob)), {...active(bob, 'Боб'), readId: ref.id, readAt: serverTimestamp()});
   batch.set(ref, notice(bob, 'Боб'));
   return batch.commit().then(() => ref.id);
 }
+const sealed = sender => ({
+  body: 'Обновите KitchenTable для чтения сообщения',
+  cipher: JSON.stringify({v:1,boxes:{[sender]:'A'.repeat(56)}})
+});
+test('group rejects new plaintext, malformed packets and unencrypted previews', async () => {
+  const owner = db(alice);
+  await create(owner);
+  for (const data of [{body:'plain'},{...sealed(alice),cipher:'invalid'}, {...sealed(alice),body:'leak'}]) {
+    await assertFails(setDoc(doc(collection(owner,messages)), {
+      sender:alice,authorName:'Алиса',sentAt:serverTimestamp(),...data
+    }));
+  }
+});
 function post(client, sender, authorName, body) {
   const ref = doc(collection(client, messages));
-  return setDoc(ref, { sender, authorName, body, sentAt: serverTimestamp() }).then(() => ref.id);
+  return setDoc(ref, { sender, authorName, ...(body.trim() ? sealed(sender) : {body}), sentAt: serverTimestamp() }).then(() => ref.id);
 }
 
 test('replies only reference visible posts by another member of this group', async () => {
@@ -66,7 +80,7 @@ test('replies only reference visible posts by another member of this group', asy
   const original = await post(owner, alice, 'Алиса', 'source');
   const mine = await post(guest, bob, 'Боб', 'self');
   const reply = (store, sender, authorName, replyTo) => setDoc(doc(collection(store, messages)), {
-    sender, authorName, replyTo, body: 'reply', sentAt: serverTimestamp()
+    sender, authorName, replyTo, ...sealed(sender), sentAt: serverTimestamp()
   });
   for (const id of [mine, early, 'a'.repeat(20), 'bad/path', 7, null]) {
     await assertFails(reply(guest, bob, 'Боб', id));
@@ -215,12 +229,18 @@ test('messages are immutable, attributed and readable only since the latest admi
   assert.notEqual(firstJoin, secondJoin);
 });
 
-test('invitations issued before join notices work with either client version', async () => {
+test('old invitations still work and admission updates are atomic', async () => {
   const owner = db(alice), guest = db(bob);
   await create(owner);
   const { announceJoin, ...oldInvite } = pending(bob);
   await setDoc(doc(owner, member(bob)), oldInvite);
-  await assertSucceeds(setDoc(doc(guest, member(bob)), active(bob, 'Боб')));
+  await assertFails(setDoc(doc(guest, member(bob)), active(bob, 'Боб')));
+  await assertFails(updateDoc(doc(guest,group),{lastAdmission:serverTimestamp()}));
+  const batch = writeBatch(guest);
+  batch.update(doc(guest,group),{lastAdmission:serverTimestamp()});
+  batch.set(doc(guest, member(bob)), active(bob, 'Боб'));
+  await assertSucceeds(batch.commit());
+  await assertFails(updateDoc(doc(guest,group),{lastAdmission:serverTimestamp()}));
   await deleteDoc(doc(guest, member(bob)));
   await setDoc(doc(owner, member(bob)), oldInvite);
   const id = await accept(guest);
@@ -238,11 +258,13 @@ test('acceptance creates exactly one authenticated join notice with the membersh
   await assertFails(setDoc(msg, notice(bob, 'Боб')));
   for (const invalid of [{sender:alice}, {authorName:'Другой'}, {body:'Другое сообщение'}]) {
     const batch = writeBatch(guest);
+    batch.update(doc(guest,group),{lastAdmission:serverTimestamp()});
     batch.set(person, joined);
     batch.set(msg, {...notice(bob, 'Боб'), ...invalid});
     await assertFails(batch.commit());
   }
   const duplicate = writeBatch(guest);
+  duplicate.update(doc(guest,group),{lastAdmission:serverTimestamp()});
   duplicate.set(person, joined);
   duplicate.set(msg, notice(bob, 'Боб'));
   duplicate.set(doc(collection(guest, messages)), notice(bob, 'Боб'));

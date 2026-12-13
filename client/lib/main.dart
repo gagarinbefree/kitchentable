@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,7 +8,7 @@ import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
 import 'message_bubble.dart';
-import 'messaging_keys.dart';
+import 'secure_messages.dart';
 import 'photo_widgets.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
@@ -24,7 +22,6 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = SharedPreferencesAsync();
   final credential = await installationKey(prefs);
-  unawaited(prepareMessagingKey(credential));
   final appearance = await readAppearance(prefs);
   final profilePrefs = openProfilePreferences();
   final names = await readProfileNames(profilePrefs);
@@ -78,7 +75,7 @@ class ChatPage extends ConsumerStatefulWidget {
 class _ChatPageState extends ConsumerState<ChatPage> {
   final _draft = TextEditingController();
   bool _sending = false;
-  bool _sendFailed = false;
+  String? _sendFailure;
   String? _token;
   (String, String?)? _lastDraft;
   String? _replyTo;
@@ -170,7 +167,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     _lastDraft = draft;
     setState(() {
       _sending = true;
-      _sendFailed = false;
+      _sendFailure = null;
     });
     try {
       await ref
@@ -180,8 +177,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (_draft.text.trim() == text) _draft.clear();
       _lastDraft = null;
       _replyTo = null;
-    } on Exception {
-      if (mounted) setState(() => _sendFailed = true);
+    } on Exception catch (error) {
+      if (mounted) {
+        setState(
+          () => _sendFailure = error is MissingMessagingKey
+              ? error.description
+              : 'Не удалось отправить. Попробуйте ещё раз.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -205,7 +208,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (m == null) return const ReplyQuote();
       return ReplyQuote(
         author: m.sender == owner ? (names[null] ?? 'Вы') : peerName,
-        body: m.roundSeconds != null ? 'Видеокружок' : m.photoId == null ? m.text : 'Фото',
+        body: m.roundSeconds != null
+            ? 'Видеокружок'
+            : m.photoId == null
+            ? m.text
+            : 'Фото',
       );
     }
 
@@ -355,13 +362,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 const Divider(height: 1),
                 if (directions.any((history) => history.hasError))
                   const Text('Не удалось загрузить историю звонков'),
-                if (_sendFailed)
+                if (_sendFailure case final failure?)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),
-                    child: Text(
-                      'Не удалось отправить. Попробуйте ещё раз.',
-                      style: TextStyle(color: colors.error),
-                    ),
+                    child: Text(failure, style: TextStyle(color: colors.error)),
                   ),
                 MessageComposer(
                   attachment: AttachPhoto(peer: peer),

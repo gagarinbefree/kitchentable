@@ -109,19 +109,44 @@ async function accept(db, scanner, value = digest) {
     return data.owner;
   });
 }
+const marker = 'Обновите KitchenTable для чтения сообщения';
+const packet = (sender, recipient) => JSON.stringify({v:1,boxes:{[sender]:'A'.repeat(56),[recipient]:'B'.repeat(56)}});
+test('messaging keys are immutable, owner-published and readable only by contacts', async () => {
+  const path = 'messagingKeys/' + a, mine = doc(client(a),path);
+  const value = {key:'A'.repeat(42)+'E='};
+  await assertSucceeds(getDoc(mine));
+  await assertFails(setDoc(doc(client(b),path),value));
+  for (const bad of [{key:'x'}, {key:42}, {...value,privateKey:'secret'}, {key:'A'.repeat(43)+'='}]) {
+    await assertFails(setDoc(mine,bad));
+  }
+  await assertSucceeds(setDoc(mine,value));
+  await assertSucceeds(getDoc(doc(client(b),path)));
+  await assertFails(getDoc(doc(client(c),path)));
+  await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(),path)));
+  await assertFails(getDocs(collection(client(a),'messagingKeys')));
+  await assertFails(updateDoc(mine,{key:'B'.repeat(42)+'E='}));
+  await assertFails(deleteDoc(mine));
+});
+test('direct text requires matching encrypted copies and no plaintext', async () => {
+  await assertFails(sendOnce(client(a), a, b, {body:'plain'}));
+  await assertFails(sendOnce(client(a), a, b, {plain:'leak'}));
+  await assertFails(sendOnce(client(a), a, b, {mirrorOverride:{cipher:packet(a,c)}}));
+  await assertFails(sendOnce(client(a), a, b, {sentOverride:{body:'leak'}}));
+  await assertFails(sendOnce(client(a), a, b, {body:packet(a,c)}));
+});
 async function sendOnce(db, sender = a, recipient = b, options = {}) {
   return runTransaction(db, async transaction => {
     const request = doc(db, `subscribers/${sender}/sent/${token}`);
     const previous = await transaction.get(request);
     if (previous.exists()) {
-      if (previous.data().body !== (options.body ?? 'hello')) throw new Error('Conflicting token');
+      if (previous.data().body !== (options.body ?? packet(sender,recipient))) throw new Error('Conflicting token');
       return previous.data().id;
     }
     const state = await transaction.get(doc(db, 'system/messageCounter'));
     const id = state.data().lastId + 1;
-    const body = options.body ?? 'hello';
+    const body = options.body ?? packet(sender,recipient);
     const reply = options.replyTo === undefined ? {} : { replyTo: options.replyTo };
-    const data = { id, sender, recipient, body, token, sentAt: serverTimestamp(), ...reply };
+    const data = { id, sender, recipient, body: options.plain ?? marker, cipher: body, token, sentAt: serverTimestamp(), ...reply };
     transaction.set(doc(db, 'system/messageCounter'), { lastId: id });
     transaction.set(doc(db, `messageCommits/${id}`), { sender, recipient, token });
     transaction.set(request, { id, recipient, body, ...reply, ...options.sentOverride });
@@ -138,7 +163,7 @@ async function send(db, sender = a, recipient = b, options = {}) {
     if (error.code !== 'permission-denied') throw error;
     const previous = await getDoc(doc(db, `subscribers/${sender}/sent/${token}`));
     if (!previous.exists()) throw error;
-    if (previous.data().recipient !== recipient || previous.data().body !== (options.body ?? 'hello')) {
+    if (previous.data().recipient !== recipient || previous.data().body !== (options.body ?? packet(sender,recipient))) {
       throw new Error('Conflicting token');
     }
     return previous.data().id;
@@ -256,7 +281,8 @@ test('a reply must target a received message in the same dialogue and keep both 
   for (const n of [a,b]) {
     const saved = (await getDoc(doc(client(n), messagePath(n,4)))).data();
     assert.equal(saved.replyTo, '1');
-    assert.equal(saved.body, 'hello');
+    assert.equal(saved.body, marker);
+    assert.equal(saved.cipher, packet(a,b));
   }
 });
 

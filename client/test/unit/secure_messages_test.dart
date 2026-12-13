@@ -1,0 +1,130 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchentable/message_cipher.dart';
+import 'package:kitchentable/secure_messages.dart';
+
+void main() {
+  late SecureMessages alice, bob, carol;
+  late Map<int, String> directory;
+  const direct = MessageHeader.direct(
+    sender: 1,
+    recipient: 2,
+    id: '42',
+    replyTo: '11',
+  );
+  const group = MessageHeader.group(sender: 1, groupId: 'group', id: 'post');
+  const text = 'Секретное сообщение';
+
+  setUp(() async {
+    directory = {};
+    Future<SecureMessages> installation(int number) async {
+      final pair = await X25519().newKeyPairFromSeed(
+        Uint8List(32)..fillRange(0, 32, number),
+      );
+      addTearDown(pair.destroy);
+      final channel = SecureMessages(
+        MessageCipher(number, pair),
+        (peer) async => directory[peer],
+      );
+      directory[number] = await channel.publicKey;
+      return channel;
+    }
+
+    alice = await installation(1);
+    bob = await installation(2);
+    carol = await installation(3);
+  });
+
+  test('encrypted message and retry record contain no cleartext', () async {
+    final data = await alice.seal(direct, text, {2});
+    expect(data['body'], encryptedPlaceholder);
+    expect(jsonEncode(data), isNot(contains(text)));
+    expect(await bob.display(direct, data), text);
+    expect(await alice.display(direct, data), text);
+    final sent = {
+      'id': 42,
+      'recipient': 2,
+      'body': data['cipher'],
+      'replyTo': '11',
+    };
+    expect(await alice.checkRetry(sent, 2, text, '11'), 42);
+    for (final conflict in [
+      {...sent, 'recipient': 3},
+      {...sent, 'replyTo': '12'},
+      {...sent, 'id': 43},
+      {...sent, 'body': text},
+    ]) {
+      await expectLater(
+        alice.checkRetry(conflict, 2, text, '11'),
+        throwsA(isA<Exception>()),
+      );
+    }
+    await expectLater(
+      alice.checkRetry(sent, 2, 'другое', '11'),
+      throwsFormatException,
+    );
+  });
+
+  test('pending members are excluded and a missing active key blocks the entire send', () async {
+    directory.remove(3);
+    await expectLater(
+      alice.seal(group, text, {2, 3}),
+      throwsA(isA<MissingMessagingKey>()),
+    );
+    final data = await alice.seal(group, text, {2});
+    expect(await bob.display(group, data), text);
+    expect(await carol.display(group, data), unreadableMessage);
+    expect(await alice.display(group, await alice.seal(group, text, {})), text);
+    directory.remove(2);
+    final newSession = SecureMessages(
+      alice.cipher,
+      (id) async => directory[id],
+    );
+    await expectLater(
+      newSession.seal(direct, text, {2}),
+      throwsA(isA<MissingMessagingKey>()),
+    );
+  });
+
+  test(
+    'legacy history is readable and damaged packets never use a supplied body',
+    () async {
+      expect(await bob.display(direct, {'body': 'История'}), 'История');
+      final data = await alice.seal(direct, text, {2});
+      for (final bad in [null, 'broken', '{}', 1]) {
+        expect(
+          await bob.display(direct, {'body': 'fake', 'cipher': bad}),
+          unreadableMessage,
+        );
+      }
+      expect(await bob.display(group, data), unreadableMessage);
+      expect(await bob.display(direct, data), text);
+    },
+  );
+
+  test(
+    'failed key lookups are retried and parallel reads share a lookup',
+    () async {
+      final data = await alice.seal(group, text, {2, 3});
+      final key = directory.remove(1)!;
+      var reads = 0;
+      final reader = SecureMessages(carol.cipher, (id) async {
+        reads++;
+        return directory[id];
+      });
+      expect(await reader.display(group, data), unreadableMessage);
+      directory[1] = key;
+      expect(
+        await Future.wait([
+          reader.display(group, data),
+          reader.display(group, data),
+        ]),
+        [text, text],
+      );
+      expect(reads, 2);
+    },
+  );
+}

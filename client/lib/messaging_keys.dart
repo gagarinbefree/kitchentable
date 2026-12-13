@@ -25,14 +25,3 @@ Future<SimpleKeyPair> openMessagingKey(
     seed.fillRange(0, seed.length, 0);
   }
 }
-
-// This stage only provisions local keys. A device storage error must not
-// block the existing app. Encryption must use openMessagingKey directly.
-Future<void> prepareMessagingKey(String credential) async {
-  try {
-    final key = await openMessagingKey(credential);
-    key.destroy();
-  } catch (_) {
-    debugPrint('Messaging key unavailable. Will retry on next launch.');
-  }
-}

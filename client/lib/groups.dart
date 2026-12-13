@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'chat.dart';
 import 'firebase_transport.dart';
+import 'firebase_encryption.dart';
+import 'message_cipher.dart';
 
 class GroupEntry {
   const GroupEntry(
@@ -119,7 +121,7 @@ final groupStoreProvider = Provider<GroupStore?>((ref) {
   );
   final transport = ref.watch(directTransportProvider);
   return number != null && transport is FirebaseDirect
-      ? FirebaseGroups(transport.database, number)
+      ? FirebaseGroups(transport.database, number, transport.encryption)
       : null;
 });
 final groupEntriesProvider = StreamProvider.autoDispose<List<GroupEntry>>(
@@ -139,7 +141,8 @@ final groupRosterProvider = StreamProvider.autoDispose
     );
 
 class FirebaseGroups implements GroupStore {
-  FirebaseGroups(this.database, this.number);
+  FirebaseGroups(this.database, this.number, this.encryption);
+  final FirebaseEncryption encryption;
   final FirebaseFirestore database;
   final int number;
   CollectionReference<Map<String, dynamic>> get _groups =>
@@ -264,15 +267,28 @@ class FirebaseGroups implements GroupStore {
           .limit(limit)
           .snapshots(includeMetadataChanges: true)
           .where((s) => !s.metadata.isFromCache)
-          .map((s) => [for (final doc in s.docs) _post(doc)]);
+          .asyncMap(
+            (s) => Future.wait(s.docs.map((doc) => _post(session.id, doc))),
+          );
 
-  GroupPost _post(DocumentSnapshot<Map<String, dynamic>> doc) {
+  Future<GroupPost> _post(
+    String groupId,
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
     final data = doc.data()!;
     return (
       id: doc.id,
       sender: data['sender'] as int,
       author: data['authorName'] as String,
-      body: data['body'] as String,
+      body: await encryption.read(
+        MessageHeader.group(
+          sender: data['sender'] as int,
+          groupId: groupId,
+          id: doc.id,
+          replyTo: data['replyTo'] as String?,
+        ),
+        data,
+      ),
       photoId: data['photoId'] as String?,
       roundSeconds: data['roundSeconds'] as int?,
       replyTo: data['replyTo'] as String?,
@@ -289,7 +305,7 @@ class FirebaseGroups implements GroupStore {
         includeMetadataChanges: true,
       )) {
         if (snapshot.metadata.isFromCache) continue;
-        final post = snapshot.exists ? _post(snapshot) : null;
+        final post = snapshot.exists ? await _post(session.id, snapshot) : null;
         final at = post?.sentAt;
         yield post != null &&
                 at != null &&
@@ -317,18 +333,43 @@ class FirebaseGroups implements GroupStore {
     }
     final group = _groups.doc(session.id);
     final doc = group.collection('messages').doc(id);
+    final secure = await encryption.messages;
+    final header = MessageHeader.group(
+      sender: number,
+      groupId: session.id,
+      id: id,
+      replyTo: replyTo,
+    );
+    final members = group.collection('groupMembers');
     try {
       await database.runTransaction((tx) async {
-        final member = (await tx.get(
-          group.collection('groupMembers').doc('$number'),
-        )).data();
-        if (member?['joinedAt'] != session.joinedAt) {
+        // A join updates the group document. A removal changes a member doc.
+        // Either invalidates this snapshot before a stale send can commit.
+        await tx.get(group);
+        final active = await members
+            .where('state', isEqualTo: 'active')
+            .get(const GetOptions(source: Source.server));
+        final peers = <int>{};
+        for (final member in active.docs) {
+          final current = (await tx.get(member.reference)).data();
+          if (current?['state'] != 'active' ||
+              current?['joinedAt'] != member.data()['joinedAt']) {
+            throw const FormatException('Membership changed');
+          }
+          peers.add(current!['number'] as int);
+          if (current['number'] == number &&
+              current['joinedAt'] != session.joinedAt) {
+            throw const FormatException('Membership changed');
+          }
+        }
+        if (!peers.remove(number)) {
           throw const FormatException('Membership changed');
         }
+        final sealed = await secure.seal(header, body, peers);
         tx.set(doc, {
           'sender': number,
           'authorName': session.name,
-          'body': body,
+          ...sealed,
           'replyTo': ?replyTo,
           'sentAt': FieldValue.serverTimestamp(),
         });
@@ -336,10 +377,9 @@ class FirebaseGroups implements GroupStore {
     } on FirebaseException {
       final stored = (await doc.get(const GetOptions(source: Source.server)))
           .data();
-      if (stored?['sender'] != number ||
-          stored?['body'] != body ||
-          stored?['replyTo'] != replyTo ||
-          stored?['authorName'] != session.name) {
+      if (stored == null ||
+          stored['authorName'] != session.name ||
+          !await secure.matches(header, stored, body)) {
         rethrow;
       }
     }
@@ -445,6 +485,7 @@ class FirebaseGroups implements GroupStore {
       if (name == null) {
         tx.delete(self);
       } else {
+        tx.update(group, {'lastAdmission': FieldValue.serverTimestamp()});
         tx.set(self, {
           ..._member(name),
           'readAt': FieldValue.serverTimestamp(),

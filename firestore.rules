@@ -1,3 +1,5 @@
+// messagingKeys/{uid}: public X25519 key. Text messages carry a cipher string and a static fallback label.
+// sent.body contains only the encrypted packet. Historical records remain readable.
 // Numeric Firebase UID = preserved subscriber number. Subscribers read only their
 // own contacts/messages/sent records. QR hashes are unguessable bearer invitations;
 // owner pointers are private. Trusted services create contacts after QR approval or group admission.
@@ -41,15 +43,41 @@ service cloud.firestore {
       let source = get(messagePath(me(), data.replyTo)).data;
       return source.sender == data.recipient && source.recipient == me();
     }
+    // One immutable public X25519 key per installation. No listing or private fields.
+    match /messagingKeys/{owner} {
+      allow get: if own(owner) || (signedIn() && owner.matches('^[1-9][0-9]{0,15}$')
+        && exists(contactPath(me(), owner)) && exists(contactPath(owner, me())));
+      allow create: if own(owner) && request.resource.data.keys().hasOnly(['key'])
+        && request.resource.data.key is string && request.resource.data.key.size() == 44
+        && request.resource.data.key.matches('^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$')
+        && !request.resource.data.key.matches('^A{43}=$');
+    }
+    // Canonical compact JSON from MessageCipher. Clients authenticate the bytes.
+    function boxFor(number) {
+      return '"' + number + '":"[A-Za-z0-9+/]{54,}={0,2}"';
+    }
+    function encryptedText(data, pattern, limit) {
+      return data.body == 'Обновите KitchenTable для чтения сообщения'
+        && data.cipher is string && data.cipher.size() <= limit
+        && data.cipher.matches('^[{]"v":1,"boxes":[{]' + pattern + '[}][}]$');
+    }
+    function directCipher(data) {
+      let first = data.sender < data.recipient ? data.sender : data.recipient;
+      let last = data.sender < data.recipient ? data.recipient : data.sender;
+      return encryptedText(data, boxFor(string(first)) + ',' + boxFor(string(last)), 85600);
+    }
+    function groupCipher(data) {
+      let box = boxFor('[1-9][0-9]{0,15}');
+      return encryptedText(data, box + '(,' + box + ')*', 950000);
+    }
     function validMessage(data) {
-      return data.keys().hasOnly(['id', 'sender', 'recipient', 'body', 'token', 'sentAt', 'replyTo'])
+      return data.keys().hasOnly(['id', 'sender', 'recipient', 'body', 'cipher', 'token', 'sentAt', 'replyTo'])
         && (!('replyTo' in data) || (data.replyTo is string
           && data.replyTo.matches('^[0-9]{1,20}$') && incomingSource(data)))
-        && data.keys().hasAll(['id', 'sender', 'recipient', 'body', 'token', 'sentAt'])
+        && data.keys().hasAll(['id', 'sender', 'recipient', 'body', 'cipher', 'token', 'sentAt'])
         && data.id is int && data.id > 0 && data.sender is int && data.recipient is int
         && data.sender > 0 && data.recipient > 0 && data.sender != data.recipient
-        && data.body is string && data.body.size() > 0 && data.body.toUtf8().size() <= 32000
-        && data.body.matches('(?s).*\\S.*')
+        && directCipher(data)
         && data.token is string && data.token.matches('^[0-9a-f-]{36}$')
         && data.sentAt == request.time;
     }
@@ -63,7 +91,7 @@ service cloud.firestore {
         && exists(contactPath(data.sender, data.recipient))
         && exists(contactPath(data.recipient, data.sender))
         && getAfter(sentPath(data.sender, data.token)).data.id == data.id
-        && getAfter(sentPath(data.sender, data.token)).data.body == data.body
+        && getAfter(sentPath(data.sender, data.token)).data.body == data.cipher
         && getAfter(sentPath(data.sender, data.token)).data.get('replyTo', '') == data.get('replyTo', '')
         && getAfter(messagePath(data.sender, data.id)).data == data
         && getAfter(messagePath(data.recipient, data.id)).data == data;
@@ -166,7 +194,7 @@ service cloud.firestore {
         && getAfter(commitPath(request.resource.data.id)).data.token == token
         && getAfter(counterPath()).data.lastId == request.resource.data.id
         && getAfter(commitPath(request.resource.data.id)).data.recipient == request.resource.data.recipient
-        && getAfter(messagePath(me(), request.resource.data.id)).data.body == request.resource.data.body;
+        && getAfter(messagePath(me(), request.resource.data.id)).data.cipher == request.resource.data.body;
     }
     match /messageCommits/{id} {
       allow create: if signedIn()
@@ -187,7 +215,7 @@ service cloud.firestore {
         && getAfter(commitPath(request.resource.data.lastId)).data.sender == me()
         && !exists(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token))
         && getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.id == request.resource.data.lastId
-        && getAfter(messagePath(me(), request.resource.data.lastId)).data.body ==
+        && getAfter(messagePath(me(), request.resource.data.lastId)).data.cipher ==
            getAfter(sentPath(me(), getAfter(commitPath(request.resource.data.lastId)).data.token)).data.body;
     }
 
@@ -211,7 +239,7 @@ service cloud.firestore {
     }
     match /groups/{group} {
       function validGroup(data) {
-        return data.keys().hasOnly(['owner', 'firstGuest', 'title', 'createdAt'])
+        return data.keys().hasOnly(['owner', 'firstGuest', 'title', 'createdAt', 'lastAdmission'])
           && data.firstGuest is int && data.firstGuest > 0
           && data.owner is int && data.owner > 0 && groupText(data.title, 256)
           && data.createdAt is timestamp;
@@ -221,6 +249,7 @@ service cloud.firestore {
       }
       allow get: if signedIn() && exists(groupMemberPath(group, me()));
       allow create: if signedIn() && group.matches('^[A-Za-z0-9]{20}$')
+        && !('lastAdmission' in request.resource.data)
         && validGroup(request.resource.data) && request.resource.data.owner == me()
         && request.resource.data.createdAt == request.time
         && getAfter(groupMemberPath(group, me())).data.state == 'active'
@@ -232,6 +261,12 @@ service cloud.firestore {
         && resource.data.owner == me() && validGroup(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'title'])
         && getAfter(groupMemberPath(group, request.resource.data.owner)).data.state == 'active';
+
+      // Invalidate a sender's transaction when a new member joins after its roster read.
+      allow update: if signedIn() && myMembership().state == 'invited'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAdmission'])
+        && request.resource.data.lastAdmission == request.time
+        && getAfter(groupMemberPath(group, me())).data.state == 'active';
 
       match /groupMembers/{entry} {
         function active(data) {
@@ -283,6 +318,7 @@ service cloud.firestore {
               && request.resource.data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt']))
             || hasJoinNotice(request.resource.data))
           && getAfter(groupPath(group)).data.get('deleting', false) == false
+          && getAfter(groupPath(group)).data.lastAdmission == request.time
           && get(groupPath(group)).data.owner == resource.data.invitedBy
           && visibleContacts(resource.data.invitedBy, me());
         allow delete: if (own(entry) || groupOwner(group))
@@ -304,8 +340,8 @@ service cloud.firestore {
           return getAfter(groupPath(group)).data.get('deleting', false) == false
             && data.sender == me() && author.state == 'active' && data.authorName == author.displayName
             && data.sentAt == request.time
-            && ((data.keys().hasOnly(['sender', 'authorName', 'body', 'sentAt', 'replyTo'])
-                && groupText(data.body, 32000)
+            && ((data.keys().hasOnly(['sender', 'authorName', 'body', 'cipher', 'sentAt', 'replyTo'])
+                && groupCipher(data)
                 && (!('replyTo' in data) || (data.replyTo is string
                   && data.replyTo.matches('^([A-Za-z0-9]{20}|[0-9a-f-]{36})$')
                   && visibleSource(data.replyTo, author))))

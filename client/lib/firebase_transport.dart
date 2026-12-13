@@ -12,6 +12,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'firebase_contacts.dart';
+import 'firebase_encryption.dart';
+import 'message_cipher.dart';
 import 'firebase_identity.dart';
 import 'firebase_history.dart';
 import 'firebase_calls.dart';
@@ -41,6 +43,9 @@ class FirebaseDirect implements DirectTransport, VideoWire {
 
   FirebaseFirestore? _database;
   int? _number;
+  FirebaseEncryption? _encryption;
+  FirebaseEncryption get encryption =>
+      _encryption ?? (throw const FormatException('Disconnected'));
   final _subscriptions = <StreamSubscription<Object?>>[];
   int _generation = 0;
 
@@ -124,6 +129,10 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         .limit(1)
         .get(const GetOptions(source: Source.server))
         .timeout(const Duration(seconds: 15));
+    if (generation != _generation) return;
+    _encryption?.close();
+    _encryption = FirebaseEncryption(database, number, credential);
+    await encryption.publish();
     if (generation != _generation) return;
     void changed(Object? _) {
       if (generation == _generation) onMessage();
@@ -214,9 +223,22 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         .orderBy('id')
         .limit(200)
         .get(const GetOptions(source: Source.server));
-    return snapshot.docs
-        .map((doc) => firebaseMessage(doc.data(), documentId: doc.id))
-        .toList();
+    final session = encryption;
+    return Future.wait(
+      snapshot.docs.map((doc) async {
+        final data = doc.data();
+        if (data.containsKey('cipher')) {
+          final header = MessageHeader.direct(
+            sender: data['sender'] as int,
+            recipient: data['recipient'] as int,
+            id: doc.id,
+            replyTo: data['replyTo'] as String?,
+          );
+          data['body'] = await session.read(header, data);
+        }
+        return firebaseMessage(data, documentId: doc.id);
+      }),
+    );
   }
 
   CollectionReference<Map<String, dynamic>> _progress(
@@ -360,6 +382,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       throw const FormatException('Invalid message');
     }
     final subscriber = database.collection('subscribers').doc('$number');
+    final secure = await encryption.messages;
     final request = subscriber.collection('sent').doc(token);
     final counter = database.collection('system').doc('messageCounter');
     for (var attempt = 0; ; attempt++) {
@@ -368,13 +391,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         return await database.runTransaction((transaction) async {
           final previous = await transaction.get(request);
           if (previous.exists) {
-            final data = previous.data()!;
-            if (data['recipient'] != peer ||
-                data['body'] != body ||
-                data['replyTo'] != replyTo) {
-              throw const FormatException('Conflicting message token');
-            }
-            return data['id'] as int;
+            return secure.checkRetry(previous.data()!, peer, body, replyTo);
           }
           final first = await transaction.get(_contact(number, peer));
           final state = await transaction.get(counter);
@@ -383,11 +400,21 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           }
           final id = (state.data()!['lastId'] as int) + 1;
           proposedId = id;
+          final sealed = await secure.seal(
+            MessageHeader.direct(
+              sender: number,
+              recipient: peer,
+              id: '$id',
+              replyTo: replyTo,
+            ),
+            body,
+            {peer},
+          );
           final data = {
             'id': id,
             'sender': number,
             'recipient': peer,
-            'body': body,
+            ...sealed,
             'replyTo': ?replyTo,
             'token': token,
             'sentAt': FieldValue.serverTimestamp(),
@@ -401,7 +428,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           transaction.set(request, {
             'id': id,
             'recipient': peer,
-            'body': body,
+            'body': sealed['cipher'],
             'replyTo': ?replyTo,
           });
           transaction.set(subscriber.collection('messages').doc('$id'), data);
@@ -422,13 +449,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           const GetOptions(source: Source.server),
         );
         if (previous.exists) {
-          final data = previous.data()!;
-          if (data['recipient'] != peer ||
-              data['body'] != body ||
-              data['replyTo'] != replyTo) {
-            throw const FormatException('Conflicting message token');
-          }
-          return data['id'] as int;
+          return secure.checkRetry(previous.data()!, peer, body, replyTo);
         }
         final latest = await counter.get(
           const GetOptions(source: Source.server),
@@ -452,6 +473,8 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       await subscription.cancel();
     }
     _subscriptions.clear();
+    _encryption?.close();
+    _encryption = null;
     _database = null;
     _number = null;
   }
