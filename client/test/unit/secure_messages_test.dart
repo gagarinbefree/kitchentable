@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/message_cipher.dart';
+import 'package:kitchentable/links.dart';
 import 'package:kitchentable/secure_messages.dart';
 
 void main() {
@@ -61,6 +62,29 @@ void main() {
     alice = await installation(1);
     bob = await installation(2);
     carol = await installation(3);
+  });
+
+  test(
+    'a link round trips without keys when encryption is unavailable',
+    () async {
+      final link = LinkContent('https://example.org', preview: false);
+      final packet = await sealLink(link, null, group, {2, 3});
+      expect(packet.containsKey('cipher'), isFalse);
+      final opened = await openLink(packet, null, group);
+      expect(opened.text, link.text);
+      expect(opened.preview, isFalse);
+    },
+  );
+
+  test('a link and preview are sealed for the entire group', () async {
+    final link = LinkContent('Смотри https://example.org', title: 'Title');
+    final packet = await sealLink(link, alice, group, {2, 3});
+    expect(packet['cipher'], isNotNull);
+    expect(jsonEncode(packet), isNot(contains('example.org')));
+    for (final receiver in [bob, carol]) {
+      expect((await openLink(packet, receiver, group)).text, link.text);
+    }
+    await expectLater(openLink(packet, bob, direct), throwsException);
   });
 
   test('encrypted message and retry record contain no cleartext', () async {

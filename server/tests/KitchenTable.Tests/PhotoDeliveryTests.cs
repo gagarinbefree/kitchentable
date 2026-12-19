@@ -30,6 +30,7 @@ public class PhotoDeliveryTests
         builder.Services.AddSingleton(db);
         builder.Services.AddSingleton(disk);
         builder.Services.AddSingleton<PhotoRecords>();
+        builder.Services.AddSingleton<LinkPreview>();
         using var signing = RSA.Create(2048);
         var pub = signing.ExportParameters(false);
         using var keys = new AppCheckTests.Keys(JsonSerializer.Serialize(new
@@ -101,6 +102,8 @@ public class PhotoDeliveryTests
             query = $"?size={bytes.Length}&peer={recipient}";
             var nextUrl = $"/photos/{nextId:D}";
             using var author = await Device(sender, android);
+            Assert.Equal(HttpStatusCode.BadRequest, (await author.PostAsync("/links/preview",
+                new StringContent("file:///private"))).StatusCode);
             (await author.PutAsync(nextUrl + query + "&offset=0", new ByteArrayContent(bytes))).EnsureSuccessStatusCode();
             var publish = nextUrl + "/publish" + query + "&sha256=" + hash;
             Assert.Equal(HttpStatusCode.BadRequest, (await author.PostAsync(publish + "&roundSeconds=31", null)).StatusCode);
@@ -115,6 +118,48 @@ public class PhotoDeliveryTests
             Assert.Equal(HttpStatusCode.NoContent, (await author.PostAsJsonAsync("/messages/delete", deletion)).StatusCode);
             Assert.False(File.Exists(disk.Ready(sender, nextId)));
             Assert.Equal(HttpStatusCode.NotFound, (await to.GetAsync(nextUrl + "?offset=0")).StatusCode);
+
+            var linkId = Guid.NewGuid();
+            var packet = new { audience = new[] { recipient }, data = "e30=" };
+            var linkUrl = $"/links/{linkId:D}?peer={recipient}";
+            (await author.PostAsJsonAsync(linkUrl, packet)).EnsureSuccessStatusCode();
+            (await author.PostAsJsonAsync(linkUrl, packet)).EnsureSuccessStatusCode();
+            var link = await db.Document($"subscribers/{recipient}/messages/3").GetSnapshotAsync();
+            Assert.Equal("Ссылка", link.GetValue<string>("body"));
+            Assert.Equal(linkId.ToString("D"), link.GetValue<string>("linkId"));
+            Assert.False(link.ContainsField("data"));
+            var transfer = $"/photos/{linkId:D}";
+            Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(transfer + "?offset=0&link=true")).StatusCode);
+            Assert.NotEmpty(await to.GetByteArrayAsync(transfer + "?offset=0&link=true"));
+            Assert.Equal(HttpStatusCode.Conflict, (await to.PostAsync(transfer + "/saved", null)).StatusCode);
+            Assert.True(File.Exists(disk.Ready(sender, linkId)));
+            (await to.PostAsync(transfer + "/read", null)).EnsureSuccessStatusCode();
+            (await to.PostAsync(transfer + "/read", null)).EnsureSuccessStatusCode();
+            Assert.False(File.Exists(disk.Ready(sender, linkId)));
+
+            const string group = "linksGroup0123456789";
+            var header = db.Document($"groups/{group}");
+            await header.SetAsync(new { owner = sender });
+            foreach (var number in new[] { sender, recipient, 9903L })
+                await header.Collection("groupMembers").Document(number.ToString()).SetAsync(
+                    new { number, displayName = "Member", state = "active", joinedAt = FieldValue.ServerTimestamp });
+            var groupId = Guid.NewGuid();
+            var groupUrl = $"/links/{groupId:D}?group={group}";
+            Assert.Equal(HttpStatusCode.Conflict, (await author.PostAsJsonAsync(groupUrl, packet)).StatusCode);
+            (await author.PostAsJsonAsync(groupUrl, new { audience = new[] { recipient, 9903L }, data = "e30=" })).EnsureSuccessStatusCode();
+            var read = $"/photos/{groupId:D}/read";
+            (await to.PostAsync(read, null)).EnsureSuccessStatusCode();
+            Assert.True(File.Exists(disk.Ready(sender, groupId)));
+            (await other.PostAsync(read, null)).EnsureSuccessStatusCode();
+            Assert.False(File.Exists(disk.Ready(sender, groupId)));
+            var answer = Guid.NewGuid();
+            var answerUrl = $"/links/{answer:D}?peer={sender}&replyTo=3";
+            (await to.PostAsJsonAsync(answerUrl, new { audience = new[] { sender }, data = "e30=" })).EnsureSuccessStatusCode();
+            var response = await db.Document($"subscribers/{recipient}/messages/4").GetSnapshotAsync();
+            Assert.Equal("3", response.GetValue<string>("replyTo"));
+            (await to.PostAsJsonAsync("/messages/delete", new { id = "4" })).EnsureSuccessStatusCode();
+            Assert.False(File.Exists(disk.Ready(recipient, answer)));
+            Assert.False((await db.Document($"subscribers/{sender}/photoInbox/{answer:D}").GetSnapshotAsync()).Exists);
         }
         finally { await app.StopAsync(); dir.Delete(true); }
     }

@@ -1,0 +1,129 @@
+using System.Net;
+using System.Net.Sockets;
+using System.Text;
+using System.Text.RegularExpressions;
+using AngleSharp.Html.Parser;
+
+namespace KitchenTable.Infrastructure;
+
+// The caller supplies only the URL. No cookies, proxy, ambient credentials or persistent preview cache.
+public sealed class LinkPreview : IDisposable
+{
+    private static readonly System.Net.IPNetwork[] Excluded = new[]
+    {
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16",
+        "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16",
+        "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/3",
+        "2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20"
+    }.Select(s => System.Net.IPNetwork.Parse(s)).ToArray();
+    private static readonly System.Net.IPNetwork GlobalV6 = System.Net.IPNetwork.Parse("2000::/3");
+
+    public static bool Public(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        return (address.AddressFamily == AddressFamily.InterNetwork || GlobalV6.Contains(address))
+            && !Excluded.Any(range => range.Contains(address));
+    }
+
+    public static bool Allowed(Uri uri) => uri.IsAbsoluteUri && uri.IsDefaultPort &&
+        uri.Scheme is "http" or "https" && uri.UserInfo.Length == 0 && !uri.IsLoopback &&
+        uri.AbsoluteUri.Length <= 4096 && uri.HostNameType == UriHostNameType.Dns &&
+        uri.IdnHost.Contains('.') && !uri.IdnHost.EndsWith('.') &&
+        !uri.IdnHost.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+
+    private static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken ct)
+    {
+        var endpoint = context.DnsEndPoint;
+        var addresses = await Dns.GetHostAddressesAsync(endpoint.Host, ct);
+        if (addresses.Length == 0 || !addresses.All(Public)) throw new HttpRequestException();
+        var socket = new Socket(SocketType.Stream, ProtocolType.Tcp);
+        try
+        {
+            // Connect to the checked addresses directly, preserving the original TLS hostname.
+            await socket.ConnectAsync(addresses, endpoint.Port, ct);
+            return new NetworkStream(socket, ownsSocket: true);
+        }
+        catch { socket.Dispose(); throw; }
+    }
+
+    private readonly HttpClient client = new(new SocketsHttpHandler
+    {
+        AllowAutoRedirect = false, UseProxy = false, UseCookies = false, ConnectCallback = Connect,
+        AutomaticDecompression = DecompressionMethods.All, MaxResponseHeadersLength = 32,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(1)
+    });
+    private readonly SemaphoreSlim slots = new(4);
+    public void Dispose() { client.Dispose(); slots.Dispose(); }
+
+    private async Task<(Uri Url, byte[] Bytes)> Fetch(Uri url, bool image, CancellationToken ct)
+    {
+        for (int hop = 0; hop <= 3 && Allowed(url); hop++)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.UserAgent.ParseAdd("KitchenTablePreview/1.0");
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308 && response.Headers.Location is { } location)
+            {
+                var next = new Uri(url, location);
+                if (url.Scheme == "https" && next.Scheme != "https") break;
+                url = next;
+                continue;
+            }
+            var type = response.Content.Headers.ContentType?.MediaType?.ToLowerInvariant();
+            if (!response.IsSuccessStatusCode || (image
+                ? type is not ("image/jpeg" or "image/png" or "image/webp")
+                : type is not ("text/html" or "application/xhtml+xml"))) break;
+            var cap = image ? 192 * 1024 : 128 * 1024;
+            await using var stream = await response.Content.ReadAsStreamAsync(ct);
+            var buffer = new byte[cap + 1];
+            int count = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
+            if (image && count > cap) break;
+            return (url, buffer[..count]);
+        }
+        throw new HttpRequestException();
+    }
+
+    public static (string Title, string Description, Uri? Image) Parse(Uri page, string html)
+    {
+        using var doc = new HtmlParser().ParseDocument(html);
+        string? Meta(string key) => doc.QuerySelector($"meta[property='{key}'],meta[name='{key}']")?.GetAttribute("content");
+        static string Short(string? text, int limit)
+        {
+            var clean = Regex.Replace(text ?? "", @"\s+", " ").Trim();
+            return clean[..Math.Min(clean.Length, limit)];
+        }
+        var image = Meta("og:image:secure_url") ?? Meta("og:image");
+        return (Short(Meta("og:title") ?? doc.Title, 160),
+            Short(Meta("og:description") ?? Meta("description"), 300),
+            !string.IsNullOrWhiteSpace(image) && Uri.TryCreate(page, image, out var url) && Allowed(url) ? url : null);
+    }
+
+    public async Task<IResult> Preview(HttpRequest request, CancellationToken ct)
+    {
+        if (request.ContentLength is > 8192) return Results.BadRequest();
+        var body = new byte[8193];
+        int length = await request.Body.ReadAtLeastAsync(body, body.Length, false, ct);
+        if (length == body.Length || !Uri.TryCreate(Encoding.UTF8.GetString(body, 0, length), UriKind.Absolute, out var url)
+            || !Allowed(url)) return Results.BadRequest();
+        if (!slots.Wait(0)) return Results.StatusCode(429);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var page = await Fetch(url, false, limit.Token);
+            var parsed = Parse(page.Url, Encoding.UTF8.GetString(page.Bytes));
+            byte[]? image = null;
+            if (parsed.Image != null)
+            {
+                try { image = (await Fetch(parsed.Image, true, limit.Token)).Bytes; }
+                catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException) { }
+            }
+            return Results.Ok(new { title = parsed.Title, description = parsed.Description, image });
+        }
+        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException)
+        {
+            return Results.NoContent();
+        }
+        finally { slots.Release(); }
+    }
+}

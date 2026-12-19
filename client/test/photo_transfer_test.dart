@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kitchentable/photo_storage.dart';
+import 'package:kitchentable/links.dart';
+import 'package:kitchentable/link_widgets.dart';
 import 'package:kitchentable/photo_transfer.dart';
 import 'package:kitchentable/photo_widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,7 +32,126 @@ class MemoryPhotos implements PhotoStorage {
   Future<List<String>> keys() async => files.keys.toList();
 }
 
+class _ReadSync extends PhotoSync {
+  _ReadSync()
+    : super(
+        () async => {},
+        () => const Stream.empty(),
+        12,
+        MemoryPhotos(),
+        (_) {},
+      );
+  final reads = <String>[];
+  @override
+  Future<void> markLinkRead(String id) async {
+    reads.add(id);
+  }
+}
+
 void main() {
+  for (final inactive in [false, true]) {
+    testWidgets(
+      'link waits for visibility and focus (inactive during scroll: $inactive)',
+      (tester) async {
+        final sync = _ReadSync();
+        addTearDown(sync.dispose);
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              linkContentProvider(
+                'item',
+              ).overrideWith((_) async => LinkContent('https://example.org')),
+              photoSyncProvider.overrideWithValue(sync),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  height: 180,
+                  child: ListView(
+                    children: const [
+                      SizedBox(height: 240),
+                      LinkTile('item', mine: false, ink: Colors.black),
+                      SizedBox(height: 200),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(LinkCard, skipOffstage: false), findsOneWidget);
+        expect(find.byType(LinkCard), findsNothing);
+        expect(sync.reads, isEmpty);
+        if (inactive) {
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.inactive,
+          );
+        }
+        await tester.drag(find.byType(ListView), const Offset(0, -200));
+        await tester.pumpAndSettle();
+        expect(find.byType(LinkCard), findsOneWidget);
+        if (inactive) {
+          expect(sync.reads, isEmpty);
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(sync.reads, ['item']);
+      },
+    );
+  }
+
+  test(
+    'links wait for display after durable storage and use the read endpoint',
+    () async {
+      final disk = MemoryPhotos();
+      final bytes = LinkContent('https://example.org').encode();
+      final saved = Completer<void>();
+      final read = Completer<void>();
+      final requests = <String>[];
+      final queue = StreamController<Map<String, Map<String, dynamic>>>();
+      final sync = PhotoSync(
+        () async => {},
+        () => queue.stream,
+        12,
+        disk,
+        (id) {
+          if (!saved.isCompleted) saved.complete();
+        },
+        decodeLink: (_, data, _) async => LinkContent.decode(data),
+        client: MockClient((req) async {
+          requests.add(req.url.path);
+          if (req.method == 'GET') return http.Response.bytes(bytes, 200);
+          if (!read.isCompleted) read.complete();
+          return http.Response('', 204);
+        }),
+      );
+      addTearDown(sync.dispose);
+      addTearDown(queue.close);
+      sync.start();
+      await sync.run();
+      expect(await disk.read('link-item'), isNull);
+      queue.add({
+        'item': {
+          'size': bytes.length,
+          'sha256': sha256.convert(bytes).toString(),
+          'link': true,
+        },
+      });
+      await saved.future.timeout(const Duration(seconds: 3));
+      expect(await disk.read('link-item'), orderedEquals(bytes));
+      expect(requests, ['/photos/item']);
+      await sync.markLinkRead('item');
+      await read.future.timeout(const Duration(seconds: 3));
+      expect(requests, ['/photos/item', '/photos/item/read']);
+    },
+  );
+
   test(
     'revocation purges a downloaded image and prevents a queued retry',
     () async {

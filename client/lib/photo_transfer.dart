@@ -11,6 +11,8 @@ import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'firebase_transport.dart';
+import 'links.dart';
+import 'link_service.dart';
 import 'photo_storage.dart';
 import 'photo_validation.dart';
 import 'room_transport.dart';
@@ -37,8 +39,10 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
       if (!ref.mounted) return;
       ref.invalidate(photoBytesProvider(id));
       ref.invalidate(videoBytesProvider(id));
+      ref.invalidate(linkContentProvider(id));
       ref.invalidate(savedPhotosProvider);
     },
+    decodeLink: ref.watch(linkServiceProvider)?.receive,
   );
   ref.onDispose(sync.dispose);
   ref.listen(
@@ -59,6 +63,12 @@ final savedPhotosProvider = FutureProvider.autoDispose<List<String>>((
       .map((key) => key.substring(6))
       .toList();
 });
+
+final linkContentProvider = FutureProvider.autoDispose
+    .family<LinkContent?, String>((ref, id) async {
+      final bytes = await ref.watch(photoStorageProvider).read('link-$id');
+      return bytes == null ? null : LinkContent.decode(bytes);
+    });
 
 final photoBytesProvider = FutureProvider.autoDispose
     .family<Uint8List?, String>(
@@ -100,12 +110,15 @@ class PhotoSync extends ChangeNotifier {
     this.disk,
     this.stored, {
     http.Client? client,
+    this.decodeLink,
   }) : _client = client ?? http.Client();
   final Future<Map<String, String>> Function() headers;
   final Stream<Map<String, Map<String, dynamic>>> Function() inbox;
   final void Function(String) stored;
   final int owner;
   final PhotoStorage disk;
+  final Future<LinkContent> Function(String, Uint8List, Map<String, dynamic>)?
+  decodeLink;
   final http.Client _client;
   final _inbox = <String, Map<String, dynamic>>{};
   final progress = <String, double>{};
@@ -130,6 +143,8 @@ class PhotoSync extends ChangeNotifier {
     await disk.remove('part-$id');
     await disk.remove('image-$id');
     await disk.remove('video-$id');
+    await disk.remove('link-$id');
+    await disk.remove('seen-$owner-$id');
     if (!_closed) stored(id);
     _cleanup.remove(id);
   }
@@ -263,7 +278,44 @@ class PhotoSync extends ChangeNotifier {
     await disk.remove(key);
   }
 
+  Future<void> markLinkRead(String id) async {
+    if (_closed ||
+        _revoked.contains(id) ||
+        await disk.read('link-$id') == null) {
+      return;
+    }
+    await disk.write('seen-$owner-$id', Uint8List.fromList([1]));
+    await run();
+  }
+
+  Future<void> _receiveLink(String id, Map<String, dynamic> meta) async {
+    final key = 'link-$id';
+    final marker = 'seen-$owner-$id';
+    if (await disk.read(key) == null) {
+      final response = await _request('GET', id, {
+        'offset': '0',
+        'link': 'true',
+      });
+      final bytes = response.bodyBytes;
+      if (bytes.length != meta['size'] ||
+          bytes.length > _chunk ||
+          sha256.convert(bytes).toString() != meta['sha256']) {
+        throw const FormatException('Ошибка проверки ссылки');
+      }
+      final content = await decodeLink!(id, bytes, meta);
+      if (_closed || _revoked.contains(id)) return;
+      await disk.write(key, content.encode());
+      if (!_closed) stored(id);
+    }
+    if (await disk.read(marker) != null && !_revoked.contains(id)) {
+      await _request('POST', '$id/read', {});
+      await disk.remove(marker);
+      _inbox.remove(id);
+    }
+  }
+
   Future<void> _receive(String id, Map<String, dynamic> meta) async {
+    if (meta['link'] == true) return _receiveLink(id, meta);
     final size = meta['size'] as int;
     if (size <= 0 || size > maxPhotoSize) {
       throw const FormatException('Invalid size');
@@ -318,6 +370,8 @@ class PhotoSync extends ChangeNotifier {
               !keys.contains('$prefix$id') &&
               !keys.contains('part-$id') &&
               !keys.contains('image-$id') &&
+              !keys.contains('link-$id') &&
+              !keys.contains('seen-$owner-$id') &&
               !keys.contains('video-$id'),
         );
         final purging = _cleanup.toSet();

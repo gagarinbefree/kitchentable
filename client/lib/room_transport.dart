@@ -18,6 +18,7 @@ class Message implements ChatEntry {
     required this.recipient,
     this.token,
     this.photoId,
+    this.linkId,
     this.roundSeconds,
     this.replyTo,
     this.documentId,
@@ -33,6 +34,7 @@ class Message implements ChatEntry {
   );
   final String? token;
   final String? photoId;
+  final String? linkId;
   final int? roundSeconds;
   final String? replyTo;
   final String? documentId;

@@ -50,8 +50,36 @@ class MainActivity : FlutterActivity() {
     private val prefs by lazy { getSharedPreferences("unread_messages", MODE_PRIVATE) }
     private val notifications by lazy { getSystemService(NotificationManager::class.java) }
 
+    private fun openSite(address: String): Boolean {
+        val uri = Uri.parse(address)
+        if (uri.scheme !in setOf("https", "http") || uri.host.isNullOrBlank() || uri.userInfo != null) return false
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        fun launch(browser: String): Boolean = try {
+            startActivity(intent.setPackage(browser))
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+        if (launch("com.android.chrome")) return true
+        // Resolve an unassociated host so a deep link cannot replace the browser.
+        val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.invalid/"))
+            .addCategory(Intent.CATEGORY_BROWSABLE)
+        val flags = PackageManager.MATCH_DEFAULT_ONLY
+        val preferred = packageManager.resolveActivity(probe, flags)?.activityInfo?.packageName
+        val browsers = packageManager.queryIntentActivities(probe, flags)
+            .map { it.activityInfo.packageName }.distinct().filterNot { it == "com.android.chrome" }
+        return browsers.sortedByDescending { it == preferred }.any { launch(it) }
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/links")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "open") result.success(openSite(call.arguments as? String ?: ""))
+                else result.notImplemented()
+            }
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
         registerMessagingKeys(flutterEngine.dartExecutor.binaryMessenger, noBackupFilesDir)
         registerRoundPosters(flutterEngine.dartExecutor.binaryMessenger, cacheDir)

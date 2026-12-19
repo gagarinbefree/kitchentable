@@ -2,6 +2,17 @@ using Google.Cloud.Firestore;
 
 namespace KitchenTable.Infrastructure;
 
+public sealed record LinkPacket(long[] Audience, byte[] Data, string? Cipher)
+{
+    public bool Valid(long owner) => Data is { Length: > 0 } && Audience is { Length: <= 450 }
+        && Audience.All(n => n > 0 && n != owner) && Audience.Distinct().Count() == Audience.Length
+        && (Cipher == null || Cipher.Length > 0);
+
+    public static bool ValidReply(PhotoTarget target, string? reply) => reply == null ||
+        (target.Peer != null ? reply.Length is > 0 and <= 20 && reply.All(char.IsAsciiDigit) :
+            (reply.Length == 20 && reply.All(char.IsAsciiLetterOrDigit)) || Guid.TryParseExact(reply, "D", out _));
+}
+
 public sealed record PhotoTarget(long? Peer, string? Group)
 {
     public bool Valid(long owner) => Peer.HasValue ? Group == null && Peer > 0 && Peer != owner :
@@ -29,31 +40,43 @@ public sealed class PhotoRecords(FirestoreDb db)
         return Live(docs[0]) && Active(docs[1]);
     }
 
-    public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct, int? roundSeconds = null) =>
+    public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct,
+        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null) =>
         db.RunTransactionAsync(async tx =>
         {
             var reference = Transfer(id);
             var existing = await tx.GetSnapshotAsync(reference, ct);
             if (existing.Exists)
             {
-                if (!Matches(existing, owner, target, size, sha, roundSeconds)) throw new PhotoFailure(409);
+                if (!Matches(existing, owner, target, size, sha, roundSeconds, link != null, replyTo)) throw new PhotoFailure(409);
                 return;
             }
-            var body = roundSeconds.HasValue ? "Видеокружок" : "Фото";
+            var body = link != null ? "Ссылка" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
             long[] recipients;
             var msg = new Dictionary<string, object>
             {
                 ["sender"] = owner,
                 ["body"] = body,
-                ["photoId"] = id.ToString("D"),
+                [link == null ? "photoId" : "linkId"] = id.ToString("D"),
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
             if (roundSeconds.HasValue) msg["roundSeconds"] = roundSeconds.Value;
+            if (replyTo != null)
+            {
+                if (link == null || !LinkPacket.ValidReply(target, replyTo)) throw new PhotoFailure(400);
+                msg["replyTo"] = replyTo;
+            }
             if (target.Peer is long peer)
             {
                 var counter = db.Document("system/messageCounter");
                 var docs = await tx.GetAllSnapshotsAsync([Contact(owner, peer), Contact(peer, owner), counter], cancellationToken: ct);
                 if (!docs[0].Exists || docs[0].GetValue<bool>("hidden") || !docs[1].Exists) throw new PhotoFailure(403);
+                if (replyTo != null)
+                {
+                    var source = await tx.GetSnapshotAsync(db.Document($"subscribers/{owner}/messages/{replyTo}"), ct);
+                    if (!source.Exists || source.GetValue<long>("sender") != peer || source.GetValue<long>("recipient") != owner)
+                        throw new PhotoFailure(403);
+                }
                 var next = checked(docs[2].GetValue<long>("lastId") + 1);
                 msg["id"] = next; msg["recipient"] = peer; msg["token"] = id.ToString("D");
                 tx.Update(counter, "lastId", next);
@@ -71,6 +94,12 @@ public sealed class PhotoRecords(FirestoreDb db)
                 var roster = await tx.GetSnapshotAsync(group.Collection("groupMembers").WhereEqualTo("state", "active"), ct);
                 var author = roster.Documents.FirstOrDefault(d => d.GetValue<long>("number") == owner);
                 if (author == null) throw new PhotoFailure(403);
+                if (replyTo != null)
+                {
+                    var source = await tx.GetSnapshotAsync(group.Collection("messages").Document(replyTo), ct);
+                    if (!source.Exists || source.ContainsField("kind") || source.GetValue<long>("sender") == owner ||
+                        source.GetValue<Timestamp>("sentAt") < author.GetValue<Timestamp>("joinedAt")) throw new PhotoFailure(403);
+                }
                 recipients = roster.Documents.Select(d => d.GetValue<long>("number")).Where(n => n != owner).ToArray();
                 msg["authorName"] = author.GetValue<string>("displayName");
                 tx.Create(group.Collection("messages").Document(id.ToString("D")), msg);
@@ -85,6 +114,12 @@ public sealed class PhotoRecords(FirestoreDb db)
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
             if (roundSeconds.HasValue) meta["roundSeconds"] = roundSeconds.Value;
+            if (link != null)
+            {
+                if (!recipients.ToHashSet().SetEquals(link.Audience)) throw new PhotoFailure(409);
+                meta["link"] = true;
+                if (replyTo != null) meta["replyTo"] = replyTo;
+            }
             foreach (var recipient in recipients) tx.Create(Inbox(recipient, id), meta);
             meta = new(meta) { ["total"] = recipients.Length, ["pending"] = recipients, ["delivered"] = 0 };
             // Pending shrinks after each download. Keep the original audience for recalls after a member leaves.
@@ -92,7 +127,10 @@ public sealed class PhotoRecords(FirestoreDb db)
             tx.Create(reference, meta);
         }, cancellationToken: ct);
 
-    public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha, int? roundSeconds = null) =>
+    public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha,
+        int? roundSeconds = null, bool link = false, string? replyTo = null) =>
+        doc.ContainsField("link") == link &&
+        (doc.TryGetValue<string>("replyTo", out var source) ? source : null) == replyTo &&
         (doc.TryGetValue<long>("roundSeconds", out var duration) ? duration : 0) == (roundSeconds ?? 0) &&
         doc.GetValue<long>("sender") == owner && doc.GetValue<long>("peer") == (target.Peer ?? 0) &&
         doc.GetValue<string>("group") == (target.Group ?? "") && doc.GetValue<long>("size") == size && doc.GetValue<string>("sha256") == sha;

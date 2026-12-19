@@ -7,6 +7,7 @@ import 'chat.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
+import 'link_draft.dart';
 import 'message_bubble.dart';
 import 'photo_widgets.dart';
 import 'message_composer.dart';
@@ -72,7 +73,7 @@ class ChatPage extends ConsumerStatefulWidget {
 }
 
 class _ChatPageState extends ConsumerState<ChatPage> {
-  final _draft = TextEditingController();
+  late final _draft = chatDraft(ref);
   bool _sending = false;
   String? _sendFailure;
   String? _token;
@@ -169,9 +170,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _sendFailure = null;
     });
     try {
-      await ref
-          .read(directChatProvider.notifier)
-          .sendTo(widget.peer, text, _token!, replyTo: _replyTo);
+      if (_draft.url != null) {
+        await _draft.send(ref, peer: widget.peer, replyTo: _replyTo);
+      } else {
+        await ref
+            .read(directChatProvider.notifier)
+            .sendTo(widget.peer, text, _token!, replyTo: _replyTo);
+      }
       if (!mounted) return;
       if (_draft.text.trim() == text) _draft.clear();
       _lastDraft = null;
@@ -322,6 +327,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                   ? progress.status(message.id)
                                   : null,
                               photoId: message.photoId,
+                              linkId: message.linkId,
                               roundSeconds: message.roundSeconds,
                               quote: message.replyTo == null
                                   ? null

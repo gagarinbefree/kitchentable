@@ -4,6 +4,7 @@ import 'appearance.dart';
 import 'spectrum_theme.dart';
 import 'room_transport.dart';
 import 'photo_widgets.dart';
+import 'link_widgets.dart';
 
 class _StatusIcon extends StatelessWidget {
   const _StatusIcon({required this.status, required this.ink});
@@ -83,12 +84,14 @@ class MessageBubble extends StatelessWidget {
     required this.author,
     required this.status,
     this.photoId,
+    this.linkId,
     this.roundSeconds,
     this.onDelete,
     this.onReply,
     this.quote,
   });
   final String? photoId;
+  final String? linkId;
   final int? roundSeconds;
   final Future<void> Function()? onDelete;
   final VoidCallback? onReply;
@@ -230,7 +233,9 @@ class MessageBubble extends StatelessWidget {
                       child: quote!,
                     ),
                   ),
-                if (photoId != null)
+                if (linkId != null)
+                  LinkTile(linkId!, mine: mine, ink: ink, key: ValueKey(linkId))
+                else if (photoId != null)
                   PhotoTile(photoId!, mine: mine, roundSeconds: roundSeconds)
                 else
                   SelectionArea(

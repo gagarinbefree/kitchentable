@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'link_draft.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
 import 'photo_widgets.dart';
@@ -23,7 +24,7 @@ class GroupConversation extends ConsumerStatefulWidget {
 
 class _GroupConversationState extends ConsumerState<GroupConversation>
     with WidgetsBindingObserver {
-  final text = TextEditingController();
+  late final text = chatDraft(ref);
   final scroll = ScrollController();
   int limit = 40;
   bool saving = false;
@@ -77,7 +78,11 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       failure = null;
     });
     try {
-      await store.send(widget.session, pendingId!, body, replyTo: replyTo);
+      if (text.url != null) {
+        await text.send(ref, group: widget.session.id, replyTo: replyTo);
+      } else {
+        await store.send(widget.session, pendingId!, body, replyTo: replyTo);
+      }
       if (!mounted) return;
       if (text.text.trim() == body) text.clear();
       pendingId = null;
@@ -271,6 +276,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                 return MessageBubble(
                                   text: post.body,
                                   photoId: post.photoId,
+                                  linkId: post.linkId,
                                   roundSeconds: post.roundSeconds,
                                   quote: post.replyTo == null
                                       ? null

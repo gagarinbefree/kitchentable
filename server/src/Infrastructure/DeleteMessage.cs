@@ -77,7 +77,8 @@ public sealed record DeleteMessage(string Id, string? Group)
     private static async Task<Guid?> RevokePhoto(Transaction tx, FirestoreDb db, DocumentSnapshot message,
         CancellationToken ct, HashSet<long>? audience = null)
     {
-        if (!message.TryGetValue<string>("photoId", out var value)) return null;
+        if (!message.TryGetValue<string>("photoId", out var value) &&
+            !message.TryGetValue<string>("linkId", out value)) return null;
         var photo = Guid.ParseExact(value, "D");
         var transfer = await tx.GetSnapshotAsync(db.Document($"photoTransfers/{photo:D}"), ct);
         if (!transfer.Exists) return photo;

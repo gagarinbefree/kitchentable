@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'link_draft.dart';
 
 class MessageComposer extends StatelessWidget {
   const MessageComposer({
@@ -43,6 +44,8 @@ class MessageComposer extends StatelessWidget {
                 ],
               ),
             ),
+          if (controller case final LinkDraft draft)
+            DraftPreview(draft, sending: sending),
           TextField(
             controller: controller,
             focusNode: focusNode,

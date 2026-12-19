@@ -16,6 +16,7 @@ builder.Services.AddCors(options => options.AddPolicy("photos", policy => policy
     .WithHeaders("Authorization","Content-Type","X-Firebase-AppCheck")));
 builder.Services.AddSingleton(new PhotoFiles(builder.Configuration["Photos:Directory"] ?? "/var/lib/kitchentable/photos"));
 builder.Services.AddSingleton<PhotoRecords>();
+builder.Services.AddSingleton<LinkPreview>();
 builder.Services.AddHostedService<PhotoCleanup>();
 builder.Services.AddSingleton<AppCheck>();
 builder.Services.AddSingleton<TurnAccess>();

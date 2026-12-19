@@ -17,6 +17,22 @@ public sealed class PhotoFiles(string root)
     public string Ready(long owner, Guid id) => Path.Combine(Root, $"{owner}-{id:D}.photo");
     private string Partial(long owner, Guid id) => Path.ChangeExtension(Ready(owner, id), ".part");
 
+    public async Task SaveLink(long owner, Guid id, byte[] bytes, CancellationToken ct)
+    {
+        if (bytes.Length is 0 or > ChunkSize) throw new PhotoFailure(413);
+        Directory.CreateDirectory(Root);
+        var ready = Ready(owner, id);
+        if (File.Exists(ready))
+        {
+            if (!(await File.ReadAllBytesAsync(ready, ct)).SequenceEqual(bytes)) throw new PhotoFailure(409);
+            return;
+        }
+        var part = Partial(owner, id);
+        File.Delete(part);
+        await Append(owner, id, 0, bytes, bytes.Length, ct);
+        File.Move(part, ready);
+    }
+
     public async Task<long> Append(long owner, Guid id, long offset, byte[] data, int size, CancellationToken ct)
     {
         if (size is <= 0 or > MaxSize || data.Length is <= 0 or > ChunkSize ||

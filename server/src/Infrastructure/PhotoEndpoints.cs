@@ -1,4 +1,6 @@
 using Google.Cloud.Firestore;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace KitchenTable.Infrastructure;
 
@@ -29,13 +31,50 @@ public static class PhotoEndpoints
             if (photo.HasValue && Directory.Exists(disk.Root)) File.Delete(disk.Ready(owner, photo.Value));
             return Results.NoContent();
         });
+        authenticated.MapPost("/links/preview", (HttpContext http, CancellationToken ct) =>
+            http.RequestServices.GetRequiredService<LinkPreview>().Preview(http.Request, ct));
+        authenticated.MapPost("/links/{id:guid}", PublishLink);
         var routes = authenticated.MapGroup("/photos/{id:guid}");
         routes.MapPut("", Upload);
         routes.MapPost("/publish", Publish);
         routes.MapGet("", Download);
         routes.MapPost("/saved", Saved);
+        routes.MapPost("/read", (Guid id, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+            => Acknowledge(id, http, disk, records, true, ct));
     }
     private static long Owner(HttpContext http) => (long)http.Items["photoOwner"]!;
+
+    private static async Task<IResult> PublishLink(Guid id, long? peer, string? group, string? replyTo,
+        HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+    {
+        var owner = Owner(http);
+        var target = new PhotoTarget(peer, group);
+        if (!target.Valid(owner) || !LinkPacket.ValidReply(target, replyTo)) return Results.BadRequest();
+        if (http.Request.ContentLength > PhotoFiles.ChunkSize) return Results.StatusCode(413);
+        var buffer = new byte[PhotoFiles.ChunkSize + 1];
+        var count = await http.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
+        if (count == buffer.Length) return Results.StatusCode(413);
+        LinkPacket? link;
+        try { link = JsonSerializer.Deserialize<LinkPacket>(buffer.AsSpan(0, count), JsonSerializerOptions.Web); }
+        catch (JsonException) { return Results.BadRequest(); }
+        if (link == null || !link.Valid(owner)) return Results.BadRequest();
+        var hash = Convert.ToHexStringLower(SHA256.HashData(buffer.AsSpan(0, count)));
+        var gate = disk.Gate(id);
+        await gate.WaitAsync(ct);
+        try
+        {
+            var doc = await records.Transfer(id).GetSnapshotAsync(ct);
+            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, count, hash, link: true, replyTo: replyTo)
+                ? Results.NoContent() : Results.Conflict();
+            if (!await records.MaySend(owner, target, ct)) return Results.StatusCode(403);
+            await disk.SaveLink(owner, id, buffer[..count], ct);
+            try { await records.Publish(owner, id, target, count, hash, ct, link: link, replyTo: replyTo); }
+            catch (PhotoFailure) { File.Delete(disk.Ready(owner, id)); throw; }
+            if (link.Audience.Length == 0) File.Delete(disk.Ready(owner, id));
+            return Results.NoContent();
+        }
+        finally { gate.Release(); }
+    }
 
     private static async Task<IResult> Upload(Guid id, long offset, int size, long? peer, string? group,
         HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
@@ -86,11 +125,12 @@ public static class PhotoEndpoints
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Download(Guid id, long offset, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+    private static async Task<IResult> Download(Guid id, long offset, bool? link, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         if (offset < 0) return Results.BadRequest();
         if (!await records.CanReceive(Owner(http), id, ct)) return Results.NotFound();
         var doc = await records.Transfer(id).GetSnapshotAsync(ct);
+        if (doc.ContainsField("link") != (link == true)) return Results.NotFound();
         var path = disk.Ready(doc.GetValue<long>("sender"), id);
         try
         {
@@ -104,12 +144,16 @@ public static class PhotoEndpoints
         catch (FileNotFoundException) { return Results.NotFound(); }
     }
 
-    private static async Task<IResult> Saved(Guid id, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+    private static Task<IResult> Saved(Guid id, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct) =>
+        Acknowledge(id, http, disk, records, false, ct);
+
+    private static async Task<IResult> Acknowledge(Guid id, HttpContext http, PhotoFiles disk, PhotoRecords records, bool read, CancellationToken ct)
     {
         var doc = await records.Transfer(id).GetSnapshotAsync(ct);
         var owner = Owner(http);
         // An already acknowledged item may be retried after a lost HTTP response.
         if (!doc.Exists || !doc.GetValue<long[]>("pending").Contains(owner)) return Results.NoContent();
+        if (doc.ContainsField("link") != read) return Results.Conflict();
         if (await records.Settle(id, owner, ct)) File.Delete(disk.Ready(doc.GetValue<long>("sender"), id));
         return Results.NoContent();
     }
