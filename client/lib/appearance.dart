@@ -5,23 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-final zxColors = Map<Color, String>.unmodifiable({
-  Color(0xff000000): 'Чёрный',
-  Color(0xff0000cd): 'Синий',
-  Color(0xffcd0000): 'Красный',
-  Color(0xffcd00cd): 'Пурпурный',
-  Color(0xff00cd00): 'Зелёный',
-  Color(0xff00cdcd): 'Голубой',
-  Color(0xffcdcd00): 'Жёлтый',
-  Color(0xffcdcdcd): 'Серый',
-  Color(0xff0000ff): 'Ярко-синий',
-  Color(0xffff0000): 'Ярко-красный',
-  Color(0xffff00ff): 'Ярко-пурпурный',
-  Color(0xff00ff00): 'Ярко-зелёный',
-  Color(0xff00ffff): 'Ярко-голубой',
-  Color(0xffffff00): 'Ярко-жёлтый',
-  Color(0xffffffff): 'Белый',
-});
+import 'scheme_palette.dart';
+
+export 'scheme_palette.dart';
 
 enum SchemeFont {
   zxSpectrum('ZX Spectrum-7'),
@@ -57,25 +43,43 @@ enum SchemeRole {
 Color readableInk(Color fill) =>
     fill.computeLuminance() > .1791288 ? Colors.black : Colors.white;
 
-Map<SchemeRole, Color> randomPalette(Random random) {
-  final colors = zxColors.keys.toList()..shuffle(random);
+extension PaletteSwitch on SchemePalette {
+  Map<SchemeRole, Color> remap(
+    Map<SchemeRole, Color> current,
+    SchemePalette next,
+  ) {
+    final old = colors;
+    return {
+      for (final entry in current.entries)
+        entry.key: next.swatches[old.indexOf(entry.value)].$1,
+    };
+  }
+}
+
+Map<SchemeRole, Color> randomPalette(
+  Random random, [
+  SchemePalette palette = SchemePalette.zxSpectrum,
+]) {
+  final colors = palette.colors..shuffle(random);
   return {for (final role in SchemeRole.values) role: colors[role.index]};
 }
 
 class UserScheme {
   UserScheme(
-    this.name,
     Map<SchemeRole, Color> colors, {
     this.font = SchemeFont.zxSpectrum,
+    this.palette = SchemePalette.zxSpectrum,
   }) : colors = Map.unmodifiable(colors);
-  final String name;
+  String get name => 'Моя';
   final SchemeFont font;
+  final SchemePalette palette;
   final Map<SchemeRole, Color> colors;
   bool get isLight =>
       readableInk(colors[SchemeRole.background]!) == Colors.black;
   Map<String, Object> toJson() => {
     'name': name,
     'font': font.family,
+    'palette': palette.name,
     'colors': {
       for (final entry in colors.entries)
         entry.key.name: entry.value.toARGB32(),
@@ -83,17 +87,23 @@ class UserScheme {
   };
 
   static UserScheme? parse(Object? raw) {
-    if (raw case {'name': final String name, 'colors': final Map values}) {
-      if (name.trim().isEmpty) {
-        return null;
-      }
+    if (raw case {'colors': final Map values}) {
+      final palette = SchemePalette.values.firstWhere(
+        (p) => p.name == raw['palette'],
+        orElse: () => SchemePalette.zxSpectrum,
+      );
+      final allowed = palette.colors;
       final colors = <SchemeRole, Color>{};
       for (final role in SchemeRole.values) {
         final value = values[role.name];
-        if (value is! int || !zxColors.containsKey(Color(value))) return null;
+        if (value is! int || !allowed.contains(Color(value))) return null;
         colors[role] = Color(value);
       }
-      return UserScheme(name, colors, font: SchemeFont.parse(raw['font']));
+      return UserScheme(
+        colors,
+        font: SchemeFont.parse(raw['font']),
+        palette: palette,
+      );
     }
     return null;
   }

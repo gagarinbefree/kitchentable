@@ -16,12 +16,11 @@ class SchemeEditor extends ConsumerStatefulWidget {
 }
 
 class _SchemeEditorState extends ConsumerState<SchemeEditor> {
-  late final TextEditingController name;
   late Map<SchemeRole, Color> colors;
   late SchemeFont font;
+  late SchemePalette palette;
   final random = Random();
   SchemeRole role = SchemeRole.background;
-  String? nameError;
   bool busy = false;
 
   @override
@@ -31,14 +30,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     final source = widget.existing ?? a.current;
     colors = source?.colors ?? presetColors(a.isLight);
     font = source?.font ?? SchemeFont.zxSpectrum;
-    name = TextEditingController(text: widget.existing?.name ?? '');
-  }
-
-  @override
-  void dispose() {
-    nameFocus.dispose();
-    name.dispose();
-    super.dispose();
+    palette = source?.palette ?? SchemePalette.zxSpectrum;
   }
 
   Future<void> persist(Future<void> Function() write) async {
@@ -59,27 +51,11 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     }
   }
 
-  Future<void> save() async {
-    final title = name.text.trim();
-    const otherNames = ['Светлая', 'Чёрная'];
-    final error = title.isEmpty
-        ? 'Введите название'
-        : otherNames.any((n) => n.toLowerCase() == title.toLowerCase())
-        ? 'Такое название уже есть'
-        : null;
-    if (error != null) {
-      setState(() => nameError = error);
-      nameFocus.requestFocus();
-      return;
-    }
-    await persist(
-      () => ref
-          .read(appearanceProvider.notifier)
-          .save(UserScheme(title, colors, font: font)),
-    );
-  }
-
-  final nameFocus = FocusNode();
+  Future<void> save() => persist(
+    () => ref
+        .read(appearanceProvider.notifier)
+        .save(UserScheme(colors, font: font, palette: palette)),
+  );
 
   Future<void> remove() async {
     final ok = await showDialog<bool>(
@@ -106,7 +82,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final draft = UserScheme(name.text, colors, font: font);
+    final draft = UserScheme(colors, font: font, palette: palette);
     final theme = customTheme(draft);
     void selectRole(SchemeRole next) => setState(() => role = next);
     return Scaffold(
@@ -120,21 +96,6 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextField(
-                    controller: name,
-                    focusNode: nameFocus,
-                    maxLength: 40,
-                    textInputAction: TextInputAction.done,
-                    decoration: InputDecoration(
-                      labelText: 'Название схемы',
-                      errorText: nameError,
-                      counterText: '',
-                    ),
-                    onChanged: (_) {
-                      if (nameError != null) setState(() => nameError = null);
-                    },
-                  ),
-                  const SizedBox(height: 12),
                   DropdownButtonFormField<SchemeFont>(
                     key: ValueKey(font),
                     initialValue: font,
@@ -158,6 +119,29 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                           },
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<SchemePalette>(
+                    key: ValueKey(palette),
+                    initialValue: palette,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Палитра'),
+                    items: [
+                      for (final option in SchemePalette.values)
+                        DropdownMenuItem(
+                          value: option,
+                          child: _PaletteSample(option),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (next) {
+                            if (next == null || next == palette) return;
+                            setState(() {
+                              colors = palette.remap(colors, next);
+                              palette = next;
+                            });
+                          },
+                  ),
+                  const SizedBox(height: 12),
                   Theme(
                     data: theme,
                     child: _Preview(select: selectRole),
@@ -167,7 +151,10 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                     onPressed: busy
                         ? null
                         : () => setState(() {
-                            colors = randomPalette(random);
+                            final palettes = SchemePalette.values.toList()
+                              ..remove(palette);
+                            palette = palettes[random.nextInt(palettes.length)];
+                            colors = randomPalette(random, palette);
                             final choices = SchemeFont.values.toList()
                               ..remove(font);
                             font = choices[random.nextInt(choices.length)];
@@ -192,28 +179,28 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                   const SizedBox(height: 8),
                   Wrap(
                     children: [
-                      for (final entry in zxColors.entries)
+                      for (final (color, label) in palette.swatches)
                         Semantics(
-                          selected: colors[role] == entry.key,
+                          selected: colors[role] == color,
                           child: IconButton(
-                            tooltip: entry.value,
+                            tooltip: label,
                             onPressed: () => setState(
-                              () => colors = {...colors, role: entry.key},
+                              () => colors = {...colors, role: color},
                             ),
                             icon: Container(
                               width: 30,
                               height: 30,
                               decoration: BoxDecoration(
-                                color: entry.key,
+                                color: color,
                                 shape: BoxShape.circle,
                                 border: Border.all(
                                   color: Theme.of(context).colorScheme.outline,
                                 ),
                               ),
-                              child: colors[role] == entry.key
+                              child: colors[role] == color
                                   ? Icon(
                                       Icons.check,
-                                      color: readableInk(entry.key),
+                                      color: readableInk(color),
                                       size: 20,
                                     )
                                   : null,
@@ -242,6 +229,42 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _PaletteSample extends StatelessWidget {
+  const _PaletteSample(this.palette);
+  final SchemePalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 460;
+    final label = FittedBox(
+      fit: BoxFit.scaleDown,
+      alignment: Alignment.centerLeft,
+      child: Text(palette.label, maxLines: 1),
+    );
+    final strip = ClipRRect(
+      borderRadius: BorderRadius.circular(3),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (final (color, _) in palette.swatches)
+            SizedBox(
+              width: compact ? 5 : 6,
+              height: 16,
+              child: ColoredBox(color: color),
+            ),
+        ],
+      ),
+    );
+    return Row(
+      children: [
+        Expanded(child: label),
+        const SizedBox(width: 8),
+        strip,
+      ],
     );
   }
 }
