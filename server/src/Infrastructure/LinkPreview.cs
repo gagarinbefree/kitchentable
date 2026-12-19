@@ -83,7 +83,29 @@ public sealed class LinkPreview : IDisposable
         throw new HttpRequestException();
     }
 
-    public static (string Title, string Description, Uri? Image) Parse(Uri page, string html)
+    public sealed record Metadata(string Title, string Description, Uri? Image, Uri? Fallback)
+    {
+        public async Task<byte[]?> LoadImage(Func<Uri, CancellationToken, Task<byte[]>> fetch, CancellationToken ct)
+        {
+            foreach (var url in new[] { Image, Fallback })
+            {
+                if (url == null || ct.IsCancellationRequested) break;
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                if (url == Image && Fallback != null) attempt.CancelAfter(TimeSpan.FromSeconds(2.5));
+                try
+                {
+                    var data = await fetch(url, attempt.Token);
+                    if (data is [0xff, 0xd8, 0xff, ..] or [137, 80, 78, 71, 13, 10, 26, 10, ..] ||
+                        (data.Length >= 12 && data.AsSpan(0, 4).SequenceEqual("RIFF"u8) &&
+                         data.AsSpan(8, 4).SequenceEqual("WEBP"u8))) return data;
+                }
+                catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException) { }
+            }
+            return null;
+        }
+    }
+
+    public static Metadata Parse(Uri page, string html)
     {
         using var doc = new HtmlParser().ParseDocument(html);
         string? Meta(string key) => doc.QuerySelector($"meta[property='{key}'],meta[name='{key}']")?.GetAttribute("content");
@@ -92,10 +114,27 @@ public sealed class LinkPreview : IDisposable
             var clean = Regex.Replace(text ?? "", @"\s+", " ").Trim();
             return clean[..Math.Min(clean.Length, limit)];
         }
-        var image = Meta("og:image:secure_url") ?? Meta("og:image");
-        return (Short(Meta("og:title") ?? doc.Title, 160),
+        // A site's social card may be missing, blocked or larger than the preview budget.
+        // Consider article covers only, never arbitrary page logos or tracking pixels.
+        var cover = doc.QuerySelector("img.premium-header__image, img[itemprop='image']") ??
+                    doc.QuerySelector("article figure img, main figure img, article img[width]");
+        string?[] candidates = [
+            Meta("og:image:secure_url"), Meta("og:image"), Meta("og:image:url"),
+            Meta("twitter:image"), Meta("twitter:image:src"),
+            doc.QuerySelector("link[rel='image_src']")?.GetAttribute("href"),
+            cover?.GetAttribute("data-src"), cover?.GetAttribute("src")
+        ];
+        var images = new List<Uri>(2);
+        foreach (var candidate in candidates)
+        {
+            if (string.IsNullOrWhiteSpace(candidate) || !Uri.TryCreate(page, candidate.Trim(), out var url)
+                || !Allowed(url) || url == page || images.Contains(url)) continue;
+            images.Add(url);
+            if (images.Count == 2) break;
+        }
+        return new(Short(Meta("og:title") ?? doc.Title, 160),
             Short(Meta("og:description") ?? Meta("description"), 300),
-            !string.IsNullOrWhiteSpace(image) && Uri.TryCreate(page, image, out var url) && Allowed(url) ? url : null);
+            images.FirstOrDefault(), images.ElementAtOrDefault(1));
     }
 
     public async Task<IResult> Preview(HttpRequest request, CancellationToken ct)
@@ -112,12 +151,7 @@ public sealed class LinkPreview : IDisposable
         {
             var page = await Fetch(url, false, limit.Token);
             var parsed = Parse(page.Url, Encoding.UTF8.GetString(page.Bytes));
-            byte[]? image = null;
-            if (parsed.Image != null)
-            {
-                try { image = (await Fetch(parsed.Image, true, limit.Token)).Bytes; }
-                catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException) { }
-            }
+            var image = await parsed.LoadImage(async (uri, token) => (await Fetch(uri, true, token)).Bytes, limit.Token);
             return Results.Ok(new { title = parsed.Title, description = parsed.Description, image });
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException)
