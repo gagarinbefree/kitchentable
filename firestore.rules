@@ -7,6 +7,8 @@
 // A send increments messageCounter and writes a private commit, idempotency record
 // and identical sender/recipient copies in one transaction. Call participants alone
 // access calls/signals; callSlots are private, with a 70-second occupancy lease.
+// calls/{id}: voice=true means audio only. Video omits both flags. Voice
+// acceptance requires voiceAccepted=true so old clients cannot enable video.
 // deviceCredentials and subscriberCounter are server-only and denied by catch-all.
 // groups/{group}: owner, firstGuest, title, createdAt. groupMembers/{uid}: pending invitation or active membership.
 // groups/{group}/messages/{id}: immutable text, author and timestamp; query from the current joinedAt.
@@ -400,9 +402,15 @@ service cloud.firestore {
       allow delete: if own(owner);
     }
     match /calls/{id} {
+      function validCallMode(data) {
+        return (!('voice' in data) && !('voiceAccepted' in data))
+          || (data.get('voice', false) == true
+            && (('acceptedAt' in data) ? data.get('voiceAccepted', false) == true : !('voiceAccepted' in data)));
+      }
       allow get, list: if callParticipant(resource.data);
       allow create: if signedIn() && id.matches('^[0-9a-f-]{36}$')
-        && request.resource.data.keys().hasOnly(['caller', 'callee', 'state', 'createdAt'])
+        && validCallMode(request.resource.data)
+        && request.resource.data.keys().hasOnly(['caller', 'callee', 'state', 'createdAt', 'voice'])
         && request.resource.data.keys().hasAll(['caller', 'callee', 'state', 'createdAt'])
         && request.resource.data.caller == me() && request.resource.data.callee is int
         && request.resource.data.callee > 0 && request.resource.data.callee != me()
@@ -417,10 +425,11 @@ service cloud.firestore {
         && getAfter(slotPath(me())).data.peer == request.resource.data.callee
         && getAfter(slotPath(request.resource.data.callee)).data.peer == me();
       allow update: if callParticipant(resource.data)
+        && validCallMode(request.resource.data)
         && ((resource.data.state == 'ringing' && me() == resource.data.callee
             && resource.data.createdAt + duration.value(45, 's') > request.time
             && request.resource.data.state == 'accepted' && request.resource.data.acceptedAt == request.time
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'acceptedAt']))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'acceptedAt', 'voiceAccepted']))
           || (resource.data.state == 'accepted' && !('connectedAt' in resource.data)
             && request.resource.data.connectedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['connectedAt']))

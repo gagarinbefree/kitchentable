@@ -290,6 +290,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                         ),
                       ),
                       IconButton(
+                        tooltip: 'Голосовой звонок',
+                        icon: const Icon(Icons.call_outlined),
+                        onPressed: chat.connection == Connection.online
+                            ? () => ref
+                                  .read(videoProvider)
+                                  .dial(peer, voice: true)
+                            : null,
+                      ),
+                      IconButton(
                         tooltip: 'Видеозвонок',
                         icon: const Icon(Icons.videocam_outlined),
                         onPressed: chat.connection == Connection.online

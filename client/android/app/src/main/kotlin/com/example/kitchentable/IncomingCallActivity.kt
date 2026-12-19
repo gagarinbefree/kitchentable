@@ -45,7 +45,7 @@ class IncomingCallActivity : Activity() {
             setPadding(32, 32, 32, 32)
         }
         layout.addView(TextView(this).apply {
-            text = "Входящий видеозвонок"
+            text = CallNotifications.title(this@IncomingCallActivity)
             typeface = bold
             textSize = 24f
             gravity = Gravity.CENTER

@@ -63,6 +63,25 @@ void main() {
       await tester.tap(find.text('Завершить'));
       await tester.pumpAndSettle();
       expect(peer.requests, ['VideoDecline', 'VideoStart', 'VideoEnd']);
+      await tester.tap(find.byTooltip('Голосовой звонок'));
+      await tester.pumpAndSettle();
+      expect(find.text('Голосовой звонок'), findsOneWidget);
+      expect(find.byIcon(Icons.videocam), findsNothing);
+      await tester.tap(find.text('Завершить'));
+      await tester.pumpAndSettle();
+      peer.onVideo!({
+        'id': 'audio',
+        'kind': 'ring',
+        'voice': true,
+        'peer': 100002,
+      });
+      await tester.pumpAndSettle();
+      expect(find.text('Входящий голосовой звонок'), findsOneWidget);
+      await tester.tap(find.text('Принять'));
+      await tester.pumpAndSettle();
+      expect(peer.requests.last, 'VideoAccept');
+      await tester.tap(find.text('Завершить'));
+      await tester.pumpAndSettle();
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

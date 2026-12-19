@@ -91,7 +91,9 @@ object CallNotifications {
         val notifications = manager(context)
         if (!notifications.areNotificationsEnabled()) return
         val nonce = UUID.randomUUID().toString()
-        state.edit().putString("id", id).putString("nonce", nonce).putString("caller", caller.toString()).putLong("expiresAt", expiry).apply()
+        val voice = data["voice"] == "true"
+        state.edit().putString("id", id).putString("nonce", nonce).putString("caller", caller.toString())
+            .putLong("expiresAt", expiry).putBoolean("voice", voice).apply()
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         val channel = NotificationChannel(CHANNEL, "Входящие звонки", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
@@ -123,7 +125,7 @@ object CallNotifications {
         val person = Person.Builder().setName("Абонент $caller").setImportant(true).build()
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_message_notification)
-            .setContentTitle("Входящий видеозвонок")
+            .setContentTitle(title(context))
             .setContentText("Абонент $caller")
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -131,11 +133,14 @@ object CallNotifications {
             .setOngoing(true).setAutoCancel(false).setOnlyAlertOnce(true)
             .setTimeoutAfter(remaining)
             .setContentIntent(open).setFullScreenIntent(open, true)
-            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, accept))
+            .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, accept).setIsVideo(!voice))
             .build()
         notification.flags = notification.flags or Notification.FLAG_INSISTENT
         notifications.notify(ID, notification)
     }
+
+    fun title(context: Context): String = if (prefs(context).getBoolean("voice", false))
+        "Входящий голосовой звонок" else "Входящий видеозвонок"
 
     fun caller(context: Context): String = prefs(context).getString("caller", "") ?: ""
     fun expiry(context: Context): Long = prefs(context).getLong("expiresAt", 0)

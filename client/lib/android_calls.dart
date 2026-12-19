@@ -4,6 +4,16 @@ import 'package:flutter/services.dart';
 
 const _channel = MethodChannel('kitchentable/calls');
 
+Future<bool> setVoiceService(bool running) async {
+  try {
+    return await _channel.invokeMethod<bool>('voiceService', running) ?? false;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+}
+
 Future<void> registerAndroidCalls() async {
   try {
     await _channel.invokeMethod<void>('register');

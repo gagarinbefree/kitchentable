@@ -6,10 +6,12 @@ class Wire implements VideoWire {
   @override
   void Function(Map<String, dynamic>)? onVideo;
   final sent = <String>[];
+  List<Object> arguments = [];
   bool rejectAccept = false;
   @override
   Future<Object?> video(String method, List<Object> args) async {
     sent.add(method);
+    arguments = args;
     if (rejectAccept && method == 'VideoAccept') {
       throw StateError('Already answered');
     }
@@ -18,6 +20,41 @@ class Wire implements VideoWire {
 }
 
 void main() {
+  test(
+    'voice calls request audio only and signal the same mode on answer',
+    () async {
+      final wire = Wire();
+      final controller = VideoController(wire);
+      addTearDown(controller.dispose);
+      await controller.dial(2, voice: true);
+      expect(wire.arguments, [controller.current!.id, 2, true]);
+      expect(controller.current!.mediaConstraints, {
+        'audio': true,
+        'video': false,
+      });
+      expect(controller.current!.speaker, isFalse);
+      expect(controller.current!.canContinueInBackground, isFalse);
+      controller.current!.backgroundAudio = true;
+      controller.current!.phase = VideoPhase.connected;
+      expect(controller.current!.canContinueInBackground, isTrue);
+      await controller.hangUp();
+      controller.foreground = false;
+      wire.onVideo!({'id': 'voice', 'kind': 'ring', 'peer': 2, 'voice': true});
+      controller.openIncoming('voice', true);
+      controller.foreground = true;
+      await controller.current!.work;
+      expect(wire.sent.last, 'VideoAccept');
+      expect(wire.arguments, ['voice', true]);
+      expect(controller.current!.mediaConstraints['video'], isFalse);
+      expect(controller.current!.local, isNull);
+      await controller.hangUp();
+      wire.onVideo!({'id': 'old', 'kind': 'ring', 'peer': 2});
+      expect(controller.current!.mediaConstraints['video'], isA<Map>());
+      expect(controller.current!.speaker, isTrue);
+      expect(controller.current!.canContinueInBackground, isFalse);
+    },
+  );
+
   test('losing a race to answer dismisses only this invitation', () async {
     final wire = Wire()..rejectAccept = true;
     final calls = VideoController(wire);

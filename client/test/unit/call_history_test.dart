@@ -14,6 +14,18 @@ void main() {
     'state': 'ended',
     'endedAt': after(150),
   };
+  test('voice history identifies missed and connected calls', () {
+    final voice = {...call, 'voice': true};
+    expect(
+      CallEntry.fromData(voice, 2, start)!.label,
+      'Входящий голосовой звонок · Пропущен',
+    );
+    expect(
+      CallEntry.fromData({...voice, 'connectedAt': after(20)}, 1, start)!.label,
+      'Исходящий голосовой звонок · 2:10',
+    );
+  });
+
   test('both participants see duration from media connection', () {
     final data = {...call, 'acceptedAt': after(10), 'connectedAt': after(25)};
     expect(

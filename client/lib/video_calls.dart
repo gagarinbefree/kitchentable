@@ -26,11 +26,23 @@ final videoProvider = Provider<VideoController>((ref) {
 enum VideoPhase { incoming, outgoing, connecting, connected }
 
 class VideoSession {
-  VideoSession(this.id, this.peer, this.outgoing)
-    : phase = outgoing ? VideoPhase.outgoing : VideoPhase.incoming;
+  VideoSession(this.id, this.peer, this.outgoing, {this.voice = false})
+    : speaker = !voice,
+      phase = outgoing ? VideoPhase.outgoing : VideoPhase.incoming;
   final String id;
   final int peer;
   final bool outgoing;
+  final bool voice;
+  bool speaker;
+  bool backgroundAudio = false;
+  bool get canContinueInBackground =>
+      voice && backgroundAudio && phase == VideoPhase.connected;
+  Map<String, dynamic> get mediaConstraints => {
+    'audio': true,
+    'video': voice
+        ? false
+        : {'facingMode': 'user', 'width': 640, 'height': 480, 'frameRate': 24},
+  };
   VideoPhase phase;
   RTCPeerConnection? connection;
   MediaStream? capture;
@@ -113,12 +125,12 @@ class VideoController extends ChangeNotifier {
     });
   }
 
-  Future<void> dial(int peer) async {
+  Future<void> dial(int peer, {bool voice = false}) async {
     if (_wire == null || current != null) return;
-    final call = VideoSession(const Uuid().v4(), peer, true);
+    final call = VideoSession(const Uuid().v4(), peer, true, voice: voice);
     _begin(call);
     try {
-      await _wire.video('VideoStart', [call.id, peer]);
+      await _wire.video('VideoStart', [call.id, peer, voice]);
     } catch (_) {
       await _finish(call, 'Абонент занят или недоступен', signal: true);
     }
@@ -134,7 +146,7 @@ class VideoController extends ChangeNotifier {
 
   Future<void> _accept(VideoSession call) async {
     try {
-      await _wire!.video('VideoAccept', [call.id]);
+      await _wire!.video('VideoAccept', [call.id, call.voice]);
     } catch (_) {
       await _finish(call, 'Вызов уже недоступен');
     }
@@ -142,7 +154,7 @@ class VideoController extends ChangeNotifier {
 
   void _connecting(VideoSession call) {
     call.phase = VideoPhase.connecting;
-    _limit(call, 60, 'Не удалось установить видеосвязь');
+    _limit(call, 60, 'Не удалось установить связь');
     notifyListeners();
   }
 
@@ -166,6 +178,9 @@ class VideoController extends ChangeNotifier {
     if (current != call) return;
     current = null;
     call.deadline?.cancel();
+    if (call.voice && call.capture != null && !kIsWeb) {
+      unawaited(setVoiceService(false));
+    }
     notice = message;
     // Detach immediately, including while the Android permission dialog is open.
     unawaited(call.work.then((_) => call.release()));
@@ -208,7 +223,14 @@ class VideoController extends ChangeNotifier {
         return;
       }
       if (call == null && foreground && event['peer'] is int) {
-        _begin(VideoSession(id, event['peer'] as int, false));
+        _begin(
+          VideoSession(
+            id,
+            event['peer'] as int,
+            false,
+            voice: event['voice'] == true,
+          ),
+        );
         if (_answerId == id &&
             (_answerDeadline?.isAfter(DateTime.now()) ?? false)) {
           _answerId = null;
@@ -234,7 +256,7 @@ class VideoController extends ChangeNotifier {
           unawaited(
             _finish(
               call,
-              'Видеосвязь недоступна. Проверьте сеть и доступ к камере и микрофону.',
+              call.voice ? 'Проверьте сеть и доступ к микрофону.' : 'Видеосвязь недоступна. Проверьте сеть и доступ к камере и микрофону.',
               signal: true,
             ),
           );
@@ -252,7 +274,10 @@ class VideoController extends ChangeNotifier {
       _connecting(call);
       final pc = await _open(call);
       if (current != call) return;
-      final offer = await pc.createOffer();
+      // Suppress the native plugin's default video receiver in audio-only calls.
+      final offer = await (call.voice
+          ? pc.createOffer(const {})
+          : pc.createOffer());
       await pc.setLocalDescription(offer);
       await _send(call, 'offer', offer.sdp!);
     } else if (kind == 'offer' &&
@@ -266,7 +291,9 @@ class VideoController extends ChangeNotifier {
         pc,
         RTCSessionDescription(data as String, 'offer'),
       );
-      final answer = await pc.createAnswer();
+      final answer = await (call.voice
+          ? pc.createAnswer(const {})
+          : pc.createAnswer());
       await pc.setLocalDescription(answer);
       await _send(call, 'answer', answer.sdp!);
     } else if (kind == 'answer' &&
@@ -315,10 +342,15 @@ class VideoController extends ChangeNotifier {
       'iceServers': ice,
       'sdpSemantics': 'unified-plan',
     });
-    final local = call.local = RTCVideoRenderer();
-    await local.initialize();
-    final remote = call.remote = RTCVideoRenderer();
-    await remote.initialize();
+    if (!call.voice) {
+      call.local = RTCVideoRenderer();
+      await call.local!.initialize();
+    }
+    // On web the remote renderer also owns the audio element.
+    if (!call.voice || kIsWeb) {
+      call.remote = RTCVideoRenderer();
+      await call.remote!.initialize();
+    }
     if (current != call) throw StateError('Ended');
     pc.onIceCandidate = (candidate) {
       if (candidate.candidate?.isNotEmpty == true) {
@@ -334,8 +366,10 @@ class VideoController extends ChangeNotifier {
       }
     };
     pc.onTrack = (event) {
-      if (current == call && event.streams.isNotEmpty) {
-        remote.srcObject = event.streams.first;
+      if (current == call &&
+          event.streams.isNotEmpty &&
+          (!call.voice || event.track.kind == 'audio')) {
+        call.remote?.srcObject = event.streams.first;
         notifyListeners();
       }
     };
@@ -356,26 +390,47 @@ class VideoController extends ChangeNotifier {
         _limit(call, 12, 'Связь прервалась');
       }
     };
-    final media = call.capture = await navigator.mediaDevices.getUserMedia({
-      'audio': true,
-      'video': {
-        'facingMode': 'user',
-        'width': 640,
-        'height': 480,
-        'frameRate': 24,
-      },
-    });
+    final media = call.capture = await navigator.mediaDevices.getUserMedia(
+      call.mediaConstraints,
+    );
     if (current != call) throw StateError('Ended');
-    if (media.getAudioTracks().isEmpty || media.getVideoTracks().isEmpty) {
-      throw StateError('Missing camera or microphone');
+    if (media.getAudioTracks().isEmpty ||
+        (!call.voice && media.getVideoTracks().isEmpty)) {
+      throw StateError('Missing media track');
     }
-    for (final track in media.getTracks()) {
+    for (final track
+        in call.voice ? media.getAudioTracks() : media.getTracks()) {
       await pc.addTrack(track, media);
     }
-    local.srcObject = media;
-    if (!kIsWeb) await Helper.setSpeakerphoneOn(true);
+    call.local?.srcObject = media;
+    if (!kIsWeb && current == call) {
+      if (call.voice) call.backgroundAudio = await setVoiceService(true);
+      if (current != call) throw StateError('Ended');
+      try {
+        await Helper.setSpeakerphoneOn(call.speaker);
+      } catch (_) {
+        // Continue on the system audio route if switching is unavailable.
+      }
+    }
     if (current == call) notifyListeners();
     return pc;
+  }
+
+  Future<bool> toggleSpeaker() async {
+    final call = current;
+    if (kIsWeb || call == null || !call.voice || call.capture == null) {
+      return false;
+    }
+    final next = !call.speaker;
+    try {
+      await Helper.setSpeakerphoneOn(next);
+      if (current != call) return false;
+      call.speaker = next;
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void toggleMicrophone() {
@@ -392,6 +447,9 @@ class VideoController extends ChangeNotifier {
     final call = current;
     current = null;
     call?.deadline?.cancel();
+    if (call?.voice == true && call?.capture != null && !kIsWeb) {
+      unawaited(setVoiceService(false));
+    }
     if (call != null) unawaited(call.work.then((_) => call.release()));
     super.dispose();
   }

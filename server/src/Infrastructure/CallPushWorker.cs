@@ -68,13 +68,14 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
         var deadline = removed ? now.AddSeconds(45) : created.AddSeconds(45);
         var devices = access.Database.Collection("subscribers").Document(callee.ToString(CultureInfo.InvariantCulture)).Collection("push");
         var markers = access.Database.Collection("callPushes");
-        var android = SendAndroid(reference, removed, caller, callee, now, deadline, devices.Document("android"), ct);
+        var voice = call.TryGetValue<bool>("voice", out var audioOnly) && audioOnly;
+        var android = SendAndroid(reference, removed, voice, caller, callee, now, deadline, devices.Document("android"), ct);
         if (removed) await android;
         else await Task.WhenAll(android, webPush.Send(devices.Document("web"),
             markers.Document(reference.Id + "_web_incoming"), deadline, ct));
     }
 
-    private async Task SendAndroid(DocumentReference reference, bool removed, long caller, long callee,
+    private async Task SendAndroid(DocumentReference reference, bool removed, bool voice, long caller, long callee,
         DateTimeOffset now, DateTimeOffset deadline, DocumentReference device, CancellationToken ct)
     {
         var kind = removed ? "call_ended" : "incoming_call";
@@ -95,6 +96,7 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
                 data = new Dictionary<string, string>
                 {
                     ["type"] = kind, ["id"] = reference.Id,
+                    ["voice"] = voice ? "true" : "false",
                     ["caller"] = caller.ToString(CultureInfo.InvariantCulture),
                     ["callee"] = callee.ToString(CultureInfo.InvariantCulture),
                     ["expiresAt"] = deadline.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)

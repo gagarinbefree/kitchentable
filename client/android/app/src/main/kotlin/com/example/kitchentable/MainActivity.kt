@@ -103,6 +103,18 @@ class MainActivity : FlutterActivity() {
         callsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/calls").apply {
             setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "voiceService" -> {
+                        val service = Intent(this@MainActivity, VoiceCallService::class.java)
+                        if (call.arguments == true) {
+                            val permitted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                            result.success(permitted && CallNotifications.visible && runCatching {
+                                androidx.core.content.ContextCompat.startForegroundService(this@MainActivity, service) != null
+                            }.getOrDefault(false))
+                        } else {
+                            stopService(service)
+                            result.success(true)
+                        }
+                    }
                     "register" -> CallNotifications.register(this@MainActivity) {
                         if (it) result.success(null) else result.error("push-registration", "Try again on reconnect", null)
                     }
@@ -192,6 +204,11 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    override fun onDestroy() {
+        if (!isChangingConfigurations) stopService(Intent(this, VoiceCallService::class.java))
+        super.onDestroy()
     }
 
     override fun onStop() {

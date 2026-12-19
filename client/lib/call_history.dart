@@ -10,12 +10,14 @@ import 'room_transport.dart';
 const ringWindow = Duration(seconds: 45);
 
 class CallEntry implements ChatEntry {
-  const CallEntry(this.time, this.outgoing, this.result);
+  const CallEntry(this.time, this.outgoing, this.result, {this.voice = false});
+  final bool voice;
   @override
   final DateTime time;
   final bool outgoing;
   final String result;
-  String get label => '${outgoing ? 'Исходящий' : 'Входящий'} звонок · $result';
+  String get label =>
+      '${outgoing ? 'Исходящий' : 'Входящий'} ${voice ? 'голосовой звонок' : 'звонок'} · $result';
 
   static CallEntry? fromData(
     Map<String, dynamic> data,
@@ -31,6 +33,7 @@ class CallEntry implements ChatEntry {
         deadline,
         outgoing,
         outgoing ? 'Без ответа' : 'Пропущен',
+        voice: data['voice'] == true,
       );
     }
     final ended = data['endedAt'];
@@ -48,7 +51,12 @@ class CallEntry implements ChatEntry {
     } else {
       result = outgoing ? 'Без ответа' : 'Пропущен';
     }
-    return CallEntry(ended.toDate().toLocal(), outgoing, result);
+    return CallEntry(
+      ended.toDate().toLocal(),
+      outgoing,
+      result,
+      voice: data['voice'] == true,
+    );
   }
 }
 

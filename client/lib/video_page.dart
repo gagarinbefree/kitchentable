@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -31,7 +32,37 @@ class VideoPage extends StatelessWidget {
                 child: Stack(
                   fit: StackFit.expand,
                   children: [
-                    if (remote?.srcObject != null)
+                    if (call.voice)
+                      Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircleAvatar(
+                              radius: 44,
+                              child: Icon(
+                                incoming ? Icons.call_received : Icons.call,
+                                size: 40,
+                              ),
+                            ),
+                            const SizedBox(height: 20),
+                            Text(
+                              incoming
+                                  ? 'Входящий голосовой звонок'
+                                  : 'Голосовой звонок',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                            const SizedBox(height: 8),
+                            if (!incoming)
+                              Text(switch (call.phase) {
+                                VideoPhase.connecting => 'Подключение…',
+                                VideoPhase.connected => 'На связи',
+                                _ => 'Вызываем…',
+                              }),
+                          ],
+                        ),
+                      )
+                    else if (remote?.srcObject != null)
                       RTCVideoView(
                         remote!,
                         objectFit:
@@ -46,7 +77,7 @@ class VideoPage extends StatelessWidget {
                           VideoPhase.connected => 'На связи',
                         }, style: Theme.of(context).textTheme.titleLarge),
                       ),
-                    if (local?.srcObject != null)
+                    if (!call.voice && local?.srcObject != null)
                       Positioned(
                         right: 12,
                         top: 12,
@@ -72,8 +103,27 @@ class VideoPage extends StatelessWidget {
                     if (incoming)
                       FilledButton.icon(
                         onPressed: controller.accept,
-                        icon: const Icon(Icons.videocam),
+                        icon: Icon(call.voice ? Icons.call : Icons.videocam),
                         label: const Text('Принять'),
+                      ),
+                    if (call.voice && !kIsWeb && audio != null)
+                      IconButton(
+                        tooltip: call.speaker
+                            ? 'Выключить громкую связь'
+                            : 'Включить громкую связь',
+                        icon: Icon(
+                          call.speaker ? Icons.volume_up : Icons.volume_down,
+                        ),
+                        onPressed: () async {
+                          if (!await controller.toggleSpeaker() &&
+                              context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Не удалось переключить динамик'),
+                              ),
+                            );
+                          }
+                        },
                       ),
                     if (audio != null)
                       IconButton(

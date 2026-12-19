@@ -99,6 +99,7 @@ class FirebaseCalls {
           'id': id,
           'kind': 'ring',
           'peer': data['caller'],
+          'voice': data['voice'] == true,
           if (created is Timestamp)
             'expiresAt': created
                 .toDate()
@@ -199,6 +200,7 @@ class FirebaseCalls {
           transaction.set(_reference(id), {
             'caller': number,
             'callee': peer,
+            if (args[2] == true) 'voice': true,
             'state': 'ringing',
             'createdAt': FieldValue.serverTimestamp(),
           });
@@ -227,11 +229,13 @@ class FirebaseCalls {
           final data = call.data();
           if (data == null ||
               data['callee'] != number ||
+              (data['voice'] == true) != args[1] ||
               data['state'] != 'ringing') {
             throw const FormatException('Call unavailable');
           }
           transaction.update(_reference(id), {
             'state': 'accepted',
+            if (args[1] == true) 'voiceAccepted': true,
             'acceptedAt': FieldValue.serverTimestamp(),
           });
         });

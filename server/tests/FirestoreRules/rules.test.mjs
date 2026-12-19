@@ -193,9 +193,9 @@ async function send(db, sender = a, recipient = b, options = {}) {
     return previous.data().id;
   }
 }
-async function startCall(db, caller = a, callee = b, id = callId) {
+async function startCall(db, caller = a, callee = b, id = callId, extra = {}) {
   const batch = writeBatch(db);
-  batch.set(doc(db, `calls/${id}`), { caller, callee, state: 'ringing', createdAt: serverTimestamp() });
+  batch.set(doc(db, `calls/${id}`), { caller, callee, state: 'ringing', createdAt: serverTimestamp(), ...extra });
   batch.set(doc(db, `callSlots/${caller}`), { id, peer: callee, updatedAt: serverTimestamp() });
   batch.set(doc(db, `callSlots/${callee}`), { id, peer: caller, updatedAt: serverTimestamp() });
   return batch.commit();
@@ -386,11 +386,34 @@ test('call history query is private and only the ringing callee can decline', as
   await assertFails(updateDoc(doc(client(b), 'calls/' + callId), { connectedAt: serverTimestamp() }));
 });
 
+test('voice mode is immutable and requires explicit voice acceptance by the callee', async () => {
+  const start = extra => startCall(client(a), a, b, callId, extra);
+  await assertFails(start({voice: true}));
+  await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
+  for (const extra of [{voice: 'true'}, {voice: false}, {voice: true, voiceAccepted: true}, {voice: true, extra: 1}]) {
+    await assertFails(start(extra));
+  }
+  await assertSucceeds(start({voice: true}));
+  const path = 'calls/' + callId;
+  const ref = doc(client(b), path);
+  const accept = {state: 'accepted', acceptedAt: serverTimestamp()};
+  await assertFails(updateDoc(ref, accept));
+  await assertFails(updateDoc(ref, {...accept, voice: false, voiceAccepted: true}));
+  const voice = {...accept, voiceAccepted: true};
+  await assertFails(updateDoc(doc(client(a), path), voice));
+  await assertFails(updateDoc(doc(client(c), path), voice));
+  await assertSucceeds(updateDoc(ref, voice));
+  await assertFails(updateDoc(ref, {connectedAt: serverTimestamp(), voice: false}));
+  await assertSucceeds(updateDoc(ref, {connectedAt: serverTimestamp()}));
+  await assertSucceeds(updateDoc(doc(client(a), path), {state: 'ended', endedAt: serverTimestamp()}));
+});
+
 test('connection time is server-stamped once after acceptance', async () => {
   await updateDoc(doc(client(b), ownContact(b, a)), { hidden: false });
   await startCall(client(a));
   const call = doc(client(a), 'calls/' + callId);
   await assertFails(updateDoc(call, { connectedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(client(b), 'calls/' + callId), { state: 'accepted', acceptedAt: serverTimestamp(), voiceAccepted: true }));
   await updateDoc(doc(client(b), 'calls/' + callId), { state: 'accepted', acceptedAt: serverTimestamp() });
   await assertFails(updateDoc(call, { connectedAt: new Date(0) }));
   await assertSucceeds(updateDoc(call, { connectedAt: serverTimestamp() }));

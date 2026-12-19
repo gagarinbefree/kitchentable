@@ -101,7 +101,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         if (state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached) {
           _video.foreground = false;
-          _video.hangUp();
+          if (state == AppLifecycleState.detached ||
+              _video.current?.canContinueInBackground != true) {
+            _video.hangUp();
+          }
         } else if (state == AppLifecycleState.resumed) {
           _video.foreground = true;
         }
