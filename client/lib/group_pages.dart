@@ -201,8 +201,22 @@ class _GroupTileState extends ConsumerState<GroupTile> {
     if (title.hasValue && title.value == null) return const SizedBox.shrink();
     final label = title.value?.title;
     return ListTile(
+      contentPadding: entry.session == null
+          ? null
+          : const EdgeInsetsDirectional.only(start: 16),
       leading: const Icon(Icons.groups_outlined),
       title: Text(label ?? 'Загрузка группы…'),
+      trailing: entry.session == null || label == null
+          ? null
+          : IconButton(
+              tooltip: 'Участники группы $label',
+              icon: const Icon(Icons.more_vert),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => _GroupMembersPage(entry.id, label),
+                ),
+              ),
+            ),
       subtitle: inviter == null
           ? (entry.session == null ? null : _GroupPreview(entry))
           : Column(

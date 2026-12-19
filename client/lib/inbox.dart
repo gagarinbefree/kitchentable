@@ -271,6 +271,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                           final peer = inbox.contacts[index - groups.length];
                           final preview = previews[peer];
                           return ListTile(
+                            contentPadding: const EdgeInsetsDirectional.only(
+                              start: 16,
+                            ),
                             leading: const Icon(Icons.person_outline),
                             title: Text(
                               names[peer] ?? 'Абонент $peer',

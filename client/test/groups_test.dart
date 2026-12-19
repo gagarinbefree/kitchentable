@@ -188,6 +188,32 @@ Future<void> open(WidgetTester tester, MemoryGroups groups) async {
 }
 
 void main() {
+  testWidgets('inbox menus align with the profile on a phone', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final groups = MemoryGroups();
+    await groups.create('group', 'Кухня', [100002], 'Я');
+    await open(tester, groups);
+
+    Finder dots(String tooltip) => find.descendant(
+      of: find.byTooltip(tooltip),
+      matching: find.byIcon(Icons.more_vert),
+    );
+    final profileX = tester.getCenter(dots('Мой профиль')).dx;
+    for (final peer in [100002, 100003]) {
+      final menu = dots('Редактировать имя абонента $peer');
+      expect(tester.getCenter(menu).dx, profileX);
+    }
+    final groupMenu = dots('Участники группы Кухня');
+    expect(tester.getCenter(groupMenu).dx, profileX);
+    await tester.tap(groupMenu);
+    await tester.pumpAndSettle();
+    expect(find.text('Участники'), findsOneWidget);
+    expect(find.byTooltip('Управление группой'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await groups.changed.close();
+  });
+
   testWidgets(
     'reply to a member using the local name and hide a deleted quote',
     (tester) async {
