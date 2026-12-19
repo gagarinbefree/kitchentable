@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 // Adapted to 15 slots so a palette switch can be reversed without losing edits.
 enum SchemePalette {
-  zxSpectrum('Спектр', [
+  zxSpectrum('ZX Spectrum', [
     (Color(0xff000000), 'Чёрный'),
     (Color(0xff0000cd), 'Синий'),
     (Color(0xffcd0000), 'Красный'),

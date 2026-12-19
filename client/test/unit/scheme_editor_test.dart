@@ -88,7 +88,7 @@ void main() {
 
       await tap(find.text('Создать схему'));
       expect(find.byType(TextField), findsNothing);
-      await tap(find.text('Спектр'));
+      await tap(find.text('ZX Spectrum'));
       await tester.drag(find.byType(ListView).last, const Offset(0, -420));
       await tester.pumpAndSettle();
       await tap(find.text('Зефир').last);
@@ -221,7 +221,7 @@ void main() {
       await tap('Палитра');
       await tester.drag(find.byType(ListView).last, const Offset(0, 780));
       await tester.pumpAndSettle();
-      await tap('Спектр');
+      await tap('ZX Spectrum');
       final swatch = find.byTooltip('Ярко-голубой');
       await tester.ensureVisible(swatch);
       await tester.tap(swatch);
