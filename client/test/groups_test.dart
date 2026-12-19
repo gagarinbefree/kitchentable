@@ -200,6 +200,11 @@ void main() {
       matching: find.byIcon(Icons.more_vert),
     );
     final profileX = tester.getCenter(dots('Мой профиль')).dx;
+    expect(tester.getCenter(dots('Меню')).dx, profileX);
+    expect(
+      tester.getCenter(find.byIcon(Icons.settings_outlined)).dx,
+      lessThan(profileX),
+    );
     for (final peer in [100002, 100003]) {
       final menu = dots('Редактировать имя абонента $peer');
       expect(tester.getCenter(menu).dx, profileX);

@@ -168,6 +168,17 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                   ),
+                  IconButton(
+                    tooltip: 'Настройки',
+                    icon: const Icon(Icons.settings_outlined),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const SettingsPage(),
+                      ),
+                    ),
+                  ),
+                  const SpectrumStripes(),
+                  const SizedBox(width: 12),
                   PopupMenuButton<String>(
                     tooltip: 'Меню',
                     icon: const Icon(Icons.more_vert),
@@ -189,17 +200,6 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                         child: const Text('Создать группу'),
                       ),
                     ],
-                  ),
-                  const SpectrumStripes(),
-                  const SizedBox(width: 12),
-                  IconButton(
-                    tooltip: 'Настройки',
-                    icon: const Icon(Icons.settings_outlined),
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const SettingsPage(),
-                      ),
-                    ),
                   ),
                 ],
               ),
