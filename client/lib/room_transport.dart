@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart';
 
+import 'chat_file.dart';
+
 const chatServer = String.fromEnvironment(
   'CHAT_SERVER',
   defaultValue: kIsWeb ? '' : 'http://192.168.31.84:8787',
@@ -18,6 +20,7 @@ class Message implements ChatEntry {
     required this.recipient,
     this.token,
     this.photoId,
+    this.file,
     this.linkId,
     this.roundSeconds,
     this.voiceSeconds,
@@ -35,6 +38,7 @@ class Message implements ChatEntry {
   );
   final String? token;
   final String? photoId;
+  final ChatFile? file;
   final String? linkId;
   final int? roundSeconds;
   final int? voiceSeconds;

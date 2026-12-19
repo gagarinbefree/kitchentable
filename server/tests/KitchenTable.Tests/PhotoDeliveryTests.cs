@@ -191,6 +191,42 @@ public class PhotoDeliveryTests
                 }
                 Assert.False(File.Exists(disk.Ready(sender, audioId)));
             }
+
+            foreach (var direct in new[] { true, false })
+            {
+                var fileId = Guid.NewGuid();
+                var path = $"/photos/{fileId:D}";
+                var data = "Arbitrary attachment"u8.ToArray();
+                var target = $"?file=true&size={data.Length}&" + (direct ? $"peer={recipient}" : $"group={group}");
+                var send = path + "/publish" + target + "&sha256=" + Convert.ToHexStringLower(SHA256.HashData(data));
+                (await author.PutAsync(path + target + "&offset=0", new ByteArrayContent(data))).EnsureSuccessStatusCode();
+                Assert.Equal(HttpStatusCode.BadRequest, (await author.PostAsync(send, new StringContent("../x"))).StatusCode);
+                const string name = "Таблица 1.xlsx";
+                (await author.PostAsync(send, new StringContent(name))).EnsureSuccessStatusCode();
+                (await author.PostAsync(send, new StringContent(name))).EnsureSuccessStatusCode();
+                Assert.Equal(HttpStatusCode.Conflict, (await author.PostAsync(send, new StringContent("other.doc"))).StatusCode);
+                var doc = await db.Document(direct ? $"subscribers/{recipient}/messages/6" : $"groups/{group}/messages/{fileId:D}").GetSnapshotAsync();
+                Assert.Equal(name, doc.GetValue<string>("fileName"));
+                Assert.Equal(data.Length, doc.GetValue<long>("fileSize"));
+                Assert.Equal(HttpStatusCode.NotFound, (await to.GetAsync(path + "?offset=0")).StatusCode);
+                Assert.Equal(data[3..], await to.GetByteArrayAsync(path + "?file=true&offset=3"));
+                (await to.PostAsync(path + "/saved", null)).EnsureSuccessStatusCode();
+                var onDisk = disk.Ready(sender, fileId, true);
+                if (!direct)
+                {
+                    Assert.True(File.Exists(onDisk));
+                    var transferRef = db.Document($"photoTransfers/{fileId:D}");
+                    await transferRef.UpdateAsync("sentAt", Timestamp.FromDateTime(DateTime.UtcNow.AddDays(-8)));
+                    Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(path + "?file=true&offset=0")).StatusCode);
+                    var cleanup = new PhotoCleanup(disk, new PhotoRecords(db), Microsoft.Extensions.Logging.Abstractions.NullLogger<PhotoCleanup>.Instance);
+                    await cleanup.Sweep(default);
+                    Assert.False((await db.Document($"subscribers/9903/photoInbox/{fileId:D}").GetSnapshotAsync()).Exists);
+                    var expired = await transferRef.GetSnapshotAsync();
+                    Assert.Equal(1, expired.GetValue<long>("delivered"));
+                    Assert.Equal(2, expired.GetValue<long>("total"));
+                }
+                Assert.False(File.Exists(onDisk));
+            }
         }
         finally { await app.StopAsync(); dir.Delete(true); }
     }

@@ -5,6 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'camera_photo.dart';
+import 'chat_file.dart';
+import 'open_document_io.dart'
+    if (dart.library.js_interop) 'open_document_web.dart';
 import 'photo_transfer.dart';
 import 'photo_validation.dart';
 import 'round_video.dart';
@@ -43,9 +46,11 @@ class AttachPhoto extends ConsumerStatefulWidget {
     this.peer,
     this.group,
     this.createCamera = StillCamera.new,
+    this.chooseDocument,
     super.key,
   });
   final StillCamera Function() createCamera;
+  final Future<XFile?> Function()? chooseDocument;
   final int? peer;
   final String? group;
   @override
@@ -92,6 +97,107 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
                   : voice
                   ? 'Не удалось отправить голосовое сообщение'
                   : 'Не удалось отправить видеокружок',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => choosing = false);
+    }
+  }
+
+  void attachments() {
+    FocusScope.of(context).unfocus();
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: const Text('Фото'),
+              subtitle: const Text('До 10 МБ'),
+              onTap: () {
+                Navigator.pop(sheet);
+                pick();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: const Text('Файл'),
+              subtitle: const Text('До 20 МБ'),
+              onTap: () {
+                Navigator.pop(sheet);
+                pickDocument();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> pickDocument() async {
+    setState(() => choosing = true);
+    try {
+      final selected =
+          await (widget.chooseDocument?.call() ?? selectDocument());
+      if (selected == null || !mounted) return;
+      final file = ChatFile(selected.name, await selected.length());
+      if (!mounted) return;
+      final send = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Отправить файл?'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(file.name),
+              const SizedBox(height: 8),
+              Text(file.sizeLabel),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Отправить'),
+            ),
+          ],
+        ),
+      );
+      if (send != true || !mounted) return;
+      final bytes = await selected.readAsBytes();
+      if (!mounted) return;
+      if (bytes.length != file.size) {
+        throw const FormatException('Файл изменился. Выберите его заново.');
+      }
+      final sync = ref.read(photoSyncProvider);
+      if (sync == null) {
+        throw const FormatException('Нет подключения. Файл не отправлен.');
+      }
+      final id = await sync.enqueue(
+        bytes,
+        peer: widget.peer,
+        group: widget.group,
+        fileName: file.name,
+      );
+      if (mounted) setState(() => pending = id);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e is FormatException
+                  ? e.message
+                  : 'Не удалось прикрепить файл. Проверьте свободное место.',
             ),
           ),
         );
@@ -205,9 +311,9 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: 'Прикрепить фото',
+          tooltip: 'Прикрепить',
           icon: const Icon(Icons.attach_file),
-          onPressed: sync == null || choosing ? null : () => pick(),
+          onPressed: sync == null || choosing ? null : attachments,
         ),
         IconButton(
           tooltip: 'Сделать фото',
@@ -228,11 +334,24 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
         ),
       ],
     );
+    if (choosing && ModalRoute.isCurrentOf(context) == true) {
+      return const SizedBox.square(
+        dimension: 32,
+        child: CircularProgressIndicator(),
+      );
+    }
     if (sync == null || pending == null) return button;
     return ListenableBuilder(
       listenable: sync,
       builder: (_, child) {
         final p = sync.progress[pending], error = sync.errors[pending];
+        if (error == documentQuotaError) {
+          return TextButton.icon(
+            onPressed: () => setState(() => pending = null),
+            icon: const Icon(Icons.close),
+            label: const Text('Лимит 200 МБ'),
+          );
+        }
         if (error != null) {
           return IconButton(
             tooltip: '$error · Повторить',

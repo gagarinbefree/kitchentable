@@ -179,13 +179,15 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         author:
             names[source.sender == number ? null : source.sender] ??
             source.author,
-        body: source.voiceSeconds != null
-            ? 'Голосовое сообщение'
-            : source.roundSeconds != null
-            ? 'Видеокружок'
-            : source.photoId == null
-            ? source.body
-            : 'Фото',
+        body:
+            source.file?.name ??
+            (source.voiceSeconds != null
+                ? 'Голосовое сообщение'
+                : source.roundSeconds != null
+                ? 'Видеокружок'
+                : source.photoId == null
+                ? source.body
+                : 'Фото'),
       );
     }
 
@@ -278,6 +280,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                 return MessageBubble(
                                   text: post.body,
                                   photoId: post.photoId,
+                                  file: post.file,
                                   linkId: post.linkId,
                                   roundSeconds: post.roundSeconds,
                                   voiceSeconds: post.voiceSeconds,

@@ -58,6 +58,7 @@ class Outbox extends PhotoSync {
     String? group,
     int? roundSeconds,
     int? voiceSeconds,
+    String? fileName,
   }) async {
     expect(roundSeconds, isNull);
     expect(voiceSeconds, isNull);
@@ -91,7 +92,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byTooltip('Прикрепить фото'), findsOneWidget);
+    expect(find.byTooltip('Прикрепить'), findsOneWidget);
     expect(find.byTooltip('Записать кружочек'), findsOneWidget);
     await tester.tap(find.byTooltip('Сделать фото'));
     await tester.pumpAndSettle();

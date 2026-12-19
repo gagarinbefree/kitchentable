@@ -19,6 +19,15 @@ public class MessagePushTests
         Assert.Equal("Голосовое сообщение", json.RootElement.GetProperty("message").GetProperty("notification").GetProperty("body").GetString());
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public async Task File_notification_is_distinct_from_a_photo()
+    {
+        using var payload = MessagePushWorker.AndroidPayload("example", null, Timestamp.GetCurrentTimestamp(),
+            TimeSpan.FromMinutes(1), photo: true, file: true);
+        using var json = System.Text.Json.JsonDocument.Parse(await payload.ReadAsStringAsync());
+        Assert.Equal("Файл", json.RootElement.GetProperty("message").GetProperty("notification").GetProperty("body").GetString());
+    }
+
     [Theory, Trait("Category", "Unit")]
     [InlineData(null, "direct_message")]
     [InlineData("group42", "group_message:group42")]

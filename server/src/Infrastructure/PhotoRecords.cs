@@ -41,17 +41,17 @@ public sealed class PhotoRecords(FirestoreDb db)
     }
 
     public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct,
-        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null, int? voiceSeconds = null) =>
+        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null, int? voiceSeconds = null, string? fileName = null) =>
         db.RunTransactionAsync(async tx =>
         {
             var reference = Transfer(id);
             var existing = await tx.GetSnapshotAsync(reference, ct);
             if (existing.Exists)
             {
-                if (!Matches(existing, owner, target, size, sha, roundSeconds, link != null, replyTo, voiceSeconds)) throw new PhotoFailure(409);
+                if (!Matches(existing, owner, target, size, sha, roundSeconds, link != null, replyTo, voiceSeconds, fileName)) throw new PhotoFailure(409);
                 return;
             }
-            var body = link != null ? "Ссылка" : voiceSeconds.HasValue ? "Голосовое сообщение" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
+            var body = fileName != null ? "Файл" : link != null ? "Ссылка" : voiceSeconds.HasValue ? "Голосовое сообщение" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
             long[] recipients;
             var msg = new Dictionary<string, object>
             {
@@ -60,6 +60,11 @@ public sealed class PhotoRecords(FirestoreDb db)
                 [link == null ? "photoId" : "linkId"] = id.ToString("D"),
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
+            if (fileName != null)
+            {
+                msg["fileName"] = fileName;
+                msg["fileSize"] = size;
+            }
             if (roundSeconds.HasValue) msg["roundSeconds"] = roundSeconds.Value;
             if (voiceSeconds.HasValue) msg["voiceSeconds"] = voiceSeconds.Value;
             if (replyTo != null)
@@ -114,6 +119,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                 ["sha256"] = sha,
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
+            if (fileName != null) meta["fileName"] = fileName;
             if (roundSeconds.HasValue) meta["roundSeconds"] = roundSeconds.Value;
             if (voiceSeconds.HasValue) meta["voiceSeconds"] = voiceSeconds.Value;
             if (link != null)
@@ -130,7 +136,8 @@ public sealed class PhotoRecords(FirestoreDb db)
         }, cancellationToken: ct);
 
     public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha,
-        int? roundSeconds = null, bool link = false, string? replyTo = null, int? voiceSeconds = null) =>
+        int? roundSeconds = null, bool link = false, string? replyTo = null, int? voiceSeconds = null, string? fileName = null) =>
+        (doc.TryGetValue<string>("fileName", out var name) ? name : null) == fileName &&
         doc.ContainsField("link") == link &&
         (doc.TryGetValue<string>("replyTo", out var source) ? source : null) == replyTo &&
         (doc.TryGetValue<long>("roundSeconds", out var duration) ? duration : 0) == (roundSeconds ?? 0) &&
@@ -152,7 +159,7 @@ public sealed class PhotoRecords(FirestoreDb db)
     public Task<bool> CanReceive(long user, Guid id, CancellationToken ct) => db.RunTransactionAsync(async tx =>
     {
         var doc = await tx.GetSnapshotAsync(Transfer(id), ct);
-        if (!doc.Exists || !doc.GetValue<long[]>("pending").Contains(user)) return false;
+        if (!doc.Exists || ChatDocument.Expired(doc) || !doc.GetValue<long[]>("pending").Contains(user)) return false;
         return (await Eligible(tx, doc, [user], ct)).Contains(user);
     }, cancellationToken: ct);
 
@@ -163,6 +170,12 @@ public sealed class PhotoRecords(FirestoreDb db)
         var doc = await tx.GetSnapshotAsync(reference, ct);
         if (!doc.Exists) throw new PhotoFailure(404);
         var pending = doc.GetValue<long[]>("pending");
+        if (pending.Length > 0 && ChatDocument.Expired(doc))
+        {
+            foreach (var n in pending) tx.Delete(Inbox(n, id));
+            tx.Update(reference, new Dictionary<string, object> { ["pending"] = Array.Empty<long>(), ["expired"] = true });
+            return true;
+        }
         var eligible = await Eligible(tx, doc, pending, ct);
         var revoked = pending.Length - eligible.Count;
         var delivered = ack is long peer && eligible.Remove(peer);

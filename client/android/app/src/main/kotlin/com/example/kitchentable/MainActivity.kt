@@ -21,6 +21,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var incomingRing: Ringtone? = null
+    private val documentPicker = DocumentPicker(this)
     private var callsChannel: MethodChannel? = null
     private var groupReadTimes = emptyMap<String, Long>()
     private var callsReady = false
@@ -80,6 +81,7 @@ class MainActivity : FlutterActivity() {
                 if (call.method == "open") result.success(openSite(call.arguments as? String ?: ""))
                 else result.notImplemented()
             }
+        registerDocuments(this, documentPicker, flutterEngine.dartExecutor.binaryMessenger)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
         registerMessagingKeys(flutterEngine.dartExecutor.binaryMessenger, noBackupFilesDir)
         registerRoundPosters(flutterEngine.dartExecutor.binaryMessenger, cacheDir)
@@ -206,7 +208,12 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!documentPicker.handle(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onDestroy() {
+        documentPicker.cancel()
         if (!isChangingConfigurations) stopService(Intent(this, VoiceCallService::class.java))
         super.onDestroy()
     }

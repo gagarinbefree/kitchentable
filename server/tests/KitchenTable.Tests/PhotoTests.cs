@@ -8,6 +8,33 @@ namespace KitchenTable.Tests;
 
 public class PhotoTests
 {
+    [Fact, Trait("Category", "Unit")]
+    public async Task Documents_have_a_separate_limit_safe_names_and_a_per_sender_quota()
+    {
+        Assert.True(ChatDocument.ValidName("Отчёт за май 2026.pdf"));
+        foreach (var name in new[] { "..", "../a", "a\\b", "a\u202eb.pdf", "a\nb", "", new string('я', 130) })
+            Assert.False(ChatDocument.ValidName(name));
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var disk = new PhotoFiles(directory.FullName);
+            const int limit = 20 * 1024 * 1024;
+            var id = Guid.NewGuid();
+            Assert.Equal(1, await disk.Append(1, id, 0, [1], limit, default, document: true));
+            await Assert.ThrowsAsync<PhotoFailure>(() => disk.Append(1, Guid.NewGuid(), 0, [1], limit + 1, default, document: true));
+            await Assert.ThrowsAsync<PhotoFailure>(() => disk.Append(1, Guid.NewGuid(), 0, [1], limit, default));
+            await Assert.ThrowsAsync<PhotoFailure>(() => disk.Seal(1, id, 1, new string('0', 64), default, document: true));
+            using (var file = File.Create(disk.Ready(1, Guid.NewGuid(), true))) file.SetLength(200L * 1024 * 1024 - 1);
+            async Task<int> Send() {
+                try { await disk.Append(1, Guid.NewGuid(), 0, [1], 1, default, document: true); return 200; }
+                catch (PhotoFailure e) { return e.Status; }
+            }
+            Assert.Equal(new[] {200, 413}, (await Task.WhenAll(Send(), Send())).Order());
+            Assert.Equal(1, await disk.Append(2, Guid.NewGuid(), 0, [1], 1, default, document: true));
+        }
+        finally { directory.Delete(true); }
+    }
+
     internal static byte[] Voice(int seconds)
     {
         var pcm = new byte[32000 * seconds];

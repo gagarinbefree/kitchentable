@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'chat_file.dart';
+import 'document_tile.dart';
 import 'spectrum_theme.dart';
 import 'room_transport.dart';
 import 'photo_widgets.dart';
@@ -84,6 +86,7 @@ class MessageBubble extends StatelessWidget {
     required this.author,
     required this.status,
     this.photoId,
+    this.file,
     this.linkId,
     this.roundSeconds,
     this.voiceSeconds,
@@ -92,6 +95,7 @@ class MessageBubble extends StatelessWidget {
     this.quote,
   });
   final String? photoId;
+  final ChatFile? file;
   final String? linkId;
   final int? roundSeconds;
   final int? voiceSeconds;
@@ -105,7 +109,9 @@ class MessageBubble extends StatelessWidget {
       builder: (dialog) => AlertDialog(
         title: const Text('Удалить у всех?'),
         content: Text(
-          voiceSeconds != null
+          file != null
+              ? 'Файл исчезнет из чата у всех участников.'
+              : voiceSeconds != null
               ? 'Голосовое сообщение исчезнет у всех участников чата.'
               : roundSeconds != null
               ? 'Видеокружок исчезнет у всех участников чата.'
@@ -152,7 +158,7 @@ class MessageBubble extends StatelessWidget {
     final label = at == null
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    final isPhoto = photoId != null && voiceSeconds == null;
+    final isPhoto = photoId != null && voiceSeconds == null && file == null;
     final incoming = Theme.of(context).extension<IncomingBubbleTheme>()?.fill;
     final ink = isPhoto
         ? colors.onSurface
@@ -243,6 +249,15 @@ class MessageBubble extends StatelessWidget {
                   ),
                 if (linkId != null)
                   LinkTile(linkId!, mine: mine, ink: ink, key: ValueKey(linkId))
+                else if (file != null && photoId != null)
+                  DocumentTile(
+                    photoId!,
+                    file!,
+                    mine: mine,
+                    ink: ink,
+                    sentAt: time,
+                    key: ValueKey(photoId),
+                  )
                 else if (photoId != null)
                   PhotoTile(
                     photoId!,

@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'chat_file.dart';
 import 'firebase_transport.dart';
 import 'links.dart';
 import 'link_service.dart';
@@ -18,14 +19,21 @@ import 'photo_validation.dart';
 import 'room_transport.dart';
 import 'voice_audio.dart';
 
-String _mediaKey(String id, {int? roundSeconds, int? voiceSeconds}) =>
-    voiceSeconds != null
+String _mediaKey(
+  String id, {
+  int? roundSeconds,
+  int? voiceSeconds,
+  String? fileName,
+}) => fileName != null
+    ? 'file-$id'
+    : voiceSeconds != null
     ? 'voice-$id'
     : roundSeconds != null
     ? 'video-$id'
     : 'image-$id';
 
 const _chunk = 512 * 1024;
+const documentQuotaError = 'Лимит файлов 200 МБ';
 final photoStorageProvider = Provider((ref) => PhotoStorage());
 final photoSyncProvider = Provider<PhotoSync?>((ref) {
   final api = ref.watch(directTransportProvider);
@@ -39,7 +47,8 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
     api.apiHeaders,
     () => api.database
         .collection('subscribers/$owner/photoInbox')
-        .snapshots()
+        .snapshots(includeMetadataChanges: true)
+        .where((snapshot) => !snapshot.metadata.isFromCache)
         .map((snap) => {for (final doc in snap.docs) doc.id: doc.data()}),
     owner,
     ref.watch(photoStorageProvider),
@@ -48,6 +57,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
       ref.invalidate(photoBytesProvider(id));
       ref.invalidate(videoBytesProvider(id));
       ref.invalidate(voiceBytesProvider(id));
+      ref.invalidate(documentAvailableProvider(id));
       ref.invalidate(linkContentProvider(id));
       ref.invalidate(savedPhotosProvider);
     },
@@ -78,6 +88,13 @@ final linkContentProvider = FutureProvider.autoDispose
       final bytes = await ref.watch(photoStorageProvider).read('link-$id');
       return bytes == null ? null : LinkContent.decode(bytes);
     });
+
+// Don't load every document in the visible chat into memory.
+final documentAvailableProvider = FutureProvider.autoDispose
+    .family<bool, String>(
+      (ref, id) async =>
+          (await ref.watch(photoStorageProvider).keys()).contains('file-$id'),
+    );
 
 final photoBytesProvider = FutureProvider.autoDispose
     .family<Uint8List?, String>(
@@ -135,6 +152,7 @@ class PhotoSync extends ChangeNotifier {
   decodeLink;
   final http.Client _client;
   final _inbox = <String, Map<String, dynamic>>{};
+  bool _hasInbox = false;
   final progress = <String, double>{};
   final errors = <String, String>{};
   StreamSubscription<Object?>? _subscription;
@@ -158,10 +176,18 @@ class PhotoSync extends ChangeNotifier {
     await disk.remove('image-$id');
     await disk.remove('video-$id');
     await disk.remove('voice-$id');
+    await disk.remove('file-$id');
+    await _removeChunks(id);
     await disk.remove('link-$id');
     await disk.remove('seen-$owner-$id');
     if (!_closed) stored(id);
     _cleanup.remove(id);
+  }
+
+  Future<void> _removeChunks(String id) async {
+    for (final key in await disk.keys()) {
+      if (key.startsWith('chunk-$id-')) await disk.remove(key);
+    }
   }
 
   void start() {
@@ -173,6 +199,7 @@ class PhotoSync extends ChangeNotifier {
   void _watchInbox() {
     _subscription = inbox().listen(
       (entries) {
+        _hasInbox = true;
         _inbox
           ..clear()
           ..addAll(entries);
@@ -194,7 +221,14 @@ class PhotoSync extends ChangeNotifier {
     String? group,
     int? roundSeconds,
     int? voiceSeconds,
+    String? fileName,
   }) async {
+    if (fileName != null) {
+      ChatFile(fileName, bytes.length);
+      if (voiceSeconds != null || roundSeconds != null) {
+        throw const FormatException('Выберите один тип вложения');
+      }
+    }
     if (voiceSeconds != null &&
         (roundSeconds != null || voiceDuration(bytes) != voiceSeconds)) {
       throw const FormatException('Не удалось проверить голосовое сообщение.');
@@ -205,7 +239,7 @@ class PhotoSync extends ChangeNotifier {
         'Кружочек должен длиться до $maxRoundSeconds секунд',
       );
     }
-    if (bytes.isEmpty || bytes.length > maxPhotoSize) {
+    if (fileName == null && (bytes.isEmpty || bytes.length > maxPhotoSize)) {
       throw const FormatException('Прикрепите файл размером до 10 МБ');
     }
     final id = const Uuid().v4();
@@ -213,6 +247,7 @@ class PhotoSync extends ChangeNotifier {
       id,
       roundSeconds: roundSeconds,
       voiceSeconds: voiceSeconds,
+      fileName: fileName,
     );
     await disk.write(key, bytes);
     final job = {
@@ -222,6 +257,7 @@ class PhotoSync extends ChangeNotifier {
       'group': ?group,
       'roundSeconds': ?roundSeconds,
       'voiceSeconds': ?voiceSeconds,
+      'fileName': ?fileName,
     };
     try {
       await disk.write(
@@ -270,12 +306,15 @@ class PhotoSync extends ChangeNotifier {
         id,
         roundSeconds: job['roundSeconds'] as int?,
         voiceSeconds: job['voiceSeconds'] as int?,
+        fileName: job['fileName'] as String?,
       ),
     );
     if (bytes == null) {
       throw const FormatException('Локальная копия недоступна');
     }
+    final fileName = job['fileName'] as String?;
     final params = {
+      if (fileName != null) 'file': 'true',
       for (final k in ['peer', 'group', 'size'])
         if (job[k] != null) k: '${job[k]}',
     };
@@ -304,7 +343,7 @@ class PhotoSync extends ChangeNotifier {
       'sha256': job['sha256'] as String,
       if (job['roundSeconds'] != null) 'roundSeconds': '${job['roundSeconds']}',
       if (job['voiceSeconds'] != null) 'voiceSeconds': '${job['voiceSeconds']}',
-    });
+    }, bytes: fileName == null ? null : utf8.encode(fileName));
     await disk.remove(key);
   }
 
@@ -344,7 +383,53 @@ class PhotoSync extends ChangeNotifier {
     }
   }
 
+  // Persist only the new chunk on each step. Rewriting the prefix for a
+  // 20 MiB file would write 410 MiB before the final save.
+  Future<void> _receiveDocument(String id, Map<String, dynamic> meta) async {
+    final file = ChatFile(meta['fileName'] as String, meta['size'] as int);
+    final key = 'file-$id';
+    final previous = await disk.read(key);
+    if (previous == null ||
+        previous.length != file.size ||
+        sha256.convert(previous).toString() != meta['sha256']) {
+      final result = Uint8List(file.size);
+      var offset = 0;
+      while (offset < file.size) {
+        if (_closed || _revoked.contains(id)) return;
+        final chunkKey = 'chunk-$id-$offset';
+        final cached = await disk.read(chunkKey);
+        final data =
+            cached ??
+            (await _request('GET', id, {
+              'offset': '$offset',
+              'file': 'true',
+            })).bodyBytes;
+        if (_closed || _revoked.contains(id)) return;
+        if (data.isEmpty || data.length > min(_chunk, file.size - offset)) {
+          await _removeChunks(id);
+          throw const FormatException('Некорректная часть файла');
+        }
+        if (cached == null) await disk.write(chunkKey, data);
+        result.setRange(offset, offset + data.length, data);
+        offset += data.length;
+        progress[id] = offset / file.size;
+        _update();
+      }
+      if (sha256.convert(result).toString() != meta['sha256']) {
+        await _removeChunks(id);
+        throw const FormatException('Ошибка проверки файла');
+      }
+      await disk.write(key, result);
+      if (!_closed) stored(id);
+    }
+    await _removeChunks(id);
+    if (_closed || _revoked.contains(id)) return;
+    await _request('POST', '$id/saved', {});
+    _inbox.remove(id);
+  }
+
   Future<void> _receive(String id, Map<String, dynamic> meta) async {
+    if (meta['fileName'] != null) return _receiveDocument(id, meta);
     if (meta['link'] == true) return _receiveLink(id, meta);
     final size = meta['size'] as int;
     if (size <= 0 || size > maxPhotoSize) {
@@ -406,10 +491,20 @@ class PhotoSync extends ChangeNotifier {
         final prefix = 'out-$owner-';
         final tasks = <String, Future<void> Function()>{};
         final keys = (await disk.keys()).toSet();
+        // Expiry can remove the server inbox entry while a recipient is offline.
+        // Wait for the authoritative inbox before discarding unfinished chunks.
+        if (_hasInbox) {
+          for (final key in keys.where((k) => k.startsWith('chunk-'))) {
+            final id = key.substring(6, key.lastIndexOf('-'));
+            if (!_inbox.containsKey(id)) await disk.remove(key);
+          }
+        }
         _cleanup.removeWhere(
           (id) =>
               !keys.contains('$prefix$id') &&
               !keys.contains('part-$id') &&
+              !keys.contains('file-$id') &&
+              !keys.any((key) => key.startsWith('chunk-$id-')) &&
               !keys.contains('image-$id') &&
               !keys.contains('link-$id') &&
               !keys.contains('seen-$owner-$id') &&
@@ -445,7 +540,20 @@ class PhotoSync extends ChangeNotifier {
             }
             progress.remove(entry.key);
           } catch (e) {
+            if (e is PhotoRequestError &&
+                e.status == 413 &&
+                keys.contains('file-${entry.key}') &&
+                keys.contains('$prefix${entry.key}')) {
+              await disk.remove('$prefix${entry.key}');
+              await disk.remove('file-${entry.key}');
+            }
+            if (e is PhotoRequestError &&
+                e.status == 404 &&
+                _inbox[entry.key]?['fileName'] != null) {
+              await _removeChunks(entry.key);
+            }
             errors[entry.key] = switch (e) {
+              PhotoRequestError(status: 413) => documentQuotaError,
               PhotoRequestError(status: 507) => 'На сервере мало места',
               PhotoRequestError(status: 403 || 404) => 'Файл недоступен',
               _ => 'Передача прервана',
@@ -460,7 +568,8 @@ class PhotoSync extends ChangeNotifier {
     } finally {
       _busy = false;
       _retry?.cancel();
-      if (!_closed && errors.isNotEmpty) {
+      if (!_closed &&
+          errors.values.any((error) => error != documentQuotaError)) {
         _retry = Timer(const Duration(seconds: 30), run);
       }
     }

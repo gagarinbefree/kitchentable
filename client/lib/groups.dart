@@ -8,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'chat.dart';
+import 'chat_file.dart';
 import 'firebase_transport.dart';
 import 'firebase_encryption.dart';
 import 'message_cipher.dart';
@@ -47,6 +48,7 @@ typedef GroupPost = ({
   String body,
   bool joined,
   String? photoId,
+  ChatFile? file,
   String? linkId,
   int? roundSeconds,
   int? voiceSeconds,
@@ -293,6 +295,7 @@ class FirebaseGroups implements GroupStore {
         data,
       ),
       photoId: data['photoId'] as String?,
+      file: ChatFile.parse(data),
       linkId: data['linkId'] as String?,
       roundSeconds: data['roundSeconds'] as int?,
       voiceSeconds: data['voiceSeconds'] as int?,

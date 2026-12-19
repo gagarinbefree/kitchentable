@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'chat_file.dart';
 import 'room_transport.dart';
 
 Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
@@ -26,6 +27,7 @@ Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
     recipient: recipient,
     token: data['token'] as String?,
     photoId: data['photoId'] as String?,
+    file: ChatFile.parse(data),
     linkId: data['linkId'] as String?,
     roundSeconds: data['roundSeconds'] as int?,
     voiceSeconds: data['voiceSeconds'] as int?,

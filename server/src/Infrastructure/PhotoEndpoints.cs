@@ -28,7 +28,11 @@ public static class PhotoEndpoints
         {
             var owner = Owner(http);
             var photo = await request.Execute(db, owner, ct);
-            if (photo.HasValue && Directory.Exists(disk.Root)) File.Delete(disk.Ready(owner, photo.Value));
+            if (photo.HasValue && Directory.Exists(disk.Root))
+            {
+                File.Delete(disk.Ready(owner, photo.Value));
+                File.Delete(disk.Ready(owner, photo.Value, true));
+            }
             return Results.NoContent();
         });
         authenticated.MapPost("/links/preview", (HttpContext http, CancellationToken ct) =>
@@ -76,12 +80,12 @@ public static class PhotoEndpoints
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Upload(Guid id, long offset, int size, long? peer, string? group,
+    private static async Task<IResult> Upload(Guid id, long offset, int size, long? peer, string? group, bool? file,
         HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         var target = new PhotoTarget(peer, group);
         var owner = Owner(http);
-        if (!target.Valid(owner) || size is <= 0 or > PhotoFiles.MaxSize || offset < 0 || offset >= size)
+        if (!target.Valid(owner) || size <= 0 || size > (file == true ? ChatDocument.Limit : PhotoFiles.MaxSize) || offset < 0 || offset >= size)
             return Results.BadRequest();
         if (!await records.MaySend(owner, target, ct)) return Results.StatusCode(403);
         // Bound the body even for clients using chunked HTTP without a Content-Length.
@@ -96,44 +100,47 @@ public static class PhotoEndpoints
             var existing = await records.Transfer(id).GetSnapshotAsync(ct);
             if (existing.Exists) return existing.GetValue<long>("sender") == owner ?
                 Results.Ok(new { offset = existing.GetValue<long>("size") }) : Results.Conflict();
-            var next = await disk.Append(owner, id, offset, bytes[..count], size, ct);
+            var next = await disk.Append(owner, id, offset, bytes[..count], size, ct, file == true);
             return Results.Ok(new { offset = next });
         }
         finally { gate.Release(); }
     }
 
     private static async Task<IResult> Publish(Guid id, int size, string sha256, long? peer, string? group, int? roundSeconds,
-        int? voiceSeconds, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+        int? voiceSeconds, bool? file, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         var owner = Owner(http);
         var target = new PhotoTarget(peer, group);
+        if (file == true && (roundSeconds.HasValue || voiceSeconds.HasValue)) return Results.BadRequest();
+        string? fileName = file == true ? await ChatDocument.ReadName(http.Request.Body, ct) : null;
         if (roundSeconds is < 1 or > 30) return Results.BadRequest();
         if (voiceSeconds is < 1 or > 60 || (voiceSeconds.HasValue && roundSeconds.HasValue)) return Results.BadRequest();
-        if (!target.Valid(owner) || size is <= 0 or > PhotoFiles.MaxSize || sha256.Length != 64 || !sha256.All(char.IsAsciiHexDigit))
+        if (!target.Valid(owner) || size <= 0 || size > (file == true ? ChatDocument.Limit : PhotoFiles.MaxSize) || sha256.Length != 64 || !sha256.All(char.IsAsciiHexDigit))
             return Results.BadRequest();
         var gate = disk.Gate(id);
         await gate.WaitAsync(ct);
         try
         {
             var doc = await records.Transfer(id).GetSnapshotAsync(ct);
-            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256, roundSeconds, voiceSeconds: voiceSeconds) ? Results.NoContent() : Results.Conflict();
-            await disk.Seal(owner, id, size, sha256, ct, roundSeconds.HasValue, voiceSeconds);
-            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds, voiceSeconds: voiceSeconds);
+            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256, roundSeconds, voiceSeconds: voiceSeconds, fileName: fileName) ? Results.NoContent() : Results.Conflict();
+            await disk.Seal(owner, id, size, sha256, ct, roundSeconds.HasValue, voiceSeconds, file == true);
+            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds, voiceSeconds: voiceSeconds, fileName: fileName);
             if ((await records.Transfer(id).GetSnapshotAsync(ct)).GetValue<long[]>("pending").Length == 0)
-                File.Delete(disk.Ready(owner, id));
+                File.Delete(disk.Ready(owner, id, file == true));
             return Results.NoContent();
         }
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Download(Guid id, long offset, bool? link, bool? voice, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+    private static async Task<IResult> Download(Guid id, long offset, bool? link, bool? voice, bool? file, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         if (offset < 0) return Results.BadRequest();
         if (!await records.CanReceive(Owner(http), id, ct)) return Results.NotFound();
         var doc = await records.Transfer(id).GetSnapshotAsync(ct);
         if (doc.ContainsField("link") != (link == true)) return Results.NotFound();
         if (doc.ContainsField("voiceSeconds") != (voice == true)) return Results.NotFound();
-        var path = disk.Ready(doc.GetValue<long>("sender"), id);
+        if (doc.ContainsField("fileName") != (file == true)) return Results.NotFound();
+        var path = disk.Ready(doc.GetValue<long>("sender"), id, file == true);
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
@@ -156,7 +163,7 @@ public static class PhotoEndpoints
         // An already acknowledged item may be retried after a lost HTTP response.
         if (!doc.Exists || !doc.GetValue<long[]>("pending").Contains(owner)) return Results.NoContent();
         if (doc.ContainsField("link") != read) return Results.Conflict();
-        if (await records.Settle(id, owner, ct)) File.Delete(disk.Ready(doc.GetValue<long>("sender"), id));
+        if (await records.Settle(id, owner, ct)) File.Delete(disk.Ready(doc.GetValue<long>("sender"), id, doc.ContainsField("fileName")));
         return Results.NoContent();
     }
 }
@@ -173,7 +180,7 @@ public sealed class PhotoCleanup(PhotoFiles files, PhotoRecords records, ILogger
         }
     }
 
-    private async Task Sweep(CancellationToken ct)
+    public async Task Sweep(CancellationToken ct)
     {
         Directory.CreateDirectory(files.Root);
         foreach (var path in Directory.EnumerateFiles(files.Root))
@@ -188,12 +195,16 @@ public sealed class PhotoCleanup(PhotoFiles files, PhotoRecords records, ILogger
                 var info = new FileInfo(path);
                 if (!info.Exists) continue;
                 var stale = info.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1);
-                if (info.Extension == ".part") { if (stale) info.Delete(); continue; }
-                if (info.Extension != ".photo") continue;
+                if (info.Extension is ".part" or ".upload") { if (stale) info.Delete(); continue; }
+                if (info.Extension is not (".photo" or ".file")) continue;
                 var doc = await records.Transfer(id).GetSnapshotAsync(ct);
-                if (!doc.Exists || doc.GetValue<long>("sender") != owner) { if (stale) info.Delete(); continue; }
+                if (!doc.Exists || doc.GetValue<long>("sender") != owner || doc.ContainsField("fileName") != (info.Extension == ".file"))
+                {
+                    if (stale) info.Delete();
+                    continue;
+                }
                 if (doc.GetValue<long[]>("pending").Length == 0 ||
-                    (doc.GetValue<string>("group") != "" && await records.Settle(id, null, ct))) info.Delete();
+                    ((ChatDocument.Expired(doc) || doc.GetValue<string>("group") != "") && await records.Settle(id, null, ct))) info.Delete();
             }
             finally { gate.Release(); }
         }

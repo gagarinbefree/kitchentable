@@ -210,13 +210,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (m == null) return const ReplyQuote();
       return ReplyQuote(
         author: m.sender == owner ? (names[null] ?? 'Вы') : peerName,
-        body: m.voiceSeconds != null
-            ? 'Голосовое сообщение'
-            : m.roundSeconds != null
-            ? 'Видеокружок'
-            : m.photoId == null
-            ? m.text
-            : 'Фото',
+        body:
+            m.file?.name ??
+            (m.voiceSeconds != null
+                ? 'Голосовое сообщение'
+                : m.roundSeconds != null
+                ? 'Видеокружок'
+                : m.photoId == null
+                ? m.text
+                : 'Фото'),
       );
     }
 
@@ -338,6 +340,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                   ? progress.status(message.id)
                                   : null,
                               photoId: message.photoId,
+                              file: message.file,
                               linkId: message.linkId,
                               roundSeconds: message.roundSeconds,
                               voiceSeconds: message.voiceSeconds,

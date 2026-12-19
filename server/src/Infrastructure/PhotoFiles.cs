@@ -15,8 +15,12 @@ public sealed class PhotoFiles(string root)
     public string Root { get; } = Path.GetFullPath(root);
     private readonly SemaphoreSlim[] locks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
     public SemaphoreSlim Gate(Guid id) => locks[(uint)id.GetHashCode() % locks.Length];
-    public string Ready(long owner, Guid id) => Path.Combine(Root, $"{owner}-{id:D}.photo");
-    private string Partial(long owner, Guid id) => Path.ChangeExtension(Ready(owner, id), ".part");
+    private readonly SemaphoreSlim[] budgets = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
+    private SemaphoreSlim Budget(long owner) => budgets[(uint)owner % budgets.Length];
+    public string Ready(long owner, Guid id, bool document = false) =>
+        Path.Combine(Root, $"{owner}-{id:D}" + (document ? ".file" : ".photo"));
+    private string Partial(long owner, Guid id, bool document = false) =>
+        Path.ChangeExtension(Ready(owner, id), document ? ".upload" : ".part");
 
     public async Task SaveLink(long owner, Guid id, byte[] bytes, CancellationToken ct)
     {
@@ -34,16 +38,36 @@ public sealed class PhotoFiles(string root)
         File.Move(part, ready);
     }
 
-    public async Task<long> Append(long owner, Guid id, long offset, byte[] data, int size, CancellationToken ct)
+    public async Task<long> Append(long owner, Guid id, long offset, byte[] data, int size, CancellationToken ct, bool document = false)
     {
-        if (size is <= 0 or > MaxSize || data.Length is <= 0 or > ChunkSize ||
+        if (size <= 0 || size > (document ? ChatDocument.Limit : MaxSize) || data.Length is <= 0 or > ChunkSize ||
             offset < 0 || offset > size - data.Length) throw new PhotoFailure(400);
         Directory.CreateDirectory(Root);
-        var ready = new FileInfo(Ready(owner, id));
+        // File gates protect individual IDs. A second lock serializes quota checks across IDs.
+        var budget = document ? Budget(owner) : null;
+        if (budget != null) await budget.WaitAsync(ct);
+        try { return await AppendCore(owner, id, offset, data, size, document, ct); }
+        finally { budget?.Release(); }
+    }
+
+    private async Task<long> AppendCore(long owner, Guid id, long offset, byte[] data, int size, bool document, CancellationToken ct)
+    {
+        var ready = new FileInfo(Ready(owner, id, document));
         if (ready.Exists) return ready.Length;
-        var file = new FileInfo(Partial(owner, id));
+        var file = new FileInfo(Partial(owner, id, document));
         long length = file.Exists ? file.Length : 0;
         if (length != offset) return length;
+        if (document)
+        {
+            long used = 0;
+            foreach (var item in new DirectoryInfo(Root).EnumerateFiles($"{owner}-*"))
+                if (item.Extension is ".file" or ".upload") used += item.Length;
+            if (used - length + size > ChatDocument.Quota)
+            {
+                if (file.Exists) file.Delete();
+                throw new PhotoFailure(413);
+            }
+        }
         // Leave space for other services and limit unfinished or undelivered photos per installation.
         if (new DriveInfo(Root).AvailableFreeSpace < 512L * 1024 * 1024 ||
             (offset == 0 && Directory.EnumerateFiles(Root, $"{owner}-*").Take(257).Count() >= 256))
@@ -86,10 +110,12 @@ public sealed class PhotoFiles(string root)
             && BinaryPrimitives.ReadInt32LittleEndian(header[40..]) == samples;
     }
 
-    public async Task Seal(long owner, Guid id, int size, string hash, CancellationToken ct, bool video = false, int? voiceSeconds = null)
+    public async Task Seal(long owner, Guid id, int size, string hash, CancellationToken ct, bool video = false, int? voiceSeconds = null, bool document = false)
     {
-        var ready = Ready(owner, id);
-        var partial = Partial(owner, id);
+        if (size <= 0 || size > (document ? ChatDocument.Limit : MaxSize) ||
+            (document && (video || voiceSeconds.HasValue))) throw new PhotoFailure(400);
+        var ready = Ready(owner, id, document);
+        var partial = Partial(owner, id, document);
         var path = File.Exists(ready) ? ready : partial;
         if (!File.Exists(path) || new FileInfo(path).Length != size) throw new PhotoFailure(409);
         bool valid;
@@ -99,7 +125,8 @@ public sealed class PhotoFiles(string root)
             var count = await stream.ReadAtLeastAsync(header, header.Length, false, ct);
             stream.Position = 0;
             var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
-            if (voiceSeconds is int seconds)
+            if (document) valid = hash == digest;
+            else if (voiceSeconds is int seconds)
                 valid = !video && count == 44 && hash == digest && VoiceHeader(header, size, seconds);
             else if (video)
             {
@@ -118,6 +145,12 @@ public sealed class PhotoFiles(string root)
             if (path == partial) File.Delete(partial);
             throw new PhotoFailure(422);
         }
-        if (path == partial) File.Move(partial, ready);
+        if (path == partial)
+        {
+            var budget = document ? Budget(owner) : null;
+            if (budget != null) await budget.WaitAsync(ct);
+            try { File.Move(partial, ready); }
+            finally { budget?.Release(); }
+        }
     }
 }
