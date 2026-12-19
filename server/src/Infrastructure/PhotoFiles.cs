@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 
 namespace KitchenTable.Infrastructure;
@@ -65,7 +66,27 @@ public sealed class PhotoFiles(string root)
             (data.IndexOf("V_VP"u8) >= 0 || data.IndexOf("V_AV1"u8) >= 0 || data.IndexOf("V_MPEG4"u8) >= 0);
     }
 
-    public async Task Seal(long owner, Guid id, int size, string hash, CancellationToken ct, bool video = false)
+    // Voice clips use a canonical 44-byte WAV header, mono PCM16 at 16 kHz.
+    private static bool VoiceHeader(ReadOnlySpan<byte> header, int size, int seconds)
+    {
+        int samples = size - 44;
+        return seconds is >= 1 and <= 60 && samples >= 3200 && samples % 2 == 0
+            && (samples + 31999) / 32000 == seconds
+            && header[..4].SequenceEqual("RIFF"u8)
+            && BinaryPrimitives.ReadInt32LittleEndian(header[4..]) == size - 8
+            && header[8..16].SequenceEqual("WAVEfmt "u8)
+            && BinaryPrimitives.ReadInt32LittleEndian(header[16..]) == 16
+            && BinaryPrimitives.ReadInt16LittleEndian(header[20..]) == 1
+            && BinaryPrimitives.ReadInt16LittleEndian(header[22..]) == 1
+            && BinaryPrimitives.ReadInt32LittleEndian(header[24..]) == 16000
+            && BinaryPrimitives.ReadInt32LittleEndian(header[28..]) == 32000
+            && BinaryPrimitives.ReadInt16LittleEndian(header[32..]) == 2
+            && BinaryPrimitives.ReadInt16LittleEndian(header[34..]) == 16
+            && header[36..40].SequenceEqual("data"u8)
+            && BinaryPrimitives.ReadInt32LittleEndian(header[40..]) == samples;
+    }
+
+    public async Task Seal(long owner, Guid id, int size, string hash, CancellationToken ct, bool video = false, int? voiceSeconds = null)
     {
         var ready = Ready(owner, id);
         var partial = Partial(owner, id);
@@ -74,11 +95,13 @@ public sealed class PhotoFiles(string root)
         bool valid;
         await using (var stream = File.OpenRead(path))
         {
-            var header = new byte[12];
-            var count = await stream.ReadAtLeastAsync(header, 12, false, ct);
+            var header = new byte[voiceSeconds.HasValue ? 44 : 12];
+            var count = await stream.ReadAtLeastAsync(header, header.Length, false, ct);
             stream.Position = 0;
             var digest = Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, ct));
-            if (video)
+            if (voiceSeconds is int seconds)
+                valid = !video && count == 44 && hash == digest && VoiceHeader(header, size, seconds);
+            else if (video)
             {
                 stream.Position = 0;
                 var data = new byte[size];

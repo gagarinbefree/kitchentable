@@ -8,6 +8,47 @@ namespace KitchenTable.Tests;
 
 public class PhotoTests
 {
+    internal static byte[] Voice(int seconds)
+    {
+        var pcm = new byte[32000 * seconds];
+        using var output = new MemoryStream();
+        using var writer = new BinaryWriter(output);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + pcm.Length);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16); writer.Write((short)1); writer.Write((short)1);
+        writer.Write(16000); writer.Write(32000); writer.Write((short)2); writer.Write((short)16);
+        writer.Write("data"u8); writer.Write(pcm.Length); writer.Write(pcm);
+        return output.ToArray();
+    }
+
+    [Fact, Trait("Category", "Unit")]
+    public async Task Voice_requires_valid_pcm_matching_the_declared_duration()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var disk = new PhotoFiles(directory.FullName);
+            async Task Seal(byte[] data, int seconds)
+            {
+                var id = Guid.NewGuid();
+                for (int offset = 0; offset < data.Length; offset += PhotoFiles.ChunkSize)
+                    await disk.Append(1, id, offset, data[offset..Math.Min(data.Length, offset + PhotoFiles.ChunkSize)], data.Length, default);
+                await disk.Seal(1, id, data.Length, Convert.ToHexStringLower(SHA256.HashData(data)), default, voiceSeconds: seconds);
+            }
+            await Seal(Voice(1), 1);
+            await Seal(Voice(60), 60);
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal(Voice(61), 61));
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal(Voice(61), 60));
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal(Voice(2), 1));
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal(Voice(1)[..^1], 1));
+            var invalid = Voice(1);
+            invalid[22] = 2;
+            await Assert.ThrowsAsync<PhotoFailure>(() => Seal(invalid, 1));
+        }
+        finally { directory.Delete(true); }
+    }
+
     [Fact, Trait("Category", "Unit")]
     public async Task Chunks_resume_without_duplicates_and_require_the_declared_hash()
     {

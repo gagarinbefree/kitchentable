@@ -86,6 +86,7 @@ class MessageBubble extends StatelessWidget {
     this.photoId,
     this.linkId,
     this.roundSeconds,
+    this.voiceSeconds,
     this.onDelete,
     this.onReply,
     this.quote,
@@ -93,6 +94,7 @@ class MessageBubble extends StatelessWidget {
   final String? photoId;
   final String? linkId;
   final int? roundSeconds;
+  final int? voiceSeconds;
   final Future<void> Function()? onDelete;
   final VoidCallback? onReply;
   final Widget? quote;
@@ -103,7 +105,13 @@ class MessageBubble extends StatelessWidget {
       builder: (dialog) => AlertDialog(
         title: const Text('Удалить у всех?'),
         content: Text(
-          roundSeconds != null ? 'Видеокружок исчезнет у всех участников чата.' : photoId == null ? 'Сообщение исчезнет у всех участников чата.' : 'Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.',
+          voiceSeconds != null
+              ? 'Голосовое сообщение исчезнет у всех участников чата.'
+              : roundSeconds != null
+              ? 'Видеокружок исчезнет у всех участников чата.'
+              : photoId == null
+              ? 'Сообщение исчезнет у всех участников чата.'
+              : 'Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.',
         ),
         actions: [
           TextButton(
@@ -144,7 +152,7 @@ class MessageBubble extends StatelessWidget {
     final label = at == null
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    final isPhoto = photoId != null;
+    final isPhoto = photoId != null && voiceSeconds == null;
     final incoming = Theme.of(context).extension<IncomingBubbleTheme>()?.fill;
     final ink = isPhoto
         ? colors.onSurface
@@ -236,7 +244,13 @@ class MessageBubble extends StatelessWidget {
                 if (linkId != null)
                   LinkTile(linkId!, mine: mine, ink: ink, key: ValueKey(linkId))
                 else if (photoId != null)
-                  PhotoTile(photoId!, mine: mine, roundSeconds: roundSeconds)
+                  PhotoTile(
+                    photoId!,
+                    mine: mine,
+                    roundSeconds: roundSeconds,
+                    voiceSeconds: voiceSeconds,
+                    ink: ink,
+                  )
                 else
                   SelectionArea(
                     child: Text(text, style: TextStyle(color: ink)),

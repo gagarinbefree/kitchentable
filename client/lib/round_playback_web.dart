@@ -97,7 +97,8 @@ class RoundPlayback extends ChangeNotifier {
   final _video = web.HTMLVideoElement();
   final _listeners = <StreamSubscription<web.Event>>[];
   String? _url;
-  RoundPlayback(this.seconds);
+  RoundPlayback(this.seconds, {this.voice = false});
+  final bool voice;
   final int seconds;
   bool get completed => _video.ended;
   bool get playing => !_video.paused && !_video.ended;
@@ -110,7 +111,11 @@ class RoundPlayback extends ChangeNotifier {
   }
 
   Future<void> load(Uint8List bytes) async {
-    final type = bytes.first == 0x1a ? 'video/webm' : 'video/mp4';
+    final type = voice
+        ? 'audio/wav'
+        : bytes.first == 0x1a
+        ? 'video/webm'
+        : 'video/mp4';
     _url = web.URL.createObjectURL(
       web.Blob([bytes.toJS].toJS, web.BlobPropertyBag(type: type)),
     );
@@ -133,7 +138,7 @@ class RoundPlayback extends ChangeNotifier {
       _listeners.add(events.listen((_) => notifyListeners()));
     }
     _video.src = _url!;
-    if (bytes.length >= 512) {
+    if (!voice && bytes.length >= 512) {
       unawaited(_extractPoster(_url!, type == 'video/webm'));
     }
   }

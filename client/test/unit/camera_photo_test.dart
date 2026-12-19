@@ -57,8 +57,10 @@ class Outbox extends PhotoSync {
     int? peer,
     String? group,
     int? roundSeconds,
+    int? voiceSeconds,
   }) async {
     expect(roundSeconds, isNull);
+    expect(voiceSeconds, isNull);
     sent.add((peer: peer, group: group, data: bytes));
     return 'id';
   }

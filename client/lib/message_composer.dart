@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+
 import 'link_draft.dart';
 
 class MessageComposer extends StatelessWidget {
@@ -74,12 +75,26 @@ class MessageComposer extends StatelessWidget {
               Flexible(
                 child: ValueListenableBuilder<TextEditingValue>(
                   valueListenable: controller,
-                  builder: (context, value, _) => FilledButton(
-                    onPressed: value.text.trim().isEmpty || sending
+                  builder: (context, value, _) {
+                    final send = value.text.trim().isEmpty || sending
                         ? null
-                        : onSend,
-                    child: const Text('Отправить'),
-                  ),
+                        : onSend;
+                    return LayoutBuilder(
+                      builder: (context, constraints) {
+                        if (constraints.maxWidth < 144) {
+                          return IconButton.filled(
+                            tooltip: 'Отправить',
+                            onPressed: send,
+                            icon: const Icon(Icons.send),
+                          );
+                        }
+                        return FilledButton(
+                          onPressed: send,
+                          child: const Text('Отправить'),
+                        );
+                      },
+                    );
+                  },
                 ),
               ),
             ],

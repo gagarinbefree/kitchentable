@@ -210,7 +210,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (m == null) return const ReplyQuote();
       return ReplyQuote(
         author: m.sender == owner ? (names[null] ?? 'Вы') : peerName,
-        body: m.roundSeconds != null
+        body: m.voiceSeconds != null
+            ? 'Голосовое сообщение'
+            : m.roundSeconds != null
             ? 'Видеокружок'
             : m.photoId == null
             ? m.text
@@ -338,6 +340,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               photoId: message.photoId,
                               linkId: message.linkId,
                               roundSeconds: message.roundSeconds,
+                              voiceSeconds: message.voiceSeconds,
                               quote: message.replyTo == null
                                   ? null
                                   : quote(message.replyTo!),

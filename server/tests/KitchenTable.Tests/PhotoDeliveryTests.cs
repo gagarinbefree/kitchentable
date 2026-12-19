@@ -160,6 +160,37 @@ public class PhotoDeliveryTests
             (await to.PostAsJsonAsync("/messages/delete", new { id = "4" })).EnsureSuccessStatusCode();
             Assert.False(File.Exists(disk.Ready(recipient, answer)));
             Assert.False((await db.Document($"subscribers/{sender}/photoInbox/{answer:D}").GetSnapshotAsync()).Exists);
+
+            var wav = PhotoTests.Voice(1);
+            var digest = Convert.ToHexStringLower(SHA256.HashData(wav));
+            foreach (var direct in new[] { true, false })
+            {
+                var audioId = Guid.NewGuid();
+                var audioUrl = $"/photos/{audioId:D}";
+                var target = $"?size={wav.Length}&" + (direct ? $"peer={recipient}" : $"group={group}");
+                (await author.PutAsync(audioUrl + target + "&offset=0", new ByteArrayContent(wav))).EnsureSuccessStatusCode();
+                var send = audioUrl + "/publish" + target + $"&sha256={digest}&voiceSeconds=1";
+                Assert.Equal(HttpStatusCode.BadRequest, (await author.PostAsync(send + "&roundSeconds=1", null)).StatusCode);
+                (await author.PostAsync(send, null)).EnsureSuccessStatusCode();
+                (await author.PostAsync(send, null)).EnsureSuccessStatusCode();
+                Assert.Equal(HttpStatusCode.Conflict, (await author.PostAsync(send.Replace("voiceSeconds=1","voiceSeconds=2"), null)).StatusCode);
+                var doc = await db.Document(direct ? $"subscribers/{recipient}/messages/5" : $"groups/{group}/messages/{audioId:D}").GetSnapshotAsync();
+                Assert.Equal("Голосовое сообщение", doc.GetValue<string>("body"));
+                Assert.Equal(1, doc.GetValue<long>("voiceSeconds"));
+                Assert.False(doc.ContainsField("roundSeconds"));
+                var inbox = await db.Document($"subscribers/{recipient}/photoInbox/{audioId:D}").GetSnapshotAsync();
+                Assert.Equal(1, inbox.GetValue<long>("voiceSeconds"));
+                Assert.Equal(HttpStatusCode.NotFound, (await to.GetAsync(audioUrl + "?offset=0")).StatusCode);
+                Assert.Equal(wav, await to.GetByteArrayAsync(audioUrl + "?offset=0&voice=true"));
+                (await to.PostAsync(audioUrl + "/saved", null)).EnsureSuccessStatusCode();
+                if (!direct)
+                {
+                    Assert.True(File.Exists(disk.Ready(sender, audioId)));
+                    Assert.Equal(wav, await other.GetByteArrayAsync(audioUrl + "?offset=0&voice=true"));
+                    (await other.PostAsync(audioUrl + "/saved", null)).EnsureSuccessStatusCode();
+                }
+                Assert.False(File.Exists(disk.Ready(sender, audioId)));
+            }
         }
         finally { await app.StopAsync(); dir.Delete(true); }
     }

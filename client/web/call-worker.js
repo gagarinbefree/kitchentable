@@ -16,7 +16,8 @@ self.addEventListener('push', event => {
   const message = Boolean(payload);
   const photo = payload === '{"type":"photo"}';
   event.waitUntil(self.registration.showNotification('KitchenTable', {
-    body: payload === '{"type":"roundVideo"}' ? 'Видеокружок' : photo ? 'Фото' : message ? 'Новое сообщение' : 'Входящий звонок',
+    body: payload === '{"type":"voice"}' ? 'Голосовое сообщение'
+      : payload === '{"type":"roundVideo"}' ? 'Видеокружок' : photo ? 'Фото' : message ? 'Новое сообщение' : 'Входящий звонок',
     tag: message ? 'kitchentable-messages' : 'kitchentable-call',
     icon: new URL('icons/Icon-192.png', self.registration.scope).href
   }));

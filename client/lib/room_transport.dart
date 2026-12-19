@@ -20,6 +20,7 @@ class Message implements ChatEntry {
     this.photoId,
     this.linkId,
     this.roundSeconds,
+    this.voiceSeconds,
     this.replyTo,
     this.documentId,
   });
@@ -36,6 +37,7 @@ class Message implements ChatEntry {
   final String? photoId;
   final String? linkId;
   final int? roundSeconds;
+  final int? voiceSeconds;
   final String? replyTo;
   final String? documentId;
   String get messageKey => documentId ?? '$id';

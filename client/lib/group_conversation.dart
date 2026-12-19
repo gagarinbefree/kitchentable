@@ -179,7 +179,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         author:
             names[source.sender == number ? null : source.sender] ??
             source.author,
-        body: source.roundSeconds != null
+        body: source.voiceSeconds != null
+            ? 'Голосовое сообщение'
+            : source.roundSeconds != null
             ? 'Видеокружок'
             : source.photoId == null
             ? source.body
@@ -278,6 +280,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                   photoId: post.photoId,
                                   linkId: post.linkId,
                                   roundSeconds: post.roundSeconds,
+                                  voiceSeconds: post.voiceSeconds,
                                   quote: post.replyTo == null
                                       ? null
                                       : Consumer(

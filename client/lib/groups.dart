@@ -49,6 +49,7 @@ typedef GroupPost = ({
   String? photoId,
   String? linkId,
   int? roundSeconds,
+  int? voiceSeconds,
   String? replyTo,
   Timestamp? sentAt,
 });
@@ -294,6 +295,7 @@ class FirebaseGroups implements GroupStore {
       photoId: data['photoId'] as String?,
       linkId: data['linkId'] as String?,
       roundSeconds: data['roundSeconds'] as int?,
+      voiceSeconds: data['voiceSeconds'] as int?,
       replyTo: data['replyTo'] as String?,
       joined: data['kind'] == 'memberJoined',
       sentAt: data['sentAt'] as Timestamp?,

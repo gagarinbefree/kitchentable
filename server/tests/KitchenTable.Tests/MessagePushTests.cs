@@ -10,6 +10,15 @@ namespace KitchenTable.Tests;
 
 public class MessagePushTests
 {
+    [Fact, Trait("Category", "Unit")]
+    public async Task Voice_notification_is_distinct_from_a_photo()
+    {
+        using var payload = MessagePushWorker.AndroidPayload("example", null, Timestamp.GetCurrentTimestamp(),
+            TimeSpan.FromMinutes(1), photo: true, voice: true);
+        using var json = System.Text.Json.JsonDocument.Parse(await payload.ReadAsStringAsync());
+        Assert.Equal("Голосовое сообщение", json.RootElement.GetProperty("message").GetProperty("notification").GetProperty("body").GetString());
+    }
+
     [Theory, Trait("Category", "Unit")]
     [InlineData(null, "direct_message")]
     [InlineData("group42", "group_message:group42")]

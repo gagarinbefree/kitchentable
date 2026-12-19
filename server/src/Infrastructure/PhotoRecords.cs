@@ -41,17 +41,17 @@ public sealed class PhotoRecords(FirestoreDb db)
     }
 
     public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct,
-        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null) =>
+        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null, int? voiceSeconds = null) =>
         db.RunTransactionAsync(async tx =>
         {
             var reference = Transfer(id);
             var existing = await tx.GetSnapshotAsync(reference, ct);
             if (existing.Exists)
             {
-                if (!Matches(existing, owner, target, size, sha, roundSeconds, link != null, replyTo)) throw new PhotoFailure(409);
+                if (!Matches(existing, owner, target, size, sha, roundSeconds, link != null, replyTo, voiceSeconds)) throw new PhotoFailure(409);
                 return;
             }
-            var body = link != null ? "Ссылка" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
+            var body = link != null ? "Ссылка" : voiceSeconds.HasValue ? "Голосовое сообщение" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
             long[] recipients;
             var msg = new Dictionary<string, object>
             {
@@ -61,6 +61,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
             if (roundSeconds.HasValue) msg["roundSeconds"] = roundSeconds.Value;
+            if (voiceSeconds.HasValue) msg["voiceSeconds"] = voiceSeconds.Value;
             if (replyTo != null)
             {
                 if (link == null || !LinkPacket.ValidReply(target, replyTo)) throw new PhotoFailure(400);
@@ -114,6 +115,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
             if (roundSeconds.HasValue) meta["roundSeconds"] = roundSeconds.Value;
+            if (voiceSeconds.HasValue) meta["voiceSeconds"] = voiceSeconds.Value;
             if (link != null)
             {
                 if (!recipients.ToHashSet().SetEquals(link.Audience)) throw new PhotoFailure(409);
@@ -128,10 +130,11 @@ public sealed class PhotoRecords(FirestoreDb db)
         }, cancellationToken: ct);
 
     public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha,
-        int? roundSeconds = null, bool link = false, string? replyTo = null) =>
+        int? roundSeconds = null, bool link = false, string? replyTo = null, int? voiceSeconds = null) =>
         doc.ContainsField("link") == link &&
         (doc.TryGetValue<string>("replyTo", out var source) ? source : null) == replyTo &&
         (doc.TryGetValue<long>("roundSeconds", out var duration) ? duration : 0) == (roundSeconds ?? 0) &&
+        (doc.TryGetValue<long>("voiceSeconds", out var spoken) ? spoken : 0) == (voiceSeconds ?? 0) &&
         doc.GetValue<long>("sender") == owner && doc.GetValue<long>("peer") == (target.Peer ?? 0) &&
         doc.GetValue<string>("group") == (target.Group ?? "") && doc.GetValue<long>("size") == size && doc.GetValue<string>("sha256") == sha;
 

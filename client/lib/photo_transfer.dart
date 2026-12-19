@@ -16,6 +16,14 @@ import 'link_service.dart';
 import 'photo_storage.dart';
 import 'photo_validation.dart';
 import 'room_transport.dart';
+import 'voice_audio.dart';
+
+String _mediaKey(String id, {int? roundSeconds, int? voiceSeconds}) =>
+    voiceSeconds != null
+    ? 'voice-$id'
+    : roundSeconds != null
+    ? 'video-$id'
+    : 'image-$id';
 
 const _chunk = 512 * 1024;
 final photoStorageProvider = Provider((ref) => PhotoStorage());
@@ -39,6 +47,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
       if (!ref.mounted) return;
       ref.invalidate(photoBytesProvider(id));
       ref.invalidate(videoBytesProvider(id));
+      ref.invalidate(voiceBytesProvider(id));
       ref.invalidate(linkContentProvider(id));
       ref.invalidate(savedPhotosProvider);
     },
@@ -73,6 +82,11 @@ final linkContentProvider = FutureProvider.autoDispose
 final photoBytesProvider = FutureProvider.autoDispose
     .family<Uint8List?, String>(
       (ref, id) async => ref.watch(photoStorageProvider).read('image-$id'),
+    );
+
+final voiceBytesProvider = FutureProvider.autoDispose
+    .family<Uint8List?, String>(
+      (ref, id) => ref.watch(photoStorageProvider).read('voice-$id'),
     );
 
 final videoBytesProvider = FutureProvider.autoDispose
@@ -143,6 +157,7 @@ class PhotoSync extends ChangeNotifier {
     await disk.remove('part-$id');
     await disk.remove('image-$id');
     await disk.remove('video-$id');
+    await disk.remove('voice-$id');
     await disk.remove('link-$id');
     await disk.remove('seen-$owner-$id');
     if (!_closed) stored(id);
@@ -178,7 +193,12 @@ class PhotoSync extends ChangeNotifier {
     int? peer,
     String? group,
     int? roundSeconds,
+    int? voiceSeconds,
   }) async {
+    if (voiceSeconds != null &&
+        (roundSeconds != null || voiceDuration(bytes) != voiceSeconds)) {
+      throw const FormatException('Не удалось проверить голосовое сообщение.');
+    }
     if (roundSeconds != null &&
         (roundSeconds < 1 || roundSeconds > maxRoundSeconds)) {
       throw const FormatException(
@@ -189,7 +209,11 @@ class PhotoSync extends ChangeNotifier {
       throw const FormatException('Прикрепите файл размером до 10 МБ');
     }
     final id = const Uuid().v4();
-    final key = roundSeconds == null ? 'image-$id' : 'video-$id';
+    final key = _mediaKey(
+      id,
+      roundSeconds: roundSeconds,
+      voiceSeconds: voiceSeconds,
+    );
     await disk.write(key, bytes);
     final job = {
       'size': bytes.length,
@@ -197,6 +221,7 @@ class PhotoSync extends ChangeNotifier {
       'peer': ?peer,
       'group': ?group,
       'roundSeconds': ?roundSeconds,
+      'voiceSeconds': ?voiceSeconds,
     };
     try {
       await disk.write(
@@ -241,7 +266,11 @@ class PhotoSync extends ChangeNotifier {
     if (raw == null) return;
     final job = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
     final bytes = await disk.read(
-      job['roundSeconds'] == null ? 'image-$id' : 'video-$id',
+      _mediaKey(
+        id,
+        roundSeconds: job['roundSeconds'] as int?,
+        voiceSeconds: job['voiceSeconds'] as int?,
+      ),
     );
     if (bytes == null) {
       throw const FormatException('Локальная копия недоступна');
@@ -274,6 +303,7 @@ class PhotoSync extends ChangeNotifier {
       ...params,
       'sha256': job['sha256'] as String,
       if (job['roundSeconds'] != null) 'roundSeconds': '${job['roundSeconds']}',
+      if (job['voiceSeconds'] != null) 'voiceSeconds': '${job['voiceSeconds']}',
     });
     await disk.remove(key);
   }
@@ -320,7 +350,12 @@ class PhotoSync extends ChangeNotifier {
     if (size <= 0 || size > maxPhotoSize) {
       throw const FormatException('Invalid size');
     }
-    final key = meta['roundSeconds'] == null ? 'image-$id' : 'video-$id';
+    final voice = meta['voiceSeconds'] as int?;
+    final key = _mediaKey(
+      id,
+      roundSeconds: meta['roundSeconds'] as int?,
+      voiceSeconds: voice,
+    );
     final previous = await disk.read(key);
     if (previous == null ||
         previous.length != size ||
@@ -329,7 +364,10 @@ class PhotoSync extends ChangeNotifier {
       final bytes = BytesBuilder(copy: false);
       if (partial != null && partial.length <= size) bytes.add(partial);
       while (bytes.length < size) {
-        final next = await _request('GET', id, {'offset': '${bytes.length}'});
+        final next = await _request('GET', id, {
+          'offset': '${bytes.length}',
+          if (voice != null) 'voice': 'true',
+        });
         if (_revoked.contains(id) || _closed) return;
         if (next.bodyBytes.isEmpty ||
             next.bodyBytes.length > size - bytes.length) {
@@ -344,6 +382,9 @@ class PhotoSync extends ChangeNotifier {
       if (sha256.convert(complete).toString() != meta['sha256']) {
         await disk.remove('part-$id');
         throw const FormatException('Ошибка проверки файла');
+      }
+      if (voice != null && voiceDuration(complete) != voice) {
+        throw const FormatException('Ошибка проверки длительности записи');
       }
       await disk.write(key, complete);
       if (!_closed) stored(id);
@@ -372,6 +413,7 @@ class PhotoSync extends ChangeNotifier {
               !keys.contains('image-$id') &&
               !keys.contains('link-$id') &&
               !keys.contains('seen-$owner-$id') &&
+              !keys.contains('voice-$id') &&
               !keys.contains('video-$id'),
         );
         final purging = _cleanup.toSet();

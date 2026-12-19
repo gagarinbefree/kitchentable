@@ -13,7 +13,8 @@ Future<void> discardCapture(String path) async {
 }
 
 class RoundPlayback extends ChangeNotifier {
-  RoundPlayback(int seconds);
+  RoundPlayback(int seconds, {this.voice = false});
+  final bool voice;
   VideoPlayerController? _video;
   File? _file;
   bool _closed = false;
@@ -43,13 +44,17 @@ class RoundPlayback extends ChangeNotifier {
 
   Future<void> load(Uint8List bytes) async {
     final folder = await (await getTemporaryDirectory()).createTemp('round-');
-    final ext = bytes.first == 0x1a ? 'webm' : 'mp4';
+    final ext = voice
+        ? 'wav'
+        : bytes.first == 0x1a
+        ? 'webm'
+        : 'mp4';
     final file = File('${folder.path}/message.$ext');
     _file = file;
     try {
       await file.writeAsBytes(bytes);
       if (_closed) return;
-      unawaited(_extractPoster(file));
+      if (!voice) unawaited(_extractPoster(file));
       final video = VideoPlayerController.file(file);
       _video = video;
       await video.initialize();

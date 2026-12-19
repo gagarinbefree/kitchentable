@@ -103,11 +103,12 @@ public static class PhotoEndpoints
     }
 
     private static async Task<IResult> Publish(Guid id, int size, string sha256, long? peer, string? group, int? roundSeconds,
-        HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+        int? voiceSeconds, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         var owner = Owner(http);
         var target = new PhotoTarget(peer, group);
         if (roundSeconds is < 1 or > 30) return Results.BadRequest();
+        if (voiceSeconds is < 1 or > 60 || (voiceSeconds.HasValue && roundSeconds.HasValue)) return Results.BadRequest();
         if (!target.Valid(owner) || size is <= 0 or > PhotoFiles.MaxSize || sha256.Length != 64 || !sha256.All(char.IsAsciiHexDigit))
             return Results.BadRequest();
         var gate = disk.Gate(id);
@@ -115,9 +116,9 @@ public static class PhotoEndpoints
         try
         {
             var doc = await records.Transfer(id).GetSnapshotAsync(ct);
-            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256, roundSeconds) ? Results.NoContent() : Results.Conflict();
-            await disk.Seal(owner, id, size, sha256, ct, roundSeconds.HasValue);
-            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds);
+            if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256, roundSeconds, voiceSeconds: voiceSeconds) ? Results.NoContent() : Results.Conflict();
+            await disk.Seal(owner, id, size, sha256, ct, roundSeconds.HasValue, voiceSeconds);
+            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds, voiceSeconds: voiceSeconds);
             if ((await records.Transfer(id).GetSnapshotAsync(ct)).GetValue<long[]>("pending").Length == 0)
                 File.Delete(disk.Ready(owner, id));
             return Results.NoContent();
@@ -125,12 +126,13 @@ public static class PhotoEndpoints
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Download(Guid id, long offset, bool? link, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+    private static async Task<IResult> Download(Guid id, long offset, bool? link, bool? voice, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         if (offset < 0) return Results.BadRequest();
         if (!await records.CanReceive(Owner(http), id, ct)) return Results.NotFound();
         var doc = await records.Transfer(id).GetSnapshotAsync(ct);
         if (doc.ContainsField("link") != (link == true)) return Results.NotFound();
+        if (doc.ContainsField("voiceSeconds") != (voice == true)) return Results.NotFound();
         var path = disk.Ready(doc.GetValue<long>("sender"), id);
         try
         {

@@ -4,8 +4,10 @@ import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:record/record.dart';
 
 import 'photo_validation.dart';
+import 'voice_audio.dart';
 import 'round_playback_io.dart'
     if (dart.library.js_interop) 'round_playback_web.dart';
 
@@ -25,6 +27,63 @@ abstract interface class RoundRecorder {
   Widget preview();
   Future<Uint8List> stop();
   Future<void> close();
+}
+
+class MicrophoneRecorder implements RoundRecorder {
+  final _recorder = AudioRecorder();
+  final _pcm = BytesBuilder(copy: false);
+  StreamSubscription<Uint8List>? _stream;
+  Future<void>? _opening;
+  bool _closed = false, _failed = false;
+  @override
+  Future<void> start() => _opening = _start();
+
+  Future<void> _start() async {
+    if (!await _recorder.hasPermission()) {
+      throw const FormatException('Разрешите доступ к микрофону.');
+    }
+    if (_closed) return;
+    final stream = await _recorder.startStream(
+      const RecordConfig(
+        encoder: AudioEncoder.pcm16bits,
+        sampleRate: voiceSampleRate,
+        numChannels: 1,
+      ),
+    );
+    _stream = stream.listen((bytes) {
+      final remaining = maxVoiceBytes - _pcm.length;
+      if (remaining > 0 && !_closed) {
+        _pcm.add(
+          Uint8List.sublistView(bytes, 0, math.min(remaining, bytes.length)),
+        );
+      }
+    }, onError: (Object _) => _failed = true);
+  }
+
+  @override
+  Widget preview() =>
+      const Center(child: Icon(Icons.mic, size: 64, color: Colors.white));
+
+  @override
+  Future<Uint8List> stop() async {
+    await _recorder.stop();
+    if (_failed) throw const FormatException('Запись прервана');
+    return voiceWav(_pcm.takeBytes());
+  }
+
+  @override
+  Future<void> close() async {
+    if (_closed) return;
+    _closed = true;
+    try {
+      await _opening;
+      if (await _recorder.isRecording()) await _recorder.cancel();
+    } finally {
+      await _stream?.cancel();
+      _pcm.clear();
+      await _recorder.dispose();
+    }
+  }
 }
 
 class CameraRecorder implements RoundRecorder {
@@ -109,7 +168,8 @@ class CameraRecorder implements RoundRecorder {
 }
 
 class RoundRecording extends StatefulWidget {
-  const RoundRecording({required this.recorder, super.key});
+  const RoundRecording({required this.recorder, this.voice = false, super.key});
+  final bool voice;
   final RoundRecorder recorder;
   @override
   State<RoundRecording> createState() => _RoundRecordingState();
@@ -119,6 +179,7 @@ class _RoundRecordingState extends State<RoundRecording>
     with WidgetsBindingObserver {
   Timer? timer;
   int elapsed = 0;
+  int get limit => widget.voice ? maxVoiceSeconds : maxRoundSeconds;
   RoundClip? clip;
   String? failure;
   bool recording = false, stopping = false, closed = false;
@@ -132,18 +193,24 @@ class _RoundRecordingState extends State<RoundRecording>
 
   Future<void> _start() async {
     try {
+      await RoundPlayer.pauseActive();
+      if (!mounted || closed) return;
       await widget.recorder.start();
       if (!mounted || closed) return;
       setState(() => recording = true);
       timer = Timer.periodic(const Duration(seconds: 1), (t) {
-        setState(() => elapsed = math.min(t.tick, maxRoundSeconds));
-        if (elapsed >= maxRoundSeconds) _finish();
+        setState(() => elapsed = math.min(t.tick, limit));
+        if (elapsed >= limit) _finish();
       });
     } catch (e) {
       await _close();
       if (mounted) {
         setState(
-          () => failure = e is FormatException ? e.message : 'Не удалось начать запись. Проверьте доступ к камере и микрофону.',
+          () => failure = e is FormatException
+              ? e.message
+              : widget.voice
+              ? 'Не удалось начать запись. Проверьте доступ к микрофону.'
+              : 'Не удалось начать запись. Проверьте доступ к камере и микрофону.',
         );
       }
     }
@@ -169,9 +236,14 @@ class _RoundRecordingState extends State<RoundRecording>
     });
     try {
       final bytes = await widget.recorder.stop();
-      clip = (bytes: bytes, seconds: math.max(1, elapsed));
+      clip = (
+        bytes: bytes,
+        seconds: widget.voice ? voiceDuration(bytes) : math.max(1, elapsed),
+      );
     } catch (e) {
-      failure = e is FormatException ? e.message : 'Не удалось сохранить видео';
+      failure = e is FormatException
+          ? e.message
+          : 'Не удалось сохранить запись';
     } finally {
       await _close();
       if (mounted) setState(() => stopping = false);
@@ -204,7 +276,9 @@ class _RoundRecordingState extends State<RoundRecording>
   Widget build(BuildContext context) {
     final draft = clip;
     return Scaffold(
-      appBar: AppBar(title: const Text('Видеокружок')),
+      appBar: AppBar(
+        title: Text(widget.voice ? 'Голосовое сообщение' : 'Видеокружок'),
+      ),
       body: SafeArea(
         child: Column(
           children: [
@@ -217,17 +291,21 @@ class _RoundRecordingState extends State<RoundRecording>
                       : stopping
                       ? const CircularProgressIndicator()
                       : draft != null
-                      ? RoundPlayer(clip: draft, draft: true)
+                      ? RoundPlayer(
+                          clip: draft,
+                          draft: true,
+                          voice: widget.voice,
+                        )
                       : recording
                       ? _Circle(
-                          progress: elapsed / maxRoundSeconds,
+                          progress: elapsed / limit,
                           child: widget.recorder.preview(),
                         )
                       : const CircularProgressIndicator(),
                 ),
               ),
             ),
-            if (recording || draft != null)
+            if (!widget.voice && (recording || draft != null))
               const Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
@@ -237,7 +315,7 @@ class _RoundRecordingState extends State<RoundRecording>
               ),
             if (recording)
               Text(
-                '●  ${_clock(elapsed)} / ${_clock(maxRoundSeconds)}',
+                '●  ${_clock(elapsed)} / ${_clock(limit)}',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             Padding(
@@ -306,13 +384,21 @@ class _Circle extends StatelessWidget {
 }
 
 class RoundPlayer extends StatefulWidget {
+  static Future<void> pauseActive() async {
+    await _RoundPlayerState.active?._pause();
+  }
+
   const RoundPlayer({
     super.key,
     required this.clip,
     this.draft = false,
-    this.createPlayback = RoundPlayback.new,
+    this.createPlayback,
+    this.voice = false,
+    this.ink,
   });
-  final RoundPlayback Function(int seconds) createPlayback;
+  final bool voice;
+  final Color? ink;
+  final RoundPlayback Function(int seconds)? createPlayback;
   final RoundClip clip;
   final bool draft;
   @override
@@ -322,18 +408,22 @@ class RoundPlayer extends StatefulWidget {
 class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
   static _RoundPlayerState? active;
   late RoundPlayback player;
-  late Future<void> initialized;
+  Future<void>? initialized;
   bool failed = false, loading = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    initialized = _load();
+    player = _create();
+    if (!widget.voice) initialized = _load();
   }
 
+  RoundPlayback _create() =>
+      widget.createPlayback?.call(widget.clip.seconds) ??
+      RoundPlayback(widget.clip.seconds, voice: widget.voice);
+
   Future<void> _load() async {
-    player = widget.createPlayback(widget.clip.seconds);
     try {
       await player.load(widget.clip.bytes);
     } catch (_) {
@@ -365,9 +455,10 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
       if (failed || player.failed) {
         player.dispose();
         failed = false;
-        initialized = _load();
+        player = _create();
+        initialized = null;
       }
-      await initialized;
+      await (initialized ??= _load());
       if (mounted && active == this && !failed) await player.play();
     } catch (_) {
       failed = true;
@@ -404,6 +495,56 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
     final error = failed || video.failed;
     final progress = video.progress.clamp(0.0, 1.0);
     final duration = widget.clip.seconds;
+    if (widget.voice) {
+      final ink = widget.ink ?? Theme.of(context).colorScheme.onSurface;
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 300),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: error
+                  ? 'Повторить'
+                  : playing
+                  ? 'Пауза'
+                  : 'Прослушать',
+              color: ink,
+              onPressed: toggle,
+              icon: loading
+                  ? SizedBox.square(
+                      dimension: 20,
+                      child: CircularProgressIndicator(
+                        color: ink,
+                        strokeWidth: 2,
+                      ),
+                    )
+                  : Icon(
+                      error
+                          ? Icons.refresh
+                          : playing
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                    ),
+            ),
+            Expanded(
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 5,
+                color: ink,
+                backgroundColor: ink.withValues(alpha: .22),
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _clock(playing ? (duration * (1 - progress)).ceil() : duration),
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: ink),
+            ),
+            const SizedBox(width: 6),
+          ],
+        ),
+      );
+    }
     final diameter = widget.draft ? 380.0 : 220.0;
     final compact = !playing && !widget.draft;
     return SizedBox.square(

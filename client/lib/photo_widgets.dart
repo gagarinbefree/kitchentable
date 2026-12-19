@@ -55,28 +55,31 @@ class AttachPhoto extends ConsumerStatefulWidget {
 class _AttachPhotoState extends ConsumerState<AttachPhoto> {
   String? pending;
   bool choosing = false;
-  Future<void> record() async {
+  Future<void> record({bool voice = false}) async {
     FocusScope.of(context).unfocus();
     setState(() => choosing = true);
     try {
-      final recorder = CameraRecorder();
+      final RoundRecorder recorder = voice
+          ? MicrophoneRecorder()
+          : CameraRecorder();
       final clip = await Navigator.push<RoundClip>(
         context,
         MaterialPageRoute(
           fullscreenDialog: true,
-          builder: (_) => RoundRecording(recorder: recorder),
+          builder: (_) => RoundRecording(recorder: recorder, voice: voice),
         ),
       );
       if (clip == null || !mounted) return;
       final sync = ref.read(photoSyncProvider);
       if (sync == null) {
-        throw const FormatException('Нет подключения. Видео не отправлено.');
+        throw const FormatException('Нет подключения. Запись не отправлена.');
       }
       final id = await sync.enqueue(
         clip.bytes,
         peer: widget.peer,
         group: widget.group,
-        roundSeconds: clip.seconds,
+        roundSeconds: voice ? null : clip.seconds,
+        voiceSeconds: voice ? clip.seconds : null,
       );
       if (mounted) setState(() => pending = id);
     } catch (e) {
@@ -86,6 +89,8 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
             content: Text(
               e is FormatException
                   ? e.message
+                  : voice
+                  ? 'Не удалось отправить голосовое сообщение'
                   : 'Не удалось отправить видеокружок',
             ),
           ),
@@ -214,6 +219,13 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
           icon: const Icon(Icons.video_camera_front_outlined),
           onPressed: sync == null || choosing ? null : record,
         ),
+        IconButton(
+          tooltip: 'Записать голосовое сообщение',
+          icon: const Icon(Icons.mic_none),
+          onPressed: sync == null || choosing
+              ? null
+              : () => record(voice: true),
+        ),
       ],
     );
     if (sync == null || pending == null) return button;
@@ -248,17 +260,35 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
 }
 
 class PhotoTile extends ConsumerWidget {
-  const PhotoTile(this.id, {this.mine = false, this.roundSeconds, super.key});
+  const PhotoTile(
+    this.id, {
+    this.mine = false,
+    this.roundSeconds,
+    this.voiceSeconds,
+    this.ink,
+    super.key,
+  });
   final int? roundSeconds;
+  final int? voiceSeconds;
+  final Color? ink;
   final String id;
   final bool mine;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final seconds = roundSeconds;
-    final label = seconds == null ? 'Фото' : 'Видеокружок';
+    final seconds = voiceSeconds ?? roundSeconds;
+    final voice = voiceSeconds != null;
+    final label = voice
+        ? 'Голосовое сообщение'
+        : seconds == null
+        ? 'Фото'
+        : 'Видеокружок';
     final bytes = ref
         .watch(
-          seconds == null ? photoBytesProvider(id) : videoBytesProvider(id),
+          voice
+              ? voiceBytesProvider(id)
+              : seconds == null
+              ? photoBytesProvider(id)
+              : videoBytesProvider(id),
         )
         .value;
     final sync = ref.watch(photoSyncProvider);
@@ -273,6 +303,8 @@ class PhotoTile extends ConsumerWidget {
           if (seconds != null)
             RoundPlayer(
               key: ValueKey(id),
+              voice: voice,
+              ink: ink,
               clip: (bytes: bytes, seconds: seconds),
             )
           else
@@ -296,7 +328,8 @@ class PhotoTile extends ConsumerWidget {
           if (receipt != null)
             Text(
               'Доставлено ${receipt.saved} из ${receipt.total}',
-              style: Theme.of(context).textTheme.labelSmall,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: ink),
             ),
         ],
       );
