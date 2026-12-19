@@ -1,7 +1,10 @@
+import 'dart:typed_data';
+
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'camera_photo.dart';
 import 'photo_transfer.dart';
 import 'photo_validation.dart';
 import 'round_video.dart';
@@ -36,7 +39,13 @@ Future<void> openPhoto(BuildContext context, String id) =>
     );
 
 class AttachPhoto extends ConsumerStatefulWidget {
-  const AttachPhoto({this.peer, this.group, super.key});
+  const AttachPhoto({
+    this.peer,
+    this.group,
+    this.createCamera = StillCamera.new,
+    super.key,
+  });
+  final StillCamera Function() createCamera;
   final int? peer;
   final String? group;
   @override
@@ -87,63 +96,27 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
     }
   }
 
-  Future<void> pick(PhotoSync sync) async {
+  Future<void> pick({bool camera = false}) async {
+    FocusScope.of(context).unfocus();
     setState(() => choosing = true);
-    var errorMessage = 'Не удалось открыть выбранный файл.';
+    var errorMessage = camera
+        ? 'Не удалось открыть камеру.'
+        : 'Не удалось открыть выбранный файл.';
     try {
-      final file = await openFile(
-        acceptedTypeGroups: [
-          const XTypeGroup(
-            label: 'Фото',
-            extensions: ['jpg', 'jpeg', 'png', 'webp'],
-            mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
-            uniformTypeIdentifiers: [
-              'public.jpeg',
-              'public.png',
-              'org.webmproject.webp',
-            ],
-          ),
-        ],
-      );
-      if (file == null || !mounted) return;
-      if (await file.length() > maxPhotoSize) {
-        throw const FormatException('Выберите фото до 10 МБ');
+      final page = camera
+          ? CameraPhotoPage(camera: widget.createCamera())
+          : null;
+      final bytes = page != null
+          ? await Navigator.push<Uint8List>(
+              context,
+              MaterialPageRoute(fullscreenDialog: true, builder: (_) => page),
+            )
+          : await _chooseFile();
+      if (bytes == null || !mounted) return;
+      final sync = ref.read(photoSyncProvider);
+      if (sync == null) {
+        throw const FormatException('Нет подключения. Фото не отправлено.');
       }
-      final bytes = await file.readAsBytes();
-      validatePhoto(bytes);
-      if (!mounted) return;
-      final preview = Image.memory(bytes, cacheWidth: 640, fit: BoxFit.contain);
-      var decoded = true;
-      await precacheImage(
-        preview.image,
-        context,
-        onError: (_, _) => decoded = false,
-      );
-      if (!decoded) {
-        throw const FormatException('Не удалось прочитать изображение.');
-      }
-      if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Отправить фото?'),
-          content: ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 320),
-            child: preview,
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Отправить'),
-            ),
-          ],
-        ),
-      );
-      if (ok != true || !mounted) return;
       errorMessage = 'Не удалось сохранить фото для отправки.';
       final id = await sync.enqueue(
         bytes,
@@ -164,6 +137,62 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
     }
   }
 
+  Future<Uint8List?> _chooseFile() async {
+    final file = await openFile(
+      acceptedTypeGroups: [
+        const XTypeGroup(
+          label: 'Фото',
+          extensions: ['jpg', 'jpeg', 'png', 'webp'],
+          mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
+          uniformTypeIdentifiers: [
+            'public.jpeg',
+            'public.png',
+            'org.webmproject.webp',
+          ],
+        ),
+      ],
+    );
+    if (file == null || !mounted) return null;
+    if (await file.length() > maxPhotoSize) {
+      throw const FormatException('Выберите фото до 10 МБ');
+    }
+    final bytes = await file.readAsBytes();
+    validatePhoto(bytes);
+    if (!mounted) return null;
+    final preview = Image.memory(bytes, cacheWidth: 640, fit: BoxFit.contain);
+    var decoded = true;
+    await precacheImage(
+      preview.image,
+      context,
+      onError: (_, _) => decoded = false,
+    );
+    if (!decoded) {
+      throw const FormatException('Не удалось прочитать изображение.');
+    }
+    if (!mounted) return null;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Отправить фото?'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 320),
+          child: preview,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Отправить'),
+          ),
+        ],
+      ),
+    );
+    return ok == true ? bytes : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final sync = ref.watch(photoSyncProvider);
@@ -173,7 +202,12 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
         IconButton(
           tooltip: 'Прикрепить фото',
           icon: const Icon(Icons.attach_file),
-          onPressed: sync == null || choosing ? null : () => pick(sync),
+          onPressed: sync == null || choosing ? null : () => pick(),
+        ),
+        IconButton(
+          tooltip: 'Сделать фото',
+          icon: const Icon(Icons.photo_camera_outlined),
+          onPressed: sync == null || choosing ? null : () => pick(camera: true),
         ),
         IconButton(
           tooltip: 'Записать кружочек',
