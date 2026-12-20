@@ -25,7 +25,7 @@ function browser({installed = true, permission = 'default'} = {}) {
     navigator: {userAgent: 'iPhone', standalone: installed, serviceWorker: {
       async register(url, opts) {
         events.push('register');
-        assert.equal(url.href, scope + 'call-worker.js?v=2');
+        assert.equal(url.href, scope + 'call-worker.js?v=3');
         assert.equal(opts.scope, scope);
         return {active: {scriptURL: url.href}, pushManager};
       }}}, isSecureContext: true, matchMedia: () => ({matches: false})};
@@ -72,4 +72,30 @@ test('background push displays a notification and tapping opens the installed ap
   windows.push({url: scope, focus() {seen.push('focused');}});
   handlers.notificationclick(event); await done;
   assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],['KitchenTable','Видеокружок'],['KitchenTable','Голосовое сообщение'],['KitchenTable','Файл'],scope,'focused']);
+});
+test('calls notify the visible PWA and clicking focuses it and rechecks the active call', async () => {
+  const handlers = {}, notices = [], events = [];
+  const page = {url: scope + 'index.html', visibilityState: 'visible',
+    async focus() {events.push('focus');}, postMessage(message) {events.push(message.type);}};
+  const self = {registration: {scope, async showNotification(title, options) {notices.push(options);}},
+    clients: {async matchAll() {return [{url: scope + '../other/'}, page];}, async openWindow() {assert.fail('duplicate window');}},
+    addEventListener(type, fn) {handlers[type] = fn;}};
+  vm.runInNewContext(script('call-worker.js'), {self, URL});
+  let done;
+  const event = {waitUntil(p) {done = p;}};
+  for (const voice of [true, false]) {
+    const payload = JSON.stringify({web_push: 8030, notification: {data: {type: 'call', voice, expiresAt: Date.now() + 40000}}});
+    handlers.push({...event, data: {text: () => payload}});
+    await done;
+    const notice = notices.at(-1);
+    assert.equal(notice.tag, 'kitchentable-call');
+    assert.match(notice.body, voice ? /голосовой/ : /видеозвонок/);
+    handlers.notificationclick({...event, notification:{...notice, close(){}}});
+    await done;
+    assert.deepEqual(events.splice(0), ['incoming-call','focus','incoming-call']);
+  }
+  handlers.push({...event, data: {text: () => JSON.stringify({web_push: 8030, notification: {data: {type: 'call', expiresAt: Date.now()-10000}}})}});
+  await done;
+  assert.match(notices.at(-1).body, /Пропущен/);
+  assert.deepEqual(events, []);
 });

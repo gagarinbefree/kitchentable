@@ -100,6 +100,19 @@ class VideoController extends ChangeNotifier {
     }
   }
 
+  bool _checking = false;
+  Future<void> checkIncoming() async {
+    if (_checking || !foreground || current != null || _wire == null) return;
+    _checking = true;
+    try {
+      await _wire.video('VideoReady', const []);
+    } catch (_) {
+      // On a cold start the authenticated listener will connect shortly.
+    } finally {
+      _checking = false;
+    }
+  }
+
   void openIncoming(String id, bool answer) {
     if (!answer) return;
     _answerId = id;
@@ -111,16 +124,19 @@ class VideoController extends ChangeNotifier {
     }
   }
 
-  void _begin(VideoSession call) {
+  void _begin(VideoSession call, {int? expiresAt}) {
     current = call;
     notice = null;
-    _limit(call, 45, 'Нет ответа');
+    final remaining = expiresAt == null
+        ? 45000
+        : (expiresAt - DateTime.now().millisecondsSinceEpoch).clamp(0, 45000);
+    _limit(call, Duration(milliseconds: remaining), 'Нет ответа');
     notifyListeners();
   }
 
-  void _limit(VideoSession call, int seconds, String message) {
+  void _limit(VideoSession call, Duration duration, String message) {
     call.deadline?.cancel();
-    call.deadline = Timer(Duration(seconds: seconds), () {
+    call.deadline = Timer(duration, () {
       if (current == call) unawaited(_finish(call, message, signal: true));
     });
   }
@@ -154,7 +170,7 @@ class VideoController extends ChangeNotifier {
 
   void _connecting(VideoSession call) {
     call.phase = VideoPhase.connecting;
-    _limit(call, 60, 'Не удалось установить связь');
+    _limit(call, const Duration(seconds: 60), 'Не удалось установить связь');
     notifyListeners();
   }
 
@@ -230,6 +246,7 @@ class VideoController extends ChangeNotifier {
             false,
             voice: event['voice'] == true,
           ),
+          expiresAt: expiry is int ? expiry : null,
         );
         if (_answerId == id &&
             (_answerDeadline?.isAfter(DateTime.now()) ?? false)) {
@@ -387,7 +404,7 @@ class VideoController extends ChangeNotifier {
         unawaited(_finish(call, 'Связь прервалась', signal: true));
       } else if (state ==
           RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
-        _limit(call, 12, 'Связь прервалась');
+        _limit(call, const Duration(seconds: 12), 'Связь прервалась');
       }
     };
     final media = call.capture = await navigator.mediaDevices.getUserMedia(

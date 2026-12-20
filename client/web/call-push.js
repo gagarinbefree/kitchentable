@@ -14,7 +14,7 @@
   }
 
   async function registration() {
-    const url = new URL('call-worker.js?v=2', scope);
+    const url = new URL('call-worker.js?v=3', scope);
     const reg = await navigator.serviceWorker.register(url, {scope: scope.href});
     if (reg.active?.scriptURL !== url.href) {
       const worker = reg.installing || reg.waiting;

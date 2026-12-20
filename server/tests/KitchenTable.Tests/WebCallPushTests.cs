@@ -19,6 +19,26 @@ public class WebCallPushTests
     public void Restricts_push_destinations(string endpoint, bool allowed) =>
         Assert.Equal(allowed, WebCallPush.Endpoint(endpoint) is not null);
 
+    [Theory, Trait("Category", "Unit")]
+    [InlineData(true, "голосовой звонок")]
+    [InlineData(false, "видеозвонок")]
+    public void Call_has_a_declarative_notification_with_an_in_scope_destination(bool voice, string label)
+    {
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(35);
+        using var json = JsonDocument.Parse(WebCallPush.CallPayload(voice, deadline));
+        var root = json.RootElement;
+        Assert.Equal(8030, root.GetProperty("web_push").GetInt32());
+        var notice = root.GetProperty("notification");
+        Assert.Equal("https://gagarinbefree.github.io/kitchentable/", notice.GetProperty("navigate").GetString());
+        Assert.Equal("KitchenTable", notice.GetProperty("title").GetString());
+        Assert.Contains(label, notice.GetProperty("body").GetString());
+        Assert.False(notice.GetProperty("silent").GetBoolean());
+        var data = notice.GetProperty("data");
+        Assert.Equal("call", data.GetProperty("type").GetString());
+        Assert.Equal(voice, data.GetProperty("voice").GetBoolean());
+        Assert.Equal(deadline.ToUnixTimeMilliseconds(), data.GetProperty("expiresAt").GetInt64());
+    }
+
     [Fact, Trait("Category", "Unit")]
     public void Authorization_is_signed_for_the_service_origin_and_reused()
     {

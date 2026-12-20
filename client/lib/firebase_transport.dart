@@ -124,6 +124,10 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     if (generation != _generation) return;
     _number = ownNumber;
     _database = FirebaseFirestore.instanceFor(app: app);
+    // Start ringing as soon as authenticated, even on a slow inbox sync.
+    _calls = FirebaseCalls(database, number, turnAccess)
+      ..onVideo = (event) => _onVideo?.call(event);
+    _calls!.start();
     final subscriber = database.collection('subscribers').doc('$number');
     await subscriber
         .collection('contacts')
@@ -157,9 +161,6 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           .snapshots()
           .listen(changed, onError: failed),
     );
-    _calls = FirebaseCalls(database, number, turnAccess)
-      ..onVideo = (event) => _onVideo?.call(event);
-    _calls!.start();
     unawaited(kIsWeb ? syncWebCalls() : registerAndroidCalls());
   }
 

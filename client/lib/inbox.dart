@@ -15,6 +15,7 @@ import 'settings.dart';
 import 'unread.dart';
 import 'video_calls.dart';
 import 'video_page.dart';
+import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 
 class InboxPage extends ConsumerStatefulWidget {
@@ -32,6 +33,11 @@ class InboxPage extends ConsumerStatefulWidget {
 class _InboxPageState extends ConsumerState<InboxPage> {
   late final AppLifecycleListener _lifecycle;
   late final VideoController _video;
+  late final VoidCallback _stopCallListener;
+
+  bool _visible(AppLifecycleState? state) =>
+      state == AppLifecycleState.resumed ||
+      (kIsWeb && state == AppLifecycleState.inactive);
   Route<void>? _callRoute;
 
   bool _ringing = false;
@@ -93,11 +99,17 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       });
     }
     _video = ref.read(videoProvider)
-      ..foreground =
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed
+      ..foreground = _visible(WidgetsBinding.instance.lifecycleState)
       ..addListener(_showVideo);
+    _stopCallListener = listenForWebCalls(_video.checkIncoming);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
+        if (kIsWeb && state != AppLifecycleState.detached) {
+          final wasVisible = _video.foreground;
+          _video.foreground = _visible(state);
+          if (!wasVisible && _video.foreground) _video.checkIncoming();
+          return;
+        }
         if (state == AppLifecycleState.paused ||
             state == AppLifecycleState.detached) {
           _video.foreground = false;
@@ -126,6 +138,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     if (_ringing) _androidVideo('stop');
     if (_callRoute != null) _androidVideo('keepScreenOn', false);
     _video.removeListener(_showVideo);
+    _stopCallListener();
     _lifecycle.dispose();
     super.dispose();
   }

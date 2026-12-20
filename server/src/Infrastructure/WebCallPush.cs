@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Text.Json;
 using System.Security.Cryptography;
 using Lib.Net.Http.WebPush;
 using Lib.Net.Http.WebPush.Authentication;
@@ -41,11 +42,32 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
     private readonly Lazy<WebPushAuthorization> signer = new(() =>
         new WebPushAuthorization(File.ReadAllText(config["WebPush:KeyFile"] ?? "/run/secrets/web-push.pem")));
 
-    public async Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false)
+    public Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false)
+    {
+        var type = file ? "file" : voice ? "voice" : video ? "roundVideo" : photo ? "photo" : "message";
+        return Deliver(registration, JsonSerializer.Serialize(new { type }), "messages", Math.Max(0, (int)remaining.TotalSeconds), ct);
+    }
+
+    public static string CallPayload(bool voice, DateTimeOffset deadline) => JsonSerializer.Serialize(new
+    {
+        web_push = 8030,
+        notification = new
+        {
+            title = "KitchenTable",
+            lang = "ru",
+            body = voice ? "Входящий голосовой звонок. Нажмите, чтобы ответить." : "Входящий видеозвонок. Нажмите, чтобы ответить.",
+            navigate = "https://gagarinbefree.github.io/kitchentable/",
+            tag = "kitchentable-call",
+            silent = false,
+            data = new { type = "call", voice, expiresAt = deadline.ToUnixTimeMilliseconds() }
+        }
+    });
+
+    private async Task<bool> Deliver(DocumentSnapshot registration, string payload, string topic, int ttl, CancellationToken ct)
     {
         if (!registration.TryGetValue<string>("p256dh", out var p256dh)
             || !registration.TryGetValue<string>("auth", out var auth)
-            || Endpoint(registration.GetValue<string>("endpoint")) is not { } endpoint) return;
+            || Endpoint(registration.GetValue<string>("endpoint")) is not { } endpoint) return false;
         using var http = clients.CreateClient("web-push");
 
         var service = new PushServiceClient(http) { AutoRetryAfter = false, DefaultAuthentication = signer.Value.Authentication };
@@ -54,20 +76,21 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
             Endpoint = endpoint.AbsoluteUri,
             Keys = new Dictionary<string, string> { { "auth", auth }, { "p256dh", p256dh } }
         };
-        var message = new PushMessage(file ? "{\"type\":\"file\"}" : voice ? "{\"type\":\"voice\"}" : video ? "{\"type\":\"roundVideo\"}" : photo ? "{\"type\":\"photo\"}" : "{\"type\":\"message\"}")
+        var message = new PushMessage(payload)
         {
-            TimeToLive = Math.Max(0, (int)remaining.TotalSeconds),
+            TimeToLive = ttl,
             // APNs validates the Base64URL encoding of the coalescing topic.
-            Topic = Base64UrlEncoder.Encode("messages"),
+            Topic = Base64UrlEncoder.Encode(topic),
             Urgency = PushMessageUrgency.High
         };
-        try { await service.RequestPushMessageDeliveryAsync(subscription, message, ct); }
+        try { await service.RequestPushMessageDeliveryAsync(subscription, message, ct); return true; }
         catch (PushServiceClientException e) when (e.StatusCode is HttpStatusCode.Gone or HttpStatusCode.NotFound)
         {
             try { await registration.Reference.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
             catch (Grpc.Core.RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.FailedPrecondition) { }
         }
         catch (CryptographicException) { /* Malformed subscriber key. A later registration can replace it. */ }
+        return false;
     }
 
     public static Uri? Endpoint(string value)
@@ -82,26 +105,37 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
         return allowed ? uri : null;
     }
 
-    public async Task Send(DocumentReference device, DocumentReference marker, DateTimeOffset deadline, CancellationToken ct)
+    public async Task Send(DocumentReference device, DocumentReference marker, DateTimeOffset deadline, CancellationToken ct, bool voice = false)
     {
         var registration = await device.GetSnapshotAsync(ct);
         if (!registration.Exists || Endpoint(registration.GetValue<string>("endpoint")) is not { } endpoint) return;
         if ((await marker.GetSnapshotAsync(ct)).Exists) return;
         var ttl = (int)Math.Ceiling((deadline - DateTimeOffset.UtcNow).TotalSeconds);
         if (ttl <= 0) return;
-        // A payload-free push only signals an incoming call. The authenticated app resolves who is calling.
+        if (registration.ContainsField("p256dh") && registration.ContainsField("auth"))
+        {
+            if (!await Deliver(registration, CallPayload(voice, deadline), "calls", Math.Min(45, ttl), ct)) return;
+        }
+        else if (!await SendLegacy(registration, endpoint, ttl, ct)) return;
+        await marker.SetAsync(new Dictionary<string, object> { ["sentAt"] = FieldValue.ServerTimestamp }, cancellationToken: ct);
+    }
+
+    // Installations registered before message push have an endpoint but no payload keys.
+    private async Task<bool> SendLegacy(DocumentSnapshot registration, Uri endpoint, int ttl, CancellationToken ct)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = new ByteArrayContent([]) };
         request.Headers.TryAddWithoutValidation("Authorization", signer.Value.For(endpoint.GetLeftPart(UriPartial.Authority)));
         request.Headers.Add("TTL", Math.Min(45, ttl).ToString(CultureInfo.InvariantCulture));
         request.Headers.Add("Urgency", "high");
-        using var response = await clients.CreateClient("web-push").SendAsync(request, ct);
+        using var http = clients.CreateClient("web-push");
+        using var response = await http.SendAsync(request, ct);
         if (response.StatusCode is HttpStatusCode.Gone or HttpStatusCode.NotFound)
         {
-            try { await device.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
+            try { await registration.Reference.DeleteAsync(Precondition.LastUpdated(registration.UpdateTime!.Value), ct); }
             catch (Grpc.Core.RpcException error) when (error.StatusCode == Grpc.Core.StatusCode.FailedPrecondition) { }
-            return;
+            return false;
         }
         response.EnsureSuccessStatusCode();
-        await marker.SetAsync(new Dictionary<string, object> { ["sentAt"] = FieldValue.ServerTimestamp }, cancellationToken: ct);
+        return true;
     }
 }

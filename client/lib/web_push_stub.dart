@@ -7,3 +7,5 @@ class WebCallSettings extends StatelessWidget {
 }
 
 Future<void> syncWebCalls() async {}
+
+VoidCallback listenForWebCalls(VoidCallback onCall) => () {};

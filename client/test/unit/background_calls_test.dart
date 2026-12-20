@@ -14,6 +14,54 @@ class BackgroundWire implements VideoWire {
 }
 
 void main() {
+  for (final voice in [true, false]) {
+    test(
+      'push wake checks the current call without answering (voice=$voice)',
+      () async {
+        final wire = BackgroundWire();
+        final controller = VideoController(wire)..foreground = false;
+        addTearDown(controller.dispose);
+        await controller.checkIncoming();
+        expect(wire.sent, isEmpty);
+        controller.foreground = true;
+        await Future.wait([
+          controller.checkIncoming(),
+          controller.checkIncoming(),
+        ]);
+        expect(controller.current, isNull);
+        wire.onVideo!({
+          'id': 'live',
+          'kind': 'ring',
+          'peer': 2,
+          'voice': voice,
+        });
+        await controller.checkIncoming();
+        expect(controller.current?.phase, VideoPhase.incoming);
+        expect(controller.current?.voice, voice);
+        expect(wire.sent, ['VideoReady']);
+      },
+    );
+  }
+
+  testWidgets('a late wake only shows the remaining ringing time', (
+    tester,
+  ) async {
+    final wire = BackgroundWire();
+    final controller = VideoController(wire);
+    addTearDown(controller.dispose);
+    wire.onVideo!({
+      'id': 'late',
+      'kind': 'ring',
+      'peer': 2,
+      'expiresAt': DateTime.now()
+          .add(const Duration(seconds: 3))
+          .millisecondsSinceEpoch,
+    });
+    expect(controller.current?.phase, VideoPhase.incoming);
+    await tester.pump(const Duration(seconds: 4));
+    expect(controller.current, isNull);
+  });
+
   test(
     'a background invitation waits for resume without declining the caller',
     () {

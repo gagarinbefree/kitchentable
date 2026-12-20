@@ -65,6 +65,7 @@ public class MessagePushTests
 
     private sealed class CapturePush : HttpMessageHandler, IHttpClientFactory
     {
+        public string Topic { get; init; } = "messages";
         public int Requests { get; private set; }
         public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
@@ -74,12 +75,47 @@ public class MessagePushTests
             Assert.Contains("aes128gcm", request.Content!.Headers.ContentEncoding);
             var topic = request.Headers.GetValues("Topic").Single();
             Assert.InRange(topic.Length, 1, 32);
-            Assert.Equal("messages", System.Text.Encoding.UTF8.GetString(Base64UrlEncoder.DecodeBytes(topic)));
+            Assert.Equal(Topic, System.Text.Encoding.UTF8.GetString(Base64UrlEncoder.DecodeBytes(topic)));
+            if (Topic == "calls")
+            {
+                Assert.InRange(int.Parse(request.Headers.GetValues("TTL").Single()), 1, 45);
+                Assert.Equal("high", request.Headers.GetValues("Urgency").Single());
+            }
             var encrypted = await request.Content.ReadAsByteArrayAsync(ct);
             Assert.True(encrypted.Length > 86);
             Requests++;
             return new HttpResponseMessage(HttpStatusCode.Created);
         }
+    }
+
+    [Fact, Trait("Category", "MessagePushIntegration")]
+    public async Task Call_alert_is_encrypted_urgent_expires_and_is_sent_only_once()
+    {
+        var db = new FirestoreDbBuilder { ProjectId = "demo-kitchentable", EmulatorDetection = EmulatorDetection.EmulatorOnly }.Build();
+        var registration = db.Collection("testRegistrations").Document();
+        var marker = db.Collection("testCallMarkers").Document();
+        using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        using var signing = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var pem = Path.GetTempFileName();
+        try
+        {
+            await File.WriteAllTextAsync(pem, signing.ExportECPrivateKeyPem());
+            var capture = new CapturePush { Topic = "calls" };
+            var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { { "WebPush:KeyFile", pem } }).Build();
+            var service = new WebCallPush(capture, config);
+            var q = key.ExportParameters(false).Q;
+            await registration.SetAsync(new Dictionary<string, object> {
+                {"endpoint","https://web.push.apple.com/example"},
+                {"p256dh",Base64UrlEncoder.Encode((byte[])[4,..q.X!,..q.Y!])},{"auth",Base64UrlEncoder.Encode(RandomNumberGenerator.GetBytes(16))}
+            });
+            await service.Send(registration, marker, DateTimeOffset.UtcNow.AddSeconds(-1), default);
+            Assert.Equal(0, capture.Requests);
+            var deadline = DateTimeOffset.UtcNow.AddSeconds(40);
+            await service.Send(registration, marker, deadline, default);
+            await service.Send(registration, marker, deadline, default);
+            Assert.Equal(1, capture.Requests);
+        }
+        finally { File.Delete(pem); }
     }
 
     [Fact, Trait("Category", "MessagePushIntegration")]

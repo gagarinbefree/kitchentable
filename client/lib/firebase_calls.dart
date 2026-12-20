@@ -39,6 +39,7 @@ class FirebaseCalls {
     _slot = _ownSlot.snapshots(includeMetadataChanges: true).listen((snapshot) {
       // Local slot writes precede server permission checks for the new call.
       if (snapshot.metadata.hasPendingWrites) return;
+      if (kIsWeb && snapshot.metadata.isFromCache) return;
       final id = snapshot.data()?['id'];
       _slotWork = _slotWork
           .then((_) async {
@@ -75,8 +76,11 @@ class FirebaseCalls {
     if (_closed) return;
     _id = id;
     _nextIce = 0;
-    _call = _reference(id).snapshots().listen((snapshot) {
+    _call = _reference(id).snapshots(includeMetadataChanges: kIsWeb).listen((
+      snapshot,
+    ) {
       if (_closed || _id != id) return;
+      if (kIsWeb && snapshot.metadata.isFromCache) return;
       final data = snapshot.data();
       if (data == null || data['state'] == 'ended') {
         onVideo?.call({'id': id, 'kind': 'ended'});
@@ -182,7 +186,20 @@ class FirebaseCalls {
   }
 
   Future<Object?> video(String method, List<Object> args) async {
-    if (method == 'VideoReady') return null;
+    if (method == 'VideoReady') {
+      if (_closed || _outgoing != null || _id != null) return null;
+      // A suspended browser can resume before the realtime stream reconnects.
+      final slot = await _ownSlot
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 5));
+      final id = slot.data()?['id'];
+      if (id is String && !slot.metadata.hasPendingWrites) {
+        await (_slotWork = _slotWork.then((_) async {
+          if (!_closed && _outgoing == null && _id == null) await _watch(id);
+        }));
+      }
+      return null;
+    }
     final id = args.first as String;
     if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) {
       throw const FormatException('Invalid call');

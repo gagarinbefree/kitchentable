@@ -4,8 +4,24 @@ import 'dart:js_interop';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:web/web.dart' as web;
 
 import 'web_notification_settings.dart';
+
+VoidCallback listenForWebCalls(VoidCallback onCall) {
+  try {
+    final workers = web.window.navigator.serviceWorker;
+    final handler = ((web.MessageEvent event) {
+      final message = event.data.dartify();
+      if (message is Map && message['type'] == 'incoming-call') onCall();
+    }).toJS;
+    workers.addEventListener('message', handler);
+    return () => workers.removeEventListener('message', handler);
+  } catch (_) {
+    // Web Push can be unavailable outside a secure context.
+    return () {};
+  }
+}
 
 @JS('ktCallPush.availability')
 external JSString _permission();
