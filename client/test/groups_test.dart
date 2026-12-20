@@ -200,6 +200,35 @@ Future<void> open(
 }
 
 void main() {
+  testWidgets('a group joins service events and messages under one day', (
+    tester,
+  ) async {
+    final groups = MemoryGroups();
+    addTearDown(groups.changed.close);
+    await groups.create('g', 'Кухня', [100002], 'Я');
+    final today = DateUtils.dateOnly(DateTime.now());
+    final yesterday = DateTime(today.year, today.month, today.day - 1, 12);
+    await groups.send(groups.session('g'), 'a', 'Новое');
+    groups.posts.add((
+      id: 'joined', sender: 100002, author: 'Миша', body: 'Вступил',
+      joined: true, sentAt: Timestamp.fromDate(yesterday), replyTo: null,
+      photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
+    ));
+    await open(tester, groups);
+    await tester.tap(find.text('Кухня'));
+    await tester.pumpAndSettle();
+    expect(find.text('Сегодня'), findsOneWidget);
+    expect(find.text('Вчера'), findsOneWidget);
+    double y(String text) => tester.getCenter(find.text(text)).dy;
+    expect(y('Вчера'), lessThan(y('Вступил · Миша')));
+    expect(y('Вступил · Миша'), lessThan(y('Сегодня')));
+    expect(y('Сегодня'), lessThan(y('Новое')));
+    await groups.send(groups.session('g'), 'b', 'Ещё');
+    await tester.pumpAndSettle();
+    expect(find.text('Сегодня'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('long press mixes chats and groups and persists their order', (
     tester,
   ) async {

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'chat_history_list.dart';
 import 'link_draft.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
@@ -238,21 +239,18 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                               );
                             }
                             observe(entry, posts.first);
-                            return ListView.builder(
-                              reverse: true,
+                            return ChatHistoryList(
                               controller: scroll,
-                              padding: const EdgeInsets.all(16),
-                              itemCount:
-                                  posts.length +
-                                  (posts.length == limit ? 1 : 0),
+                              itemCount: posts.length,
+                              timeAt: (i) => posts[i].sentAt?.toDate(),
+                              earlier: posts.length == limit
+                                  ? TextButton(
+                                      onPressed: () =>
+                                          setState(() => limit += 40),
+                                      child: const Text('Ранние сообщения'),
+                                    )
+                                  : null,
                               itemBuilder: (_, i) {
-                                if (i == posts.length) {
-                                  return TextButton(
-                                    onPressed: () =>
-                                        setState(() => limit += 40),
-                                    child: const Text('Ранние сообщения'),
-                                  );
-                                }
                                 final post = posts[i];
                                 final mine = post.sender == number;
                                 final author =

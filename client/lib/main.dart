@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'chat_history_list.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
@@ -325,12 +326,11 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                 : status,
                           ),
                         )
-                      : ListView.builder(
+                      : ChatHistoryList(
                           key: _listKey,
                           controller: _scroll,
-                          reverse: true,
-                          padding: const EdgeInsets.all(16),
                           itemCount: entries.length,
+                          timeAt: (i) => entries[entries.length - 1 - i].time,
                           itemBuilder: (context, index) {
                             final entry = entries[entries.length - 1 - index];
                             if (entry is CallEntry) {
