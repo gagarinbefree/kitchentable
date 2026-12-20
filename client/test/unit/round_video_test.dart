@@ -20,7 +20,14 @@ class FakeRecorder implements RoundRecorder {
   int starts = 0;
   Completer<void>? starting;
   @override
-  Future<void> prepare() async {}
+  Future<void> prepare() async {
+    opens++;
+    closed = false;
+    if (denied) throw const FormatException('Нет доступа');
+  }
+
+  int opens = 0;
+  bool denied = false;
   @override
   Future<void> start() async {
     starts++;
@@ -251,6 +258,44 @@ void main() {
       expect(disk.files, isEmpty);
     },
   );
+
+  testWidgets('camera can retry after access fails without starting a clip', (
+    tester,
+  ) async {
+    final recorder = FakeRecorder()..denied = true;
+    await tester.pumpWidget(
+      MaterialApp(home: RoundRecording(recorder: recorder)),
+    );
+    await tester.pumpAndSettle();
+    expect(recorder.closed, isTrue);
+    recorder.denied = false;
+    await tester.tap(find.text('Повторить'));
+    await tester.pumpAndSettle();
+    expect(find.text('camera'), findsOneWidget);
+    expect(recorder.starts, 0);
+    expect(recorder.opens, 2);
+  });
+
+  testWidgets('idle camera reopens on resume and waits for manual start', (
+    tester,
+  ) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final recorder = FakeRecorder();
+    await tester.pumpWidget(
+      MaterialApp(home: RoundRecording(recorder: recorder)),
+    );
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    await tester.pumpAndSettle();
+    expect(recorder.closed, isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(recorder.opens, 2);
+    expect(find.text('Начать запись'), findsOneWidget);
+    expect(recorder.starts, 0);
+  });
 
   testWidgets('cancelling the camera preview never starts recording', (
     tester,

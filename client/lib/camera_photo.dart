@@ -1,64 +1,14 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'photo_validation.dart';
-import 'round_playback_io.dart'
-    if (dart.library.js_interop) 'round_playback_web.dart'
-    show discardCapture;
+import 'camera_io.dart' if (dart.library.js_interop) 'camera_web.dart';
 
-class StillCamera {
-  CameraController? _controller;
-  List<CameraDescription>? _lenses;
-
-  bool get canSwitch =>
-      _lenses!.any((c) => c.lensDirection == CameraLensDirection.front) &&
-      _lenses!.any((c) => c.lensDirection == CameraLensDirection.back);
-
-  Future<void> open({required bool front}) async {
-    final lenses = _lenses ??= await availableCameras();
-    if (lenses.isEmpty) {
-      _lenses = null;
-      throw const FormatException('Камера не найдена');
-    }
-    final direction = front
-        ? CameraLensDirection.front
-        : CameraLensDirection.back;
-    final lens = lenses.firstWhere(
-      (c) => c.lensDirection == direction,
-      orElse: () => lenses.first,
-    );
-    final controller = CameraController(
-      lens,
-      ResolutionPreset.veryHigh,
-      enableAudio: false,
-    );
-    _controller = controller;
-    await controller.initialize();
-  }
-
-  Widget preview() => CameraPreview(_controller!);
-
-  Future<Uint8List> capture() async {
-    final file = await _controller!.takePicture();
-    try {
-      if (await file.length() > maxPhotoSize) {
-        throw const FormatException('Снимок больше 10 МБ. Переснимите фото.');
-      }
-      return await file.readAsBytes();
-    } finally {
-      await discardCapture(file.path);
-    }
-  }
-
-  Future<void> close() async {
-    final controller = _controller;
-    _controller = null;
-    await controller?.dispose();
-  }
-}
+export 'camera_io.dart'
+    if (dart.library.js_interop) 'camera_web.dart'
+    show StillCamera;
 
 class CameraPhotoPage extends StatefulWidget {
   const CameraPhotoPage({required this.camera, super.key});

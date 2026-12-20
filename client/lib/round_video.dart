@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:camera/camera.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
@@ -11,24 +10,16 @@ import 'voice_audio.dart';
 import 'round_playback_io.dart'
     if (dart.library.js_interop) 'round_playback_web.dart';
 
+import 'round_recorder.dart';
+
+export 'round_recorder.dart';
+export 'camera_io.dart'
+    if (dart.library.js_interop) 'camera_web.dart'
+    show CameraRecorder;
+
 typedef RoundClip = ({Uint8List bytes, int seconds});
 String _clock(int seconds) =>
     '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
-
-void validateCapture(Uint8List bytes) {
-  // A stopped MediaRecorder can return only the WebM header.
-  if (bytes.length < 512) {
-    throw const FormatException('Нет видеокадров. Повторите запись.');
-  }
-}
-
-abstract interface class RoundRecorder {
-  Future<void> prepare();
-  Future<void> start();
-  Widget preview();
-  Future<Uint8List> stop();
-  Future<void> close();
-}
 
 class MicrophoneRecorder implements RoundRecorder {
   AudioRecorder? _recorder;
@@ -93,89 +84,6 @@ class MicrophoneRecorder implements RoundRecorder {
   }
 }
 
-class CameraRecorder implements RoundRecorder {
-  CameraController? _camera;
-  bool _closed = false;
-  Future<void>? _opening;
-  @override
-  Future<void> prepare() => _opening = _prepare();
-
-  Future<void> _prepare() async {
-    final cameras = await availableCameras();
-    if (_closed) return;
-    if (cameras.isEmpty) throw const FormatException('Камера не найдена');
-    final lens = cameras.firstWhere(
-      (c) => c.lensDirection == CameraLensDirection.front,
-      orElse: () => cameras.first,
-    );
-    final camera = CameraController(
-      lens,
-      ResolutionPreset.medium,
-      enableAudio: true,
-      videoBitrate: 750000,
-      audioBitrate: 64000,
-    );
-    _camera = camera;
-    await camera.initialize();
-  }
-
-  @override
-  Future<void> start() => _opening = _camera!.startVideoRecording();
-
-  @override
-  Widget preview() {
-    final camera = _camera!;
-    final size = camera.value.previewSize!;
-    final landscape = camera.value.deviceOrientation.name.startsWith(
-      'landscape',
-    );
-    return FittedBox(
-      fit: BoxFit.cover,
-      child: SizedBox(
-        width: landscape ? size.width : size.height,
-        height: landscape ? size.height : size.width,
-        child: CameraPreview(camera),
-      ),
-    );
-  }
-
-  @override
-  Future<Uint8List> stop() async {
-    final capture = await _camera!.stopVideoRecording();
-    try {
-      if (await capture.length() > maxPhotoSize) {
-        throw const FormatException('Видео больше 10 МБ. Запишите короче.');
-      }
-      final bytes = await capture.readAsBytes();
-      validateCapture(bytes);
-      return bytes;
-    } finally {
-      await discardCapture(capture.path);
-    }
-  }
-
-  @override
-  Future<void> close() async {
-    if (_closed) return;
-    _closed = true;
-    try {
-      await _opening;
-    } catch (_) {
-      /* Permission or device failure. */
-    }
-    final camera = _camera;
-    if (camera == null) return;
-    try {
-      if (camera.value.isRecordingVideo) {
-        final file = await camera.stopVideoRecording();
-        await discardCapture(file.path);
-      }
-    } finally {
-      await camera.dispose();
-    }
-  }
-}
-
 class RoundRecording extends StatefulWidget {
   const RoundRecording({required this.recorder, this.voice = false, super.key});
   final bool voice;
@@ -184,7 +92,7 @@ class RoundRecording extends StatefulWidget {
   State<RoundRecording> createState() => _RoundRecordingState();
 }
 
-enum _Phase { preparing, ready, starting, recording, stopping, done }
+enum _Phase { preparing, ready, starting, recording, stopping, suspended, done }
 
 class _RoundRecordingState extends State<RoundRecording>
     with WidgetsBindingObserver {
@@ -195,6 +103,7 @@ class _RoundRecordingState extends State<RoundRecording>
   String? failure;
   _Phase phase = _Phase.preparing;
   bool closed = false;
+  Future<void>? _releasing;
   bool get recording => phase == _Phase.recording;
   bool get stopping => phase == _Phase.stopping;
 
@@ -212,6 +121,19 @@ class _RoundRecordingState extends State<RoundRecording>
     } catch (e) {
       await _fail(e);
     }
+  }
+
+  Future<void> _reopen() async {
+    if (phase != _Phase.suspended && phase != _Phase.done) return;
+    setState(() {
+      phase = _Phase.preparing;
+      failure = null;
+      elapsed = 0;
+    });
+    await _releasing;
+    if (!mounted || phase != _Phase.preparing) return;
+    closed = false;
+    await _prepare();
   }
 
   Future<void> _start() async {
@@ -250,11 +172,12 @@ class _RoundRecordingState extends State<RoundRecording>
     timer?.cancel();
     if (closed) return;
     closed = true;
-    try {
-      await widget.recorder.close();
-    } catch (_) {
-      /* Device already closed. */
-    }
+    // On resume, wait until the previous device is fully released.
+    _releasing = Future<void>.sync(widget.recorder.close)
+        .catchError((Object _) {
+          // The OS may already have released it.
+        });
+    await _releasing;
   }
 
   Future<void> _finish() async {
@@ -279,6 +202,21 @@ class _RoundRecordingState extends State<RoundRecording>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!widget.voice &&
+        phase == _Phase.suspended &&
+        state == AppLifecycleState.resumed) {
+      _reopen();
+      return;
+    }
+    if (!widget.voice &&
+        phase == _Phase.ready &&
+        (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.paused ||
+            state == AppLifecycleState.hidden)) {
+      setState(() => phase = _Phase.suspended);
+      _close();
+      return;
+    }
     if ((state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused ||
             (recording && state == AppLifecycleState.inactive)) &&
@@ -358,6 +296,11 @@ class _RoundRecordingState extends State<RoundRecording>
                     onPressed: () => Navigator.pop(context),
                     child: const Text('Отмена'),
                   ),
+                  if (failure != null && !widget.voice)
+                    FilledButton(
+                      onPressed: _reopen,
+                      child: const Text('Повторить'),
+                    ),
                   if (ready)
                     FilledButton.icon(
                       onPressed: _start,

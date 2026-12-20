@@ -14,7 +14,7 @@ final png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aE7sAAAAASUVORK5CYII=',
 );
 
-class TestLens implements StillCamera {
+class TestLens extends StillCamera {
   bool active = false;
   bool denied = false;
   Uint8List bytes = png;
