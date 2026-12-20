@@ -2,6 +2,31 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
+
+class ChatDateChip extends StatelessWidget {
+  const ChatDateChip(this.label, {super.key});
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final fill = theme.extension<ChatBubbleTheme>()?.dateChip;
+    final ink = fill == null ? theme.colorScheme.onSurface : readableInk(fill);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: ShapeDecoration(
+        shape: const StadiumBorder(),
+        color: fill ?? ink.withValues(alpha: .13),
+      ),
+      child: Text(
+        label,
+        style: theme.textTheme.labelMedium?.copyWith(color: ink),
+      ),
+    );
+  }
+}
+
 String chatDayLabel(DateTime day, DateTime today) {
   if (DateUtils.isSameDay(day, today)) return 'Сегодня';
   if (DateUtils.isSameDay(
@@ -84,8 +109,6 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final ink = theme.colorScheme.onSurface;
     return ListView.builder(
       controller: widget.controller,
       reverse: true,
@@ -105,20 +128,7 @@ class _ChatHistoryListState extends State<ChatHistoryList> {
                 padding: const EdgeInsets.only(top: 4, bottom: 12),
                 child: Semantics(
                   header: true,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: ShapeDecoration(
-                      shape: const StadiumBorder(),
-                      color: ink.withValues(alpha: .13),
-                    ),
-                    child: Text(
-                      chatDayLabel(time, _today),
-                      style: theme.textTheme.labelMedium?.copyWith(color: ink),
-                    ),
-                  ),
+                  child: ChatDateChip(chatDayLabel(time, _today)),
                 ),
               ),
             widget.itemBuilder(context, index),

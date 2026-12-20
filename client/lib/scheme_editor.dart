@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'chat_history_list.dart';
 import 'message_bubble.dart';
 import 'room_transport.dart';
 import 'spectrum_theme.dart';
@@ -178,7 +179,16 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                   ),
                   const SizedBox(height: 8),
                   Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
+                      if (role == SchemeRole.dateChip)
+                        ChoiceChip(
+                          label: const Text('Авто'),
+                          selected: !colors.containsKey(role),
+                          onSelected: (_) => setState(
+                            () => colors = {...colors}..remove(role),
+                          ),
+                        ),
                       for (final (color, label) in palette.swatches)
                         Semantics(
                           selected: colors[role] == color,
@@ -302,7 +312,16 @@ class _Preview extends StatelessWidget {
                 target(SchemeRole.badge, Badge.count(count: 3)),
               ],
             ),
-            const SizedBox(height: 8),
+            target(
+              SchemeRole.dateChip,
+              ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: const Center(
+                  heightFactor: 1.4,
+                  child: ChatDateChip('Сегодня'),
+                ),
+              ),
+            ),
             target(
               SchemeRole.incoming,
               MessageBubble(

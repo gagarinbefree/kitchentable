@@ -113,7 +113,12 @@ ThemeData customTheme(UserScheme custom) {
     primaryTextTheme: base.primaryTextTheme.apply(
       fontFamily: custom.font.family,
     ),
-    extensions: [IncomingBubbleTheme(colors[SchemeRole.incoming]!)],
+    extensions: [
+      ChatBubbleTheme(
+        incoming: colors[SchemeRole.incoming]!,
+        dateChip: colors[SchemeRole.dateChip],
+      ),
+    ],
     appBarTheme: base.appBarTheme.copyWith(
       backgroundColor: bg,
       foregroundColor: ink,

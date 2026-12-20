@@ -22,13 +22,16 @@ void main() {
         expect(palette.colors, hasLength(15));
         expect(palette.colors.toSet(), hasLength(15));
         for (final light in [false, true]) {
-          final original = presetColors(light);
+          final original = {
+            ...presetColors(light),
+            SchemeRole.dateChip: zx.colors[7],
+          };
           final changed = zx.remap(original, palette);
           expect(changed.values.every(palette.colors.contains), isTrue);
           expect(palette.remap(changed, zx), original);
         }
         final fills = randomPalette(random, palette);
-        expect(fills.values.toSet(), hasLength(5));
+        expect(fills.values.toSet(), hasLength(SchemeRole.values.length));
         expect(fills.values.every(palette.colors.contains), isTrue);
         final custom = UserScheme(
           fills,
@@ -114,7 +117,7 @@ void main() {
     final random = Random(123);
     for (var i = 0; i < 50; i++) {
       final palette = randomPalette(random);
-      expect(palette.values.toSet(), hasLength(5));
+      expect(palette.values.toSet(), hasLength(SchemeRole.values.length));
       expect(
         palette.values.every(SchemePalette.zxSpectrum.colors.contains),
         isTrue,
@@ -140,6 +143,62 @@ void main() {
       expect(restored.colors, original.colors);
       expect(restored.font.family, 'ZX Spectrum-7');
     }
+  });
+
+  testWidgets('date chip preview selects its own color, persists and resets', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 680);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final prefs = MemoryPreferences();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [themePreferencesProvider.overrideWithValue(prefs)],
+        child: const MyApp(home: SettingsPage()),
+      ),
+    );
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    final today = find.text('Сегодня');
+    final target = find
+        .ancestor(of: today, matching: find.byType(GestureDetector))
+        .first;
+    Color? fill() {
+      final chip = find
+          .ancestor(of: today, matching: find.byType(Container))
+          .first;
+      final decoration = tester.widget<Container>(chip).decoration;
+      return (decoration as ShapeDecoration).color;
+    }
+
+    Color? ink() => tester.widget<Text>(find.text('Сегодня')).style?.color;
+    await tap(find.text('Создать схему'));
+    final original = fill();
+    await tap(target);
+    expect(find.text('Плашки дат'), findsOneWidget);
+    await tap(find.byTooltip('Ярко-жёлтый'));
+    expect(fill(), const Color(0xffffff00));
+    expect(ink(), Colors.black);
+    await tap(find.byTooltip('Синий'));
+    expect(fill(), const Color(0xff0000cd));
+    expect(ink(), Colors.white);
+    await tap(find.text('Сохранить и применить'));
+    final saved = (await readAppearance(prefs)).current!;
+    expect(saved.colors[SchemeRole.background], Colors.black);
+    expect(saved.colors[SchemeRole.dateChip], const Color(0xff0000cd));
+    await tap(find.byTooltip('Редактировать схему'));
+    expect(fill(), const Color(0xff0000cd));
+    await tap(find.text('Элемент'));
+    await tap(find.text('Плашки дат').last);
+    await tap(find.text('Авто'));
+    expect(fill(), original);
+    await tap(find.text('Сохранить и применить'));
+    expect((await readAppearance(prefs)).current!.colors, presetColors(false));
   });
 
   testWidgets(
@@ -198,11 +257,12 @@ void main() {
       final fills = {
         previewTheme.colorScheme.surface,
         previewTheme.colorScheme.primaryContainer,
-        previewTheme.extension<IncomingBubbleTheme>()!.fill,
+        previewTheme.extension<ChatBubbleTheme>()!.incoming,
+        previewTheme.extension<ChatBubbleTheme>()!.dateChip,
         previewTheme.filledButtonTheme.style!.backgroundColor!.resolve({}),
         previewTheme.badgeTheme.backgroundColor,
       };
-      expect(fills, hasLength(5));
+      expect(fills, hasLength(SchemeRole.values.length));
       final palette = SchemePalette.values.singleWhere(
         (p) => find.text(p.label).evaluate().isNotEmpty,
       );

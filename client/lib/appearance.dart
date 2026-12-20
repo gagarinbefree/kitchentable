@@ -33,7 +33,8 @@ enum SchemeRole {
   outgoing('Свои сообщения'),
   incoming('Входящие сообщения'),
   button('Кнопки'),
-  badge('Непрочитанные');
+  badge('Непрочитанные'),
+  dateChip('Плашки дат');
 
   const SchemeRole(this.label);
   final String label;
@@ -95,6 +96,10 @@ class UserScheme {
       final allowed = palette.colors;
       final colors = <SchemeRole, Color>{};
       for (final role in SchemeRole.values) {
+        // A missing date color keeps the automatic tint, including older themes.
+        if (role == SchemeRole.dateChip && !values.containsKey(role.name)) {
+          continue;
+        }
         final value = values[role.name];
         if (value is! int || !allowed.contains(Color(value))) return null;
         colors[role] = Color(value);
@@ -194,14 +199,19 @@ class AppearanceController extends Notifier<Appearance> {
       _update((a) => Appearance(active: a.preset, preset: a.preset));
 }
 
-// Incoming chat bubbles have a separate fill from menus and dialogs.
-class IncomingBubbleTheme extends ThemeExtension<IncomingBubbleTheme> {
-  const IncomingBubbleTheme(this.fill);
-  final Color fill;
+class ChatBubbleTheme extends ThemeExtension<ChatBubbleTheme> {
+  const ChatBubbleTheme({required this.incoming, this.dateChip});
+  final Color incoming;
+  final Color? dateChip;
   @override
-  IncomingBubbleTheme copyWith({Color? fill}) =>
-      IncomingBubbleTheme(fill ?? this.fill);
+  ChatBubbleTheme copyWith({Color? incoming, Color? dateChip}) =>
+      ChatBubbleTheme(
+        incoming: incoming ?? this.incoming,
+        dateChip: dateChip ?? this.dateChip,
+      );
   @override
-  IncomingBubbleTheme lerp(IncomingBubbleTheme? other, double t) =>
-      IncomingBubbleTheme(Color.lerp(fill, other?.fill ?? fill, t)!);
+  ChatBubbleTheme lerp(ChatBubbleTheme? other, double t) => ChatBubbleTheme(
+    incoming: Color.lerp(incoming, other?.incoming ?? incoming, t)!,
+    dateChip: t < .5 ? dateChip : other?.dateChip,
+  );
 }

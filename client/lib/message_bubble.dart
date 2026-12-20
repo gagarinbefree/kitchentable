@@ -159,7 +159,7 @@ class MessageBubble extends StatelessWidget {
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
     final isPhoto = photoId != null && voiceSeconds == null && file == null;
-    final incoming = Theme.of(context).extension<IncomingBubbleTheme>()?.fill;
+    final incoming = Theme.of(context).extension<ChatBubbleTheme>()?.incoming;
     final ink = isPhoto
         ? colors.onSurface
         : mine
