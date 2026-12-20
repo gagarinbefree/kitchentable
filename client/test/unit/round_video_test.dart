@@ -17,8 +17,16 @@ import '../photo_transfer_test.dart' show MemoryPhotos;
 
 class FakeRecorder implements RoundRecorder {
   bool closed = false;
+  int starts = 0;
+  Completer<void>? starting;
   @override
-  Future<void> start() async {}
+  Future<void> prepare() async {}
+  @override
+  Future<void> start() async {
+    starts++;
+    await starting?.future;
+  }
+
   @override
   Widget preview() => const Text('camera');
   @override
@@ -172,6 +180,13 @@ void main() {
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
       expect(find.text('camera'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 35));
+      expect(recorder.starts, 0);
+      expect(find.byTooltip('Остановить запись'), findsNothing);
+      expect(find.text('0:00 / 0:30'), findsOneWidget);
+      await tester.tap(find.text('Начать запись'));
+      await tester.pump();
+      expect(recorder.starts, 1);
       expect(find.textContaining('/ 0:30'), findsOneWidget);
       await tester.pump(Duration(seconds: cancel ? 2 : 29));
       expect(recorder.closed, isFalse);
@@ -237,6 +252,42 @@ void main() {
     },
   );
 
+  testWidgets('cancelling the camera preview never starts recording', (
+    tester,
+  ) async {
+    final recorder = FakeRecorder();
+    await tester.pumpWidget(
+      MaterialApp(home: RoundRecording(recorder: recorder)),
+    );
+    await tester.pump();
+    expect(find.text('camera'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
+    expect(recorder.starts, 0);
+    expect(recorder.closed, isTrue);
+  });
+
+  testWidgets('rapid presses start once and the timer waits for the device', (
+    tester,
+  ) async {
+    final recorder = FakeRecorder()..starting = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(home: RoundRecording(recorder: recorder)),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Начать запись'));
+    await tester.tap(find.text('Начать запись'));
+    await tester.pump(const Duration(seconds: 5));
+    expect(recorder.starts, 1);
+    expect(find.byTooltip('Остановить запись'), findsNothing);
+    recorder.starting!.complete();
+    await tester.pump();
+    expect(find.textContaining('0:00 / 0:30'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('0:01 / 0:30'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'going to background releases camera and discards the recording',
     (tester) async {
@@ -246,6 +297,8 @@ void main() {
       );
       await tester.pump();
       expect(find.text('camera'), findsOneWidget);
+      await tester.tap(find.text('Начать запись'));
+      await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pump();
       expect(recorder.closed, isTrue);

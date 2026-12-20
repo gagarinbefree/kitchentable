@@ -19,8 +19,14 @@ import 'round_video_test.dart' show BufferingPlayback;
 
 class TestMic implements RoundRecorder {
   bool closed = false;
+  int starts = 0;
   @override
-  Future<void> start() async {}
+  Future<void> prepare() async {}
+  @override
+  Future<void> start() async {
+    starts++;
+  }
+
   @override
   Widget preview() => const Icon(Icons.mic);
   @override
@@ -135,6 +141,13 @@ void main() {
       for (final cancel in [true, false]) {
         await tester.tap(find.text('open'));
         await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 65));
+        expect(mic.starts, 0);
+        expect(find.text('0:00 / 1:00'), findsOneWidget);
+        expect(find.byTooltip('Остановить запись'), findsNothing);
+        await tester.tap(find.text('Начать запись'));
+        await tester.pump();
+        expect(mic.starts, 1);
         expect(find.textContaining('/ 1:00'), findsOneWidget);
         await tester.pump(const Duration(seconds: 59));
         expect(mic.closed, isFalse);
