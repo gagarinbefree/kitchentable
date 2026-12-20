@@ -7,6 +7,7 @@ import 'chat.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'inbox.dart';
+import 'inbox_list.dart';
 import 'link_draft.dart';
 import 'message_bubble.dart';
 import 'photo_widgets.dart';
@@ -25,6 +26,7 @@ Future<void> main() async {
   final appearance = await readAppearance(prefs);
   final profilePrefs = openProfilePreferences();
   final names = await readProfileNames(profilePrefs);
+  final order = await readInboxOrder(profilePrefs);
   final unread = await loadUnread(prefs);
   runApp(
     ProviderScope(
@@ -35,6 +37,7 @@ Future<void> main() async {
         initialAppearanceProvider.overrideWithValue(appearance),
         profilePreferencesProvider.overrideWithValue(profilePrefs),
         initialProfileNamesProvider.overrideWithValue(names),
+        initialInboxOrderProvider.overrideWithValue(order),
       ],
       child: const MyApp(),
     ),

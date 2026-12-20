@@ -10,6 +10,7 @@ import 'profiles.dart';
 import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
+import 'inbox_list.dart';
 import 'group_pages.dart';
 import 'settings.dart';
 import 'unread.dart';
@@ -275,63 +276,62 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   child: const Text('Не удалось загрузить группы · Повторить'),
                 ),
               Expanded(
-                child: inbox.contacts.isEmpty && groups.isEmpty
-                    ? const Center(child: Text('Пока нет абонентов'))
-                    : ListView.builder(
-                        itemCount: groups.length + inbox.contacts.length,
-                        itemBuilder: (_, index) {
-                          if (index < groups.length) {
-                            final group = groups[index];
-                            return GroupTile(group, key: ValueKey(group.id));
-                          }
-                          final peer = inbox.contacts[index - groups.length];
-                          final preview = previews[peer];
-                          return ListTile(
-                            contentPadding: const EdgeInsetsDirectional.only(
-                              start: 16,
-                            ),
-                            leading: const Icon(Icons.person_outline),
-                            title: Text(
-                              names[peer] ?? 'Абонент $peer',
+                child: InboxList(
+                  ids: [
+                    for (final group in groups) 'group:${group.id}',
+                    for (final peer in inbox.contacts) 'chat:$peer',
+                  ],
+                  itemBuilder: (_, index) {
+                    if (index < groups.length) {
+                      final group = groups[index];
+                      return GroupTile(group, key: ValueKey(group.id));
+                    }
+                    final peer = inbox.contacts[index - groups.length];
+                    final preview = previews[peer];
+                    return ListTile(
+                      contentPadding: const EdgeInsetsDirectional.only(
+                        start: 16,
+                      ),
+                      leading: const Icon(Icons.person_outline),
+                      title: Text(
+                        names[peer] ?? 'Абонент $peer',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ListenableBuilder(
+                            listenable: unread,
+                            builder: (context, _) {
+                              final count = unread.countFor(peer);
+                              return count == 0
+                                  ? const SizedBox.shrink()
+                                  : Semantics(
+                                      label: 'Непрочитанных сообщений: $count',
+                                      excludeSemantics: true,
+                                      child: Badge.count(count: count),
+                                    );
+                            },
+                          ),
+                          IconButton(
+                            tooltip: 'Редактировать имя абонента $peer',
+                            icon: const Icon(Icons.more_vert),
+                            onPressed: () => _edit(ProfileEditor(number: peer)),
+                          ),
+                        ],
+                      ),
+                      subtitle: preview == null
+                          ? null
+                          : Text(
+                              preview,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                ListenableBuilder(
-                                  listenable: unread,
-                                  builder: (context, _) {
-                                    final count = unread.countFor(peer);
-                                    return count == 0
-                                        ? const SizedBox.shrink()
-                                        : Semantics(
-                                            label:
-                                                'Непрочитанных сообщений: $count',
-                                            excludeSemantics: true,
-                                            child: Badge.count(count: count),
-                                          );
-                                  },
-                                ),
-                                IconButton(
-                                  tooltip: 'Редактировать имя абонента $peer',
-                                  icon: const Icon(Icons.more_vert),
-                                  onPressed: () =>
-                                      _edit(ProfileEditor(number: peer)),
-                                ),
-                              ],
-                            ),
-                            subtitle: preview == null
-                                ? null
-                                : Text(
-                                    preview,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                            onTap: () => _open(peer),
-                          );
-                        },
-                      ),
+                      onTap: () => _open(peer),
+                    );
+                  },
+                ),
               ),
             ],
           ),

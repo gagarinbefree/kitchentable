@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
+import 'package:kitchentable/inbox_list.dart';
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/profiles.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/device_preferences.dart';
 import 'support/direct_fake.dart';
 
 class MemoryGroups implements GroupStore {
@@ -168,13 +170,23 @@ class RetryingReadGroups extends MemoryGroups {
   }
 }
 
-Future<void> open(WidgetTester tester, MemoryGroups groups) async {
+Future<void> open(
+  WidgetTester tester,
+  MemoryGroups groups, {
+  DevicePreferences? prefs,
+  DirectFake? direct,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         directTransportProvider.overrideWithValue(
-          DirectFake()..peers.addAll([100002, 100003]),
+          direct ?? (DirectFake()..peers.addAll([100002, 100003])),
         ),
+        if (prefs != null) profilePreferencesProvider.overrideWithValue(prefs),
+        if (prefs != null)
+          initialInboxOrderProvider.overrideWithValue(
+            await readInboxOrder(prefs),
+          ),
         groupStoreProvider.overrideWithValue(groups),
         initialProfileNamesProvider.overrideWithValue({
           null: 'Я',
@@ -188,6 +200,69 @@ Future<void> open(WidgetTester tester, MemoryGroups groups) async {
 }
 
 void main() {
+  testWidgets('long press mixes chats and groups and persists their order', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final prefs = DevicePreferences();
+    final groups = MemoryGroups();
+    addTearDown(groups.changed.close);
+    final direct = DirectFake()..peers.addAll([100002, 100003]);
+    await groups.create('100002', 'Кухня', [100002], 'Я');
+    await groups.create('friends', 'Друзья', [100002], 'Я');
+    await open(tester, groups, prefs: prefs, direct: direct);
+
+    void expectOrder(List<String> labels) {
+      final positions = labels
+          .map((label) => tester.getCenter(find.text(label)).dy)
+          .toList();
+      expect(positions, orderedEquals([...positions]..sort()));
+    }
+
+    Future<void> move(String from, String to) async {
+      Rect tile(String label) => tester.getRect(
+        find.ancestor(of: find.text(label), matching: find.byType(ListTile)),
+      );
+      final start = tile(from);
+      final end = tile(to);
+      final delta = start.top < end.top
+          ? end.bottom - start.bottom
+          : end.top - start.top;
+      final gesture = await tester.startGesture(start.center);
+      await tester.pump(const Duration(milliseconds: 650));
+      for (var step = 0; step < 12; step++) {
+        await gesture.moveBy(Offset(0, delta / 12));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    expectOrder(['Кухня', 'Друзья', 'Миша', 'Абонент 100003']);
+    await move('Миша', 'Кухня');
+    expectOrder(['Миша', 'Кухня', 'Друзья', 'Абонент 100003']);
+    await move('Кухня', 'Абонент 100003');
+    expectOrder(['Миша', 'Друзья', 'Абонент 100003', 'Кухня']);
+    await groups.rename('friends', 'Семья');
+    await tester.pumpAndSettle();
+    expectOrder(['Миша', 'Семья', 'Абонент 100003', 'Кухня']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await open(tester, groups, prefs: prefs, direct: direct);
+    expectOrder(['Миша', 'Семья', 'Абонент 100003', 'Кухня']);
+    await direct.hideContact(100003);
+    direct.peers.add(100004);
+    direct.changed();
+    await tester.pumpAndSettle();
+    expect(find.text('Абонент 100003'), findsNothing);
+    expectOrder(['Миша', 'Семья', 'Кухня', 'Абонент 100004']);
+    await tester.tap(find.text('Миша'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Видеозвонок'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('inbox menus align with the profile on a phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
