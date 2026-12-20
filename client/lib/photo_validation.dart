@@ -5,7 +5,7 @@ import 'package:image_size_getter/image_size_getter.dart';
 const maxRoundSeconds = 30;
 const maxPhotoSize = 10 * 1024 * 1024;
 
-void validatePhoto(Uint8List bytes) {
+String validatePhoto(Uint8List bytes) {
   if (bytes.length > maxPhotoSize) {
     throw const FormatException('Выберите фото до 10 МБ');
   }
@@ -42,4 +42,7 @@ void validatePhoto(Uint8List bytes) {
   if (size.width > 64000000 ~/ height) {
     throw const FormatException('Слишком большое разрешение фото');
   }
+  if (decoder is JpegDecoder) return 'jpg';
+  if (decoder is PngDecoder) return 'png';
+  return 'webp';
 }

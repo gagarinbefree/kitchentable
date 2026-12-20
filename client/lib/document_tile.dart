@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +5,7 @@ import 'chat_file.dart';
 import 'open_document_io.dart'
     if (dart.library.js_interop) 'open_document_web.dart';
 import 'photo_transfer.dart';
+import 'save_attachment_button.dart';
 
 class DocumentTile extends ConsumerWidget {
   const DocumentTile(
@@ -100,11 +100,11 @@ class DocumentTile extends ConsumerWidget {
                 ),
               ),
               if (ready)
-                Icon(
-                  kIsWeb ? Icons.download : Icons.open_in_new,
-                  size: 20,
+                SaveAttachmentButton(
+                  tooltip: 'Сохранить файл',
                   color: ink,
-                  semanticLabel: kIsWeb ? 'Скачать файл' : 'Открыть файл',
+                  save: () =>
+                      saveDocument(ref.read(photoStorageProvider), id, file),
                 ),
             ],
           ),

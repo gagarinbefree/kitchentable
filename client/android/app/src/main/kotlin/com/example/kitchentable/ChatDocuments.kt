@@ -89,10 +89,14 @@ class DocumentPicker(private val activity: Activity) {
     }
 }
 
-fun registerDocuments(activity: Activity, picker: DocumentPicker, messenger: BinaryMessenger) {
+fun registerDocuments(activity: Activity, picker: DocumentPicker, exporter: AttachmentExporter, messenger: BinaryMessenger) {
     MethodChannel(messenger, "kitchentable/documents").setMethodCallHandler { call, result ->
         if (call.method == "pick") {
             picker.pick(result)
+            return@setMethodCallHandler
+        }
+        if (call.method == "savePhoto" || call.method == "saveDocument") {
+            exporter.save(call, result)
             return@setMethodCallHandler
         }
         if (call.method != "open") {

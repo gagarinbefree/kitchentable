@@ -9,6 +9,7 @@ import 'chat_file.dart';
 import 'open_document_io.dart'
     if (dart.library.js_interop) 'open_document_web.dart';
 import 'photo_transfer.dart';
+import 'save_attachment_button.dart';
 import 'photo_validation.dart';
 import 'round_video.dart';
 
@@ -16,7 +17,21 @@ Future<void> openPhoto(BuildContext context, String id) =>
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Фото')),
+          appBar: AppBar(
+            title: const Text('Фото'),
+            actions: [
+              Consumer(
+                builder: (context, ref, _) {
+                  final bytes = ref.watch(photoBytesProvider(id)).value;
+                  if (bytes == null) return const SizedBox.shrink();
+                  return SaveAttachmentButton(
+                    tooltip: 'Сохранить в галерею',
+                    save: () => savePhoto(id, bytes),
+                  );
+                },
+              ),
+            ],
+          ),
           body: Consumer(
             builder: (_, ref, _) {
               final photo = ref.watch(photoBytesProvider(id));

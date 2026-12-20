@@ -22,6 +22,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var incomingRing: Ringtone? = null
     private val documentPicker = DocumentPicker(this)
+    private val exporter = AttachmentExporter(this)
     private var callsChannel: MethodChannel? = null
     private var groupReadTimes = emptyMap<String, Long>()
     private var callsReady = false
@@ -81,7 +82,7 @@ class MainActivity : FlutterActivity() {
                 if (call.method == "open") result.success(openSite(call.arguments as? String ?: ""))
                 else result.notImplemented()
             }
-        registerDocuments(this, documentPicker, flutterEngine.dartExecutor.binaryMessenger)
+        registerDocuments(this, documentPicker, exporter, flutterEngine.dartExecutor.binaryMessenger)
         registerUpdates(this, flutterEngine.dartExecutor.binaryMessenger)
         registerMessagingKeys(flutterEngine.dartExecutor.binaryMessenger, noBackupFilesDir)
         registerRoundPosters(flutterEngine.dartExecutor.binaryMessenger, cacheDir)
@@ -208,11 +209,16 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
+        if (!exporter.permission(code, results)) super.onRequestPermissionsResult(code, permissions, results)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (!documentPicker.handle(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onDestroy() {
+        exporter.cancel()
         documentPicker.cancel()
         if (!isChangingConfigurations) stopService(Intent(this, VoiceCallService::class.java))
         super.onDestroy()
