@@ -17,6 +17,7 @@ jobs:
     outputs:
       name: ${{ steps.version.outputs.name }}
       code: ${{ steps.version.outputs.code }}
+      web_code: ${{ steps.version.outputs.web_code }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -24,14 +25,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          current=$(git tag --points-at HEAD --list 'v2.0.*' | grep -Ex 'v2\.0\.[0-9]+' | sort -V | tail -1 || true)
-          latest=$(git tag --list 'v2.0.*' | grep -Ex 'v2\.0\.[0-9]+' | sort -V | tail -1 || true)
-          patch=0
+          current=$(git tag --points-at HEAD --list 'v1.0.*' | grep -Ex 'v1\.0\.[0-9]+' | sort -V | tail -1 || true)
+          latest=$(git tag --list 'v1.0.*' | grep -Ex 'v1\.0\.[0-9]+' | sort -V | tail -1 || true)
+          patch=1
           if [[ -n "$current" ]]; then patch=${current##*.}
           elif [[ -n "$latest" ]]; then patch=$(( ${latest##*.} + 1 ))
           fi
-          echo "name=2.0.$patch" >> "$GITHUB_OUTPUT"
-          echo "code=$((2000000 + patch))" >> "$GITHUB_OUTPUT"
+          echo "name=1.0.$patch" >> "$GITHUB_OUTPUT"
+          echo "code=$patch" >> "$GITHUB_OUTPUT"
+          # Existing PWAs compare their internal build number with 2000002.
+          echo "web_code=$((2000000 + patch))" >> "$GITHUB_OUTPUT"
 
   server:
     name: Server unit tests and Docker image
@@ -91,7 +94,7 @@ jobs:
           startup_font="assets/assets/fonts/zx_spectrum-7.$font_hash.ttf"
           flutter build web --release --no-pub --no-web-resources-cdn --web-content-hash \
             --web-define="KT_STARTUP_FONT_URL=$startup_font" \
-            --base-href=/kitchentable/ --build-name="${{ needs.version.outputs.name }}" --build-number="${{ needs.version.outputs.code }}" \
+            --base-href=/kitchentable/ --build-name="${{ needs.version.outputs.name }}" --build-number="${{ needs.version.outputs.web_code }}" \
             --dart-define=KT_WEB_PUSH_KEY="$WEB_PUSH_KEY" --dart-define-from-file="$config" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
           test -f "build/web/$startup_font"
       - uses: actions/upload-pages-artifact@v4
@@ -160,16 +163,8 @@ jobs:
         with: {distribution: temurin, java-version: '21', cache: gradle}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with: {flutter-version: '3.50.1', channel: stable, cache: true}
-      - name: Sign and validate Android packages
-        run: |
-          set -euo pipefail
-          # 1.0.x checks the tag suffix against the APK's actual versionCode.
-          # Build the same client once with the next legacy code, then normally.
-          if [[ "$KT_VERSION" == 2.0.2 ]]; then
-            KT_BUILD=95 bash ci/android-build.sh release
-            mv client/build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/bridge.apk"
-          fi
-          bash ci/android-build.sh release
+      - name: Sign and validate Android APK
+        run: bash ci/android-build.sh release
         env:
           KT_VERSION: ${{ needs.version.outputs.name }}
           KT_BUILD: ${{ needs.version.outputs.code }}
@@ -180,13 +175,6 @@ jobs:
         with:
           name: KitchenTable-Android
           path: client/build/app/outputs/flutter-apk/app-release.apk
-          if-no-files-found: error
-          compression-level: 0
-      - if: needs.version.outputs.name == '2.0.2'
-        uses: actions/upload-artifact@v4
-        with:
-          name: KitchenTable-Android-bridge
-          path: ${{ runner.temp }}/bridge.apk
           if-no-files-found: error
           compression-level: 0
 
@@ -240,9 +228,6 @@ jobs:
         with: {name: KitchenTable-Android}
       - uses: actions/download-artifact@v4
         with: {name: KitchenTable-Windows-x64}
-      - if: needs.version.outputs.name == '2.0.2'
-        uses: actions/download-artifact@v4
-        with: {name: KitchenTable-Android-bridge}
       - name: Publish signed APK and Windows ZIP
         env:
           GH_TOKEN: ${{ github.token }}
@@ -251,22 +236,12 @@ jobs:
           mv app-release.apk KitchenTable-Android.apk
           unzip -tq KitchenTable-Windows-x64.zip
           assets=(KitchenTable-Android.apk KitchenTable-Windows-x64.zip)
-          publish() {
-            local tag=$1 latest=$2 notes=$3
-            sha256sum "${assets[@]}" > SHA256SUMS.txt
-            if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-              [[ "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" | cut -f1)" == "$GITHUB_SHA" ]]
-              gh release upload "$tag" "${assets[@]}" SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
-            else
-              gh release create "$tag" "${assets[@]}" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest="$latest" --title "KitchenTable $tag" --notes "$notes" --generate-notes
-            fi
-          }
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
           tag="v${{ needs.version.outputs.name }}"
           notes="Windows x64. Предварительная сборка для проверки интерфейса. Вход и переписка пока доступны в Android и веб-версии."
-          if [[ "$tag" == v2.0.2 ]]; then
-            publish "$tag" false "$notes"
-            mv bridge.apk KitchenTable-Android.apk
-            publish v1.0.95 true "Переход с Android 1.0.x на KitchenTable 2.0.2 через встроенное обновление. На устройстве с версией 2.0.x устанавливать этот APK не нужно. $notes"
+          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            [[ "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" | cut -f1)" == "$GITHUB_SHA" ]]
+            gh release upload "$tag" "${assets[@]}" SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
           else
-            publish "$tag" true "$notes"
+            gh release create "$tag" "${assets[@]}" SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "KitchenTable $tag" --notes "$notes" --generate-notes
           fi

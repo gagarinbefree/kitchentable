@@ -61,9 +61,17 @@ void main() {
     for (final installed in [95, 2000000, 2000001, 2000002]) {
       expect(findUpdate(bridge, installed), isNull);
     }
-    final next = findUpdate({...release, 'tag_name': 'v2.0.3'}, 95)!;
-    expect(next.code, 2000003);
-    expect(next.url.path, endsWith('/v2.0.3/KitchenTable-Android.apk'));
+  });
+  test('1.0.x continues past build 95 even when 1.0.95 was named 2.0.2', () {
+    final next = {...release, 'tag_name': 'v1.0.96'};
+    for (final installed in [63, 94, 95]) {
+      final update = findUpdate(next, installed)!;
+      expect(update.code, 96);
+      expect(update.version, '1.0.96');
+      expect(update.url.path, endsWith('/v1.0.96/KitchenTable-Android.apk'));
+    }
+    expect(findUpdate(next, 96), isNull);
+    expect(findUpdate({...release, 'tag_name': 'v1.0.97'}, 96)?.code, 97);
   });
   test('later major versions remain discoverable without a new bridge', () {
     final next = findUpdate({...release, 'tag_name': 'v3.0.0'}, 2000002)!;

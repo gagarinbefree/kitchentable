@@ -9,11 +9,11 @@ import 'web_update_view.dart';
 
 const _installedCode = int.fromEnvironment(
   'FLUTTER_BUILD_NUMBER',
-  defaultValue: 2000000,
+  defaultValue: 2000096,
 );
 const _installedVersion = String.fromEnvironment(
   'FLUTTER_BUILD_NAME',
-  defaultValue: '2.0.0',
+  defaultValue: '1.0.96',
 );
 
 Future<String?> _availableVersion() async {
@@ -30,7 +30,7 @@ Future<String?> _availableVersion() async {
   }
   final data = jsonDecode(response.body) as Map<String, dynamic>;
   final code = int.parse(data['build_number'] as String);
-  return code > _installedCode ? '${data['version']} (+$code)' : null;
+  return code > _installedCode ? data['version'] as String : null;
 }
 
 Future<void> offerUpdate(BuildContext context, WidgetRef ref) async {
@@ -55,7 +55,7 @@ class UpdatePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => WebUpdateView(
     available: available,
-    installed: '$_installedVersion (+$_installedCode)',
+    installed: _installedVersion,
     checkVersion: _availableVersion,
     apply: () => web.window.location.reload(),
   );
