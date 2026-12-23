@@ -8,6 +8,8 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'appearance.dart';
 import 'chat.dart';
+import 'client_platform.dart';
+import 'desktop_qr.dart';
 import 'device_access.dart';
 import 'device_link.dart';
 import 'device_services.dart';
@@ -176,24 +178,33 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                       icon: const Icon(Icons.qr_code),
                       label: const Text('Войти по QR-коду'),
                     ),
-                    OutlinedButton(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() {
-                              recovery = true;
-                              error = null;
-                            }),
-                      child: const Text('Восстановить номер'),
-                    ),
-                    TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => run(() async {
-                              await api.create();
-                              ready = true;
-                            }),
-                      child: const Text('Получить новый номер'),
-                    ),
+                    if (isWindowsDesktop)
+                      const Padding(
+                        padding: EdgeInsets.only(top: 16),
+                        child: Text(
+                          'Откройте KitchenTable на телефоне. В настройках выберите "Подключить устройство" и отсканируйте код с экрана компьютера.',
+                        ),
+                      ),
+                    if (!isWindowsDesktop)
+                      OutlinedButton(
+                        onPressed: busy
+                            ? null
+                            : () => setState(() {
+                                recovery = true;
+                                error = null;
+                              }),
+                        child: const Text('Восстановить номер'),
+                      ),
+                    if (!isWindowsDesktop)
+                      TextButton(
+                        onPressed: busy
+                            ? null
+                            : () => run(() async {
+                                await api.create();
+                                ready = true;
+                              }),
+                        child: const Text('Получить новый номер'),
+                      ),
                   ] else if (!pending) ...[
                     const Text('Восстановление номера'),
                     TextField(
@@ -306,9 +317,9 @@ class DeviceScanner extends ConsumerStatefulWidget {
 class _DeviceScannerState extends ConsumerState<DeviceScanner> {
   bool busy = false;
   String? error;
-  Future<void> scan(BarcodeCapture capture) async {
-    if (busy || capture.barcodes.isEmpty) return;
-    final ticket = DeviceTicket.parse(capture.barcodes.first.rawValue);
+  Future<void> scan(String? value) async {
+    if (busy) return;
+    final ticket = DeviceTicket.parse(value);
     if (ticket == null) {
       setState(() => error = 'Нужен QR-код для входа на новом устройстве.');
       return;
@@ -373,11 +384,17 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
           const SizedBox(height: 16),
           if (busy)
             const LinearProgressIndicator()
+          else if (isWindowsDesktop)
+            DesktopQr(onCode: scan)
           else
             AspectRatio(
               aspectRatio: 1,
               child: MobileScanner(
-                onDetect: scan,
+                onDetect: (capture) {
+                  if (capture.barcodes.isNotEmpty) {
+                    scan(capture.barcodes.first.rawValue);
+                  }
+                },
                 errorBuilder: (_, _) => const Center(
                   child: Text('Разрешите доступ к камере в настройках.'),
                 ),

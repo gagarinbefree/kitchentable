@@ -6,6 +6,8 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'chat.dart';
+import 'client_platform.dart';
+import 'desktop_qr.dart';
 import 'approval_status.dart';
 import 'room_transport.dart';
 
@@ -127,9 +129,9 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     });
   }
 
-  Future<void> _detected(BarcodeCapture capture) async {
-    if (!_scanning || _busy || capture.barcodes.isEmpty) return;
-    final invite = parseContactInvite(capture.barcodes.first.rawValue);
+  Future<void> _detected(String? value) async {
+    if (!_scanning || _busy) return;
+    final invite = parseContactInvite(value);
     setState(() {
       _scanning = false;
       _busy = invite != null;
@@ -229,11 +231,17 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            if (_scanning)
+            if (_scanning && isWindowsDesktop)
+              DesktopQr(onCode: _detected)
+            else if (_scanning)
               AspectRatio(
                 aspectRatio: 1,
                 child: MobileScanner(
-                  onDetect: _detected,
+                  onDetect: (capture) {
+                    if (capture.barcodes.isNotEmpty) {
+                      _detected(capture.barcodes.first.rawValue);
+                    }
+                  },
                   errorBuilder: (_, _) => const Center(
                     child: Text(
                       'Для сканирования разрешите доступ к камере в настройках приложения.',

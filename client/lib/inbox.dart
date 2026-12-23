@@ -251,7 +251,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               if (approval != null && approval.status != 'approved')
                 ApprovalNotice(approval),
               Text(switch (inbox.connection) {
-                Connection.unconfigured when isWindowsDesktop => 'Вход и переписка в этой сборке Windows пока недоступны. Можно настроить профиль и оформление.',
+                Connection.unconfigured when isWindowsDesktop => 'Для этой сборки Windows не настроено подключение к Firebase.',
                 Connection.unconfigured =>
                   'Веб-приложение ещё не подключено к серверу',
                 Connection.connecting => 'Подключение…',

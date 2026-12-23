@@ -97,6 +97,9 @@ jobs:
             --base-href=/kitchentable/ --build-name="${{ needs.version.outputs.name }}" --build-number="${{ needs.version.outputs.web_code }}" \
             --dart-define=KT_WEB_PUSH_KEY="$WEB_PUSH_KEY" --dart-define-from-file="$config" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
           test -f "build/web/$startup_font"
+          # Only public values already bundled into the PWA.
+          jq -e '{apiKey:.KT_FIREBASE_API_KEY, appId:.KT_FIREBASE_APP, projectId:.KT_FIREBASE_PROJECT, messagingSenderId:.KT_FIREBASE_SENDER, siteKey:.KT_WEB_APPCHECK_SITE_KEY}' "$config" > build/web/desktop-config.json
+          test -s build/web/desktop-check.html && test -s build/web/desktop-check.js
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         with:
@@ -129,13 +132,21 @@ jobs:
         shell: pwsh
         env:
           KT_VERSION: ${{ needs.version.outputs.name }}
+          PAGES_CONFIG: ${{ vars.FIREBASE_PAGES_CONFIG }}
         run: |
           flutter pub get --enforce-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           flutter test --no-pub --reporter expanded test/unit/windows_startup_test.dart
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $config = $env:PAGES_CONFIG | ConvertFrom-Json
+          if ($config.KT_FIREBASE_PROJECT -ne 'kitchentable-1473277610-prod' -or
+              $config.KT_FIREBASE_APP -ne '1:733048532247:web:2f6fdcf1f22ffeb5325b52' -or
+              $config.KT_FIREBASE_SENDER -ne '733048532247' -or
+              !$config.KT_FIREBASE_API_KEY) { throw 'Invalid Firebase desktop configuration' }
+          $file = Join-Path $env:RUNNER_TEMP 'desktop.json'
+          $config | Select-Object KT_FIREBASE_PROJECT,KT_FIREBASE_APP,KT_FIREBASE_SENDER,KT_FIREBASE_API_KEY | ConvertTo-Json | Set-Content $file
           # Windows version resources use four 16-bit integers.
-          flutter build windows --release --no-pub --build-name="$env:KT_VERSION" --build-number=0 --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
+          flutter build windows --release --no-pub --build-name="$env:KT_VERSION" --build-number=0 --dart-define-from-file="$file" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           git diff --exit-code -- pubspec.lock
       - name: Package the executable, Flutter assets and Visual C++ runtime
@@ -219,7 +230,7 @@ jobs:
 
   release:
     name: Publish Android and Windows release
-    needs: [version, deploy, windows]
+    needs: [version, deploy, windows, pages]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {contents: write}
@@ -238,7 +249,7 @@ jobs:
           assets=(KitchenTable-Android.apk KitchenTable-Windows-x64.zip)
           sha256sum "${assets[@]}" > SHA256SUMS.txt
           tag="v${{ needs.version.outputs.name }}"
-          notes="Windows x64. Предварительная сборка для проверки интерфейса. Вход и переписка пока доступны в Android и веб-версии."
+          notes='Windows x64. Для входа покажите QR-код на компьютере и отсканируйте его с действующего устройства через "Настройки" → "Подключить устройство".'
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             [[ "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" | cut -f1)" == "$GITHUB_SHA" ]]
             gh release upload "$tag" "${assets[@]}" SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"

@@ -27,9 +27,28 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   FirebaseDirect(this.credential);
   static const webSiteKey = String.fromEnvironment('KT_WEB_APPCHECK_SITE_KEY');
   static const webAppId = String.fromEnvironment('KT_FIREBASE_APP');
-  static bool get configured => kIsWeb
-      ? webSiteKey.isNotEmpty && webAppId.contains(':web:')
-      : !isWindowsDesktop;
+  static bool desktopConfigured(
+    String project,
+    String app,
+    String key,
+    String sender,
+  ) =>
+      project.isNotEmpty &&
+      key.isNotEmpty &&
+      sender.isNotEmpty &&
+      app.startsWith('1:$sender:web:') &&
+      app.split(':').last.isNotEmpty;
+  static bool get configured {
+    if (kIsWeb) return webSiteKey.isNotEmpty && webAppId.contains(':web:');
+    return !isWindowsDesktop ||
+        desktopConfigured(
+          const String.fromEnvironment('KT_FIREBASE_PROJECT'),
+          webAppId,
+          const String.fromEnvironment('KT_FIREBASE_API_KEY'),
+          const String.fromEnvironment('KT_FIREBASE_SENDER'),
+        );
+  }
+
   Future<void>? _webAppCheck;
   final String credential;
   FirebaseCalls? _calls;
@@ -66,7 +85,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   Future<Map<String, String>> apiHeaders() async {
     const channel = MethodChannel('kitchentable/app-check');
     final token =
-        await (kIsWeb
+        await (kIsWeb || isWindowsDesktop
                 ? FirebaseAppCheck.instance.getToken()
                 : channel.invokeMethod<String>('token'))
             .timeout(const Duration(seconds: 30));
@@ -122,7 +141,10 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final app = await initialize();
     final auth = FirebaseAuth.instanceFor(app: app);
     final user = auth.currentUser;
+    // The Windows Firebase Auth plugin returns the token without decoded
+    // claims. Re-bind the installation before opening the Firestore listeners.
     if (user == null ||
+        isWindowsDesktop ||
         (await user.getIdTokenResult()).claims?['device'] != deviceId) {
       final session = await turnAccess();
       if (user != null && user.uid != session['number'].toString()) {
@@ -180,7 +202,8 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           .snapshots()
           .listen(changed, onError: failed),
     );
-    unawaited(kIsWeb ? syncWebCalls() : registerAndroidCalls());
+    if (kIsWeb) unawaited(syncWebCalls());
+    if (isAndroidDevice) unawaited(registerAndroidCalls());
   }
 
   @override

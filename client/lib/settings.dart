@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'client_platform.dart';
+import 'firebase_transport.dart';
 import 'device_setup.dart';
 import 'scheme_editor.dart';
 
@@ -55,7 +56,7 @@ class SettingsPage extends ConsumerWidget {
                 ),
               ),
             if (kIsWeb) const WebCallSettings(),
-            if (!isWindowsDesktop)
+            if (!isWindowsDesktop || FirebaseDirect.configured)
               ListTile(
                 leading: const Icon(Icons.devices),
                 title: const Text('Подключить устройство'),

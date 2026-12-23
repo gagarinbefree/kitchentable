@@ -4,12 +4,62 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/appearance.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/device_services.dart';
+import 'package:kitchentable/device_setup.dart';
+import 'package:kitchentable/firebase_transport.dart';
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/profiles.dart';
 
 import '../support/device_preferences.dart';
 
 void main() {
+  testWidgets(
+    'Windows with Firebase offers device linking before any sign-in',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        final prefs = DevicePreferences();
+        await installationKey(prefs);
+        expect(startupHome(null, configured: true), isNull);
+        final home = startupHome(
+          await prefs.getString(setupKey),
+          configured: true,
+        );
+        expect(home, isA<DeviceSetup>());
+        await tester.pumpWidget(ProviderScope(child: MyApp(home: home)));
+        await tester.pumpAndSettle();
+        expect(find.text('Войти по QR-коду'), findsOneWidget);
+        expect(find.text('Получить новый номер'), findsNothing);
+        expect(find.text('Восстановить номер'), findsNothing);
+        expect(await prefs.getString(setupKey), '');
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+  test('desktop requires the Firebase project and a web app id', () {
+    expect(
+      FirebaseDirect.desktopConfigured('project', '1:2:web:abc', 'key', '2'),
+      isTrue,
+    );
+    expect(
+      FirebaseDirect.desktopConfigured(
+        'project',
+        '1:2:android:abc',
+        'key',
+        '2',
+      ),
+      isFalse,
+    );
+    expect(
+      FirebaseDirect.desktopConfigured('', '1:2:web:abc', 'key', '2'),
+      isFalse,
+    );
+    expect(
+      FirebaseDirect.desktopConfigured('project', '1:2:web:abc', 'key', '3'),
+      isFalse,
+    );
+  });
   testWidgets(
     'Windows opens the inbox offline and can save the theme without Android services',
     (tester) async {
@@ -26,7 +76,12 @@ void main() {
               profilePreferencesProvider.overrideWithValue(prefs),
               credentialProvider.overrideWithValue(credential),
             ],
-            child: MyApp(home: startupHome(await prefs.getString(setupKey))),
+            child: MyApp(
+              home: startupHome(
+                await prefs.getString(setupKey),
+                configured: false,
+              ),
+            ),
           ),
         );
         await tester.pumpAndSettle();

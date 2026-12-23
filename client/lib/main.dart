@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'client_platform.dart';
+import 'firebase_transport.dart';
 import 'chat_history_list.dart';
 import 'call_history.dart';
 import 'device_services.dart';
@@ -48,8 +49,9 @@ Future<void> main() async {
   );
 }
 
-// Keep the initial setup pending until Windows authentication is available.
-Widget? startupHome(String? setup) => setup == null || isWindowsDesktop
+Widget? startupHome(String? setup, {bool? configured}) =>
+    setup == null ||
+        (isWindowsDesktop && !(configured ?? FirebaseDirect.configured))
     ? null
     : DeviceSetup(
         initial: setup,
