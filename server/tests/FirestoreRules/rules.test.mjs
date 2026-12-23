@@ -32,6 +32,21 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('only the current session generation can access a recovered account', async () => {
+  const reset = 'accountResets/' + a;
+  const path = ownContact(a, b);
+  const session = version => environment.authenticatedContext(String(a), {session: version}).firestore();
+  await environment.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), reset), {session: 'new'}));
+  await assertFails(getDoc(doc(client(a), path)));
+  await assertFails(getDoc(doc(session('old'), path)));
+  await assertSucceeds(getDoc(doc(session('new'), path)));
+  await assertFails(send(session('old')));
+  await assertSucceeds(send(session('new')));
+  await assertFails(setDoc(doc(session('new'), reset), {session:'other'}));
+  await assertFails(getDoc(doc(session('new'), 'deviceRequests/private')));
+  await assertSucceeds(getDoc(doc(client(b), ownContact(b, a))));
+});
+
 test('only the subscriber can read removal notices and only the server can write them', async () => {
   const path = 'subscribers/' + a + '/removals/d42';
   await environment.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), {directId: 42}));

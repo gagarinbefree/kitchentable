@@ -10,6 +10,11 @@ on:
         options:
           - firebase-test
           - firebase-production
+      publish_rules:
+        description: Publish firestore.rules from main after local emulator tests
+        type: boolean
+        required: false
+        default: false
 
 permissions: {}
 
@@ -21,7 +26,11 @@ jobs:
     environment: ${{ inputs.environment }}
     permissions:
       id-token: write
+      contents: read
     steps:
+      - uses: actions/checkout@v4
+        if: inputs.publish_rules
+        with: {persist-credentials: false}
       - name: Check environment configuration
         env:
           PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
@@ -56,3 +65,25 @@ jobs:
             "https://cloudresourcemanager.googleapis.com/v1/projects/$PROJECT:testIamPermissions" \
             | jq -e --argjson required "$permissions" '($required - (.permissions // [])) == []' >/dev/null
           echo "Verified Firestore Rules deployment permissions for $PROJECT."
+      - name: Publish and verify Firestore rules
+        if: inputs.publish_rules
+        env:
+          GOOGLE_TOKEN: ${{ steps.auth.outputs.access_token }}
+          PROJECT: ${{ vars.FIREBASE_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          api="https://firebaserules.googleapis.com/v1"
+          release="projects/$PROJECT/releases/cloud.firestore"
+          request() {
+            curl --fail-with-body --silent --show-error -H "Authorization: Bearer $GOOGLE_TOKEN" \
+              -H 'Content-Type: application/json' "$@"
+          }
+          active=$(request "$api/$release" | jq -er .rulesetName)
+          echo "Previous ruleset $active"
+          jq -n --rawfile rules firestore.rules '{source:{files:[{name:"firestore.rules",content:$rules}]}}' > "$RUNNER_TEMP/rules.json"
+          candidate=$(request -d @"$RUNNER_TEMP/rules.json" "$api/projects/$PROJECT/rulesets" | jq -er .name)
+          test "$(request "$api/$release" | jq -er .rulesetName)" = "$active"
+          body=$(jq -n --arg name "$release" --arg rules "$candidate" '{release:{name:$name,rulesetName:$rules}}')
+          request -X PATCH -d "$body" "$api/$release" | jq -e --arg rules "$candidate" '.rulesetName == $rules'
+          test "$(request "$api/$release" | jq -er .rulesetName)" = "$candidate"
+          echo "Active ruleset $candidate"

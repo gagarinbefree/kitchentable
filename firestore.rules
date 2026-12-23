@@ -18,7 +18,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
-      return request.auth != null && request.auth.uid.matches('^[0-9]+$');
+      return request.auth != null && request.auth.uid.matches('^[0-9]+$')
+        && (!exists(/databases/$(database)/documents/accountResets/$(request.auth.uid))
+          || request.auth.token.get('session', '') ==
+            get(/databases/$(database)/documents/accountResets/$(request.auth.uid)).data.session);
     }
     function me() { return int(request.auth.uid); }
     function own(owner) { return signedIn() && request.auth.uid == owner; }
@@ -46,7 +49,7 @@ service cloud.firestore {
       let source = get(messagePath(me(), data.replyTo)).data;
       return source.sender == data.recipient && source.recipient == me();
     }
-    // One immutable public X25519 key per installation. No listing or private fields.
+    // One public X25519 key per subscriber. Only the recovery service can replace it.
     match /messagingKeys/{owner} {
       allow get: if own(owner) || (signedIn() && owner.matches('^[1-9][0-9]{0,15}$')
         && exists(contactPath(me(), owner)) && exists(contactPath(owner, me())));
