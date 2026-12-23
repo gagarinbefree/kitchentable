@@ -100,10 +100,19 @@ public sealed class ApprovalMail(FirestoreDb db, ApprovalOptions options, TimePr
         using var message = new MailMessage(options.From, options.AdminEmail)
         {
             Subject = "KitchenTable — заявка на добавление абонента",
-            Body = $"Абонент {job.GetValue<long>("scanner")} отсканировал QR абонента {job.GetValue<long>("owner")}.\n" +
+            Body = !job.ContainsField("scanner") ? "" : $"Абонент {job.GetValue<long>("scanner")} отсканировал QR абонента {job.GetValue<long>("owner")}.\n" +
                 $"Решение доступно до {job.GetValue<Timestamp>("expiresAt").ToDateTime():HH:mm:ss} UTC.\n\n" +
                 $"Подтвердить: {link}approve\n\nОтклонить: {link}reject"
         };
+        if (job.TryGetValue<string>("kind",out var kind) && kind == "device")
+        {
+            message.Subject = $"KitchenTable - восстановление номера {job.GetValue<long>("owner")}";
+            message.Body = $"Запрошен доступ к номеру {job.GetValue<long>("owner")}. Заявка {reference.Id[..8]}.\n" +
+                "Свяжитесь с владельцем по известному вам каналу и сверьте заявку. " +
+                "Одобрение позволит заменить ключ и отключить все прежние устройства.\n" +
+                $"Срок до {job.GetValue<Timestamp>("expiresAt").ToDateTime():HH:mm:ss} UTC.\n\n" +
+                $"Подтвердить {link}approve/device\n\nОтклонить {link}reject/device";
+        }
         message.Headers.Add("Resend-Idempotency-Key", "contact-approval/" + reference.Id);
         using var smtp = new SmtpClient(options.SmtpHost, options.SmtpPort) { EnableSsl = true };
         if (options.SmtpUser.Length > 0)

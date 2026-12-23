@@ -1,12 +1,13 @@
 <!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><title>Заявка KitchenTable</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/daisyui@5.7.0/daisyui.css">
 <style>body{font:1rem system-ui;margin:0;padding:2rem 1rem}main{max-width:32rem;margin:8vh auto;padding:1.5rem;border:1px solid #aaa}h1{font-size:1.5rem}p,button,#signin{margin-top:1rem}button{min-height:44px;padding:0 1rem}</style>
 <main class="card"><h1>Добавление абонента</h1><p role="status" id="status">Войдите в Google под аккаунтом администратора.</p>
 <div id="signin"></div><button type="button" class="btn" id="decide" hidden disabled></button></main>
 <script>
-const [id, secret, action] = location.hash.slice(1).split('/');
+const [id, secret, action, kind] = location.hash.slice(1).split('/');
+const device = kind === 'device';
+if (device) document.querySelector('h1').textContent = 'Восстановление номера';
 history.replaceState(null, '', location.pathname);
 const statusText = document.querySelector('#status'), button = document.querySelector('#decide');
 let credential;
@@ -17,17 +18,17 @@ function start() {
   google.accounts.id.initialize({client_id:'__CLIENT_ID__', callback: result => {
     credential = result.credential;
     button.hidden = false; button.disabled = false;
-    statusText.textContent = 'Подтвердите выбранное действие.';
+    statusText.textContent = device ? 'Заявка ' + id.slice(0,8) + '. При восстановлении прежние устройства потеряют доступ. Подтверждайте только после проверки владельца.' : 'Подтвердите выбранное действие.';
   }});
   google.accounts.id.renderButton(document.querySelector('#signin'), {theme:'outline',size:'large'});
-  button.textContent = action === 'approve' ? 'Подтвердить добавление' : 'Отклонить добавление';
+  button.textContent = (action === 'approve' ? 'Подтвердить ' : 'Отклонить ') + (device ? 'восстановление' : 'добавление');
 }
 button.onclick = async () => {
   button.disabled = true;
   try {
     const r = await fetch('/contacts/decision',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({id,secret,action,credential})});
-    statusText.textContent = r.ok ? (action === 'approve' ? 'Контакт добавлен у обоих абонентов.' : 'Заявка отклонена.') :
+      body:JSON.stringify({id,secret,action,credential,device})});
+    statusText.textContent = r.ok ? (action === 'approve' ? (device ? 'Восстановление одобрено.' : 'Контакт добавлен у обоих абонентов.') : 'Заявка отклонена.') :
       r.status === 410 ? 'Заявка уже закрыта или истёк срок.' :
       [401,403].includes(r.status) ? 'Требуется аккаунт администратора.' : 'Не удалось выполнить действие.';
     button.disabled = r.ok || r.status === 410;

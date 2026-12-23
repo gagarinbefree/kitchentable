@@ -23,14 +23,23 @@ final class FirebaseEncryption {
   Future<SecureMessages> _publish() async {
     SimpleKeyPair? pair;
     try {
-      pair = await openMessagingKey(credential);
+      pair = await openMessagingKey(
+        credential,
+        loadSeed: (_) => accountSeed(credential),
+      );
+      final previous = <int, List<String>>{};
       final secure = SecureMessages(MessageCipher(number, pair), (peer) async {
         final snapshot = await _document(peer)
             .get(const GetOptions(source: Source.server));
         if (!snapshot.exists) return null;
+        previous[peer] =
+            (snapshot.data()?['previous'] as List?)
+                ?.whereType<String>()
+                .toList() ??
+            [];
         final key = snapshot.data()?['key'];
         return key is String ? key : '';
-      });
+      }, previous: (peer) => previous[peer] ?? []);
       final value = await secure.publicKey;
       final ref = _document(number);
       await database.runTransaction((tx) async {

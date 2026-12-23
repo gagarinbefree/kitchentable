@@ -6,6 +6,8 @@ using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddContactApprovals();
+builder.Services.AddSingleton<DeviceAccess>();
+builder.Services.AddHostedService<DeviceCleanup>();
 builder.Services.AddCors(options => options.AddPolicy("pages", policy => policy
     .WithOrigins("https://gagarinbefree.github.io")
     .WithMethods("POST")
@@ -38,6 +40,9 @@ var trustedGateway = IPAddress.TryParse(builder.Configuration["Proxy:TrustedAddr
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("device-start", context =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
     options.AddPolicy("photos", context =>
         RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 360, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
@@ -55,16 +60,18 @@ turnApp.UseCors();
 turnApp.UseRateLimiter();
 turnApp.MapPhotos();
 turnApp.MapContactApprovals();
+turnApp.MapDevices();
 turnApp.MapGet("/health", () => Results.Ok());
 turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess access, FirebaseSubscriberTokens tokens) =>
 {
     context.Response.Headers.CacheControl = "no-store";
     var digest = TurnAccess.KeyDigest(context.Request.Headers.Authorization.ToString());
     if (digest is null) return Results.Unauthorized();
-    long number;
-    try { number = await access.Identify(digest, ClientAddress.Get(context, trustedGateway), context.RequestAborted); }
+    RegistrationResult device;
+    try { device = await access.Identify(digest, ClientAddress.Get(context, trustedGateway), context.RequestAborted); }
     catch (RegistrationLimitException) { return Results.StatusCode(StatusCodes.Status429TooManyRequests); }
-    var token = tokens.ForSubscriber(number);
+    var number = device.Number;
+    var token = tokens.ForSubscriber(number, device.Session);
     if (token is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     var iceServers = await access.HasVisibleContacts(number, context.RequestAborted) ? access.IceServers(number) : [];
     return Results.Ok(new { number, firebaseToken = token, iceServers });

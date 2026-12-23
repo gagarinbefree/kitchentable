@@ -22,18 +22,19 @@ public sealed class FirebaseSubscriberTokens : IDisposable
         signingKey.ImportFromPem(File.ReadAllText(path));
     }
 
-    public string? ForSubscriber(long number)
+    public string? ForSubscriber(long number, string session = "")
     {
         if (signingKey is null) return null;
-        lock (signingKey) return Sign(number, account!, signingKey, DateTimeOffset.UtcNow);
+        lock (signingKey) return Sign(number, account!, signingKey, DateTimeOffset.UtcNow, session);
     }
 
-    public static string Sign(long number, string account, RSA key, DateTimeOffset now)
+    public static string Sign(long number, string account, RSA key, DateTimeOffset now, string session = "")
     {
         var header = WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(new { alg = "RS256", typ = "JWT" }));
         var payload = WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(new
         {
             iss = account, sub = account, uid = number.ToString(CultureInfo.InvariantCulture),
+            claims = new { session },
             aud = "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
             iat = now.ToUnixTimeSeconds(), exp = now.AddMinutes(5).ToUnixTimeSeconds()
         }));

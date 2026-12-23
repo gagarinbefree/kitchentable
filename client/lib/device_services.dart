@@ -9,6 +9,7 @@ import 'device_services_android.dart'
 export 'device_services_android.dart'
     if (dart.library.js_interop) 'device_services_web.dart';
 
+const setupKey = 'direct.setup';
 Future<String> installationKey(SharedPreferencesAsync prefs) =>
     platform.withInstallationLock(() async {
       const key = 'direct.deviceKey';
@@ -19,6 +20,7 @@ Future<String> installationKey(SharedPreferencesAsync prefs) =>
         32,
         (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
       ).join();
+      await prefs.setString(setupKey, '');
       await prefs.setString(key, value);
       return value;
     });

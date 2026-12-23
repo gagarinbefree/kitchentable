@@ -83,9 +83,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
-  @override
-  Future<void> connect(VoidCallback onMessage, VoidCallback onClose) async {
-    final generation = ++_generation;
+  Future<FirebaseApp> initialize() async {
     final app = await Firebase.initializeApp(
       options: const FirebaseOptions(
         apiKey: String.fromEnvironment('KT_FIREBASE_API_KEY'),
@@ -106,6 +104,13 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         rethrow;
       }
     }
+    return app;
+  }
+
+  @override
+  Future<void> connect(VoidCallback onMessage, VoidCallback onClose) async {
+    final generation = ++_generation;
+    final app = await initialize();
     final auth = FirebaseAuth.instanceFor(app: app);
     if (auth.currentUser == null) {
       final session = await turnAccess();

@@ -37,10 +37,11 @@ Future<T> encryptedWrite<T, Tx>(
   }
 }
 
-/// Keys are write-once in Firestore. Only successful lookups live for the
-/// connection. Failed and missing reads must be retried after a peer upgrades.
+/// Only current keys are used for sending. Retired public keys let contacts
+/// keep reading messages received before an administrator-approved recovery.
 final class SecureMessages {
-  SecureMessages(this.cipher, this._lookup);
+  SecureMessages(this.cipher, this._lookup, {this.previous});
+  final List<String> Function(int)? previous;
 
   final MessageCipher cipher;
   final Future<String?> Function(int) _lookup;
@@ -77,6 +78,11 @@ final class SecureMessages {
     String text,
     Set<int> peers,
   ) async {
+    if (previous != null) {
+      for (final peer in peers) {
+        _keys.remove(peer);
+      }
+    }
     final keys = await Future.wait(
       peers.map((n) async => MapEntry(n, await _peer(n))),
     );
@@ -96,13 +102,29 @@ final class SecureMessages {
     if (packet is! String || packet.length > 950000) {
       throw const FormatException('Invalid encrypted message');
     }
-    return cipher.decrypt(
-      header,
-      jsonDecode(packet),
-      senderKey: header.sender == cipher.number
-          ? null
-          : await _peer(header.sender),
-    );
+    final decoded = jsonDecode(packet);
+    final sender = header.sender;
+    if (sender == cipher.number) return cipher.decrypt(header, decoded);
+    final current = await _peer(sender);
+    try {
+      return await cipher.decrypt(header, decoded, senderKey: current);
+    } on SecretBoxAuthenticationError {
+      for (final key in previous?.call(sender) ?? const <String>[]) {
+        try {
+          return await cipher.decrypt(
+            header,
+            decoded,
+            senderKey: SimplePublicKey(
+              base64Decode(key),
+              type: KeyPairType.x25519,
+            ),
+          );
+        } on SecretBoxAuthenticationError {
+          continue;
+        }
+      }
+      rethrow;
+    }
   }
 
   Future<String> display(

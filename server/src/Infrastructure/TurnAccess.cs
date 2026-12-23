@@ -57,11 +57,15 @@ public sealed class TurnAccess : IHostedService
 
     public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
 
-    public Task<long> Identify(string digest, string clientAddress, CancellationToken ct)
+    public void RememberDevice(string digest) => admission.RememberDevice(digest);
+
+    public async Task<RegistrationResult> Identify(string digest, string clientAddress, CancellationToken ct)
     {
         var hash = FirebaseRegistrations.AddressHash(clientAddress);
-        return admission.Identify(digest, hash,
-            token => FirebaseRegistrations.IdentifyWithQuota(database, digest, hash, token), ct);
+        RegistrationResult result = default;
+        await admission.Identify(digest, hash,
+            async token => result = await FirebaseRegistrations.IdentifyWithQuota(database, digest, hash, token), ct);
+        return result;
     }
 
     public Task<bool> HasVisibleContacts(long number, CancellationToken ct) =>

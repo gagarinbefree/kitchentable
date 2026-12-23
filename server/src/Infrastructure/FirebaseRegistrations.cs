@@ -41,7 +41,8 @@ public static class FirebaseRegistrations
         return await database.RunTransactionAsync(async transaction =>
         {
             var existing = await transaction.GetSnapshotAsync(reference, ct);
-            if (existing.Exists) return new RegistrationResult(existing.GetValue<long>("number"));
+            if (existing.Exists) return new RegistrationResult(existing.GetValue<long>("number"),
+                Session: existing.TryGetValue<string>("session", out var session) ? session : "");
             var state = await transaction.GetSnapshotAsync(counter, ct);
             if (!state.Exists) throw new InvalidOperationException("Subscriber credentials have not been migrated.");
             var perAddress = database.Collection("registrationLimits").Document(addressHash);

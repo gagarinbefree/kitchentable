@@ -76,6 +76,30 @@ void main() {
     },
   );
 
+  test(
+    'a recovered sender keeps old messages readable on the peer device',
+    () async {
+      final before = await alice.seal(direct, text, {2});
+      final old = directory[1]!;
+      final replacement = await X25519().newKeyPair();
+      addTearDown(replacement.destroy);
+      final recovered = SecureMessages(
+        MessageCipher(1, replacement),
+        (id) async => directory[id],
+      );
+      directory[1] = await recovered.publicKey;
+      final reader = SecureMessages(
+        bob.cipher,
+        (id) async => directory[id],
+        previous: (_) => [old],
+      );
+      expect(await reader.display(direct, before), text);
+      expect(await recovered.display(direct, before), unreadableMessage);
+      final after = await recovered.seal(direct, 'new', {2});
+      expect(await reader.display(direct, after), 'new');
+    },
+  );
+
   test('a link and preview are sealed for the entire group', () async {
     final link = LinkContent('Смотри https://example.org', title: 'Title');
     final packet = await sealLink(link, alice, group, {2, 3});

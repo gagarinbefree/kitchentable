@@ -7,6 +7,7 @@ import 'chat.dart';
 import 'chat_history_list.dart';
 import 'call_history.dart';
 import 'device_services.dart';
+import 'device_setup.dart';
 import 'inbox.dart';
 import 'inbox_list.dart';
 import 'link_draft.dart';
@@ -24,6 +25,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = SharedPreferencesAsync();
   final credential = await installationKey(prefs);
+  final setup = await prefs.getString(setupKey);
   final appearance = await readAppearance(prefs);
   final profilePrefs = openProfilePreferences();
   final names = await readProfileNames(profilePrefs);
@@ -40,7 +42,15 @@ Future<void> main() async {
         initialProfileNamesProvider.overrideWithValue(names),
         initialInboxOrderProvider.overrideWithValue(order),
       ],
-      child: const MyApp(),
+      child: MyApp(
+        home: setup == null
+            ? null
+            : DeviceSetup(
+                initial: setup,
+                home: () =>
+                    InboxPage(conversation: (peer) => ChatPage(peer: peer)),
+              ),
+      ),
     ),
   );
 }

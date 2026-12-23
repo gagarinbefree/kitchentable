@@ -4,7 +4,7 @@ using KitchenTable.Domain;
 namespace KitchenTable.Infrastructure;
 
 public readonly record struct RegistrationResult(long Number, DateTimeOffset? AddressReset = null,
-    DateTimeOffset? GlobalReset = null);
+    DateTimeOffset? GlobalReset = null, string Session = "");
 
 // The index is only an admission hint. Firestore authenticates every accepted request.
 public sealed class RegistrationAdmission(Func<DateTimeOffset> now)

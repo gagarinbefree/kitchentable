@@ -9,7 +9,7 @@ namespace KitchenTable.Infrastructure;
 public static class ApprovalEndpoints
 {
     public record Scan(string Token);
-    public record Decision(string Id, string Secret, string Action, string Credential);
+    public record Decision(string Id, string Secret, string Action, string Credential, bool Device = false);
     private static bool HexKey(string? value) => value?.Length == 64 && value.All(char.IsAsciiHexDigit);
 
     public static void AddContactApprovals(this WebApplicationBuilder builder)
@@ -51,7 +51,7 @@ public static class ApprovalEndpoints
             return Results.Content(File.ReadAllText(Path.Combine(env.ContentRootPath, "ApprovalPage.html"))
                 .Replace("__CLIENT_ID__", System.Net.WebUtility.HtmlEncode(config.GoogleClientId)), "text/html; charset=utf-8");
         });
-        app.MapPost("/contacts/decision", async (Decision body, ISender sender, ApprovalOptions config, CancellationToken ct) =>
+        app.MapPost("/contacts/decision", async (Decision body, ISender sender, DeviceAccess devices, ApprovalOptions config, CancellationToken ct) =>
         {
             if (!config.Ready) return Results.StatusCode(503);
             if (!HexKey(body.Id) || !HexKey(body.Secret) || body.Action is not ("approve" or "reject") ||
@@ -65,7 +65,12 @@ public static class ApprovalEndpoints
             catch (InvalidJwtException) { return Results.Unauthorized(); }
             if (!identity.EmailVerified || !StringComparer.OrdinalIgnoreCase.Equals(config.AdminEmail, identity.Email))
                 return Results.StatusCode(403);
-            try { return Results.Ok(await sender.Send(new DecideApproval(body.Id, body.Secret, body.Action == "approve"), ct)); }
+            try
+            {
+                if (body.Device)
+                    return Results.Ok(await devices.Decide(body.Id, body.Secret, body.Action == "approve", ct));
+                return Results.Ok(await sender.Send(new DecideApproval(body.Id, body.Secret, body.Action == "approve"), ct));
+            }
             catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
         }).RequireRateLimiting("turn");
     }
