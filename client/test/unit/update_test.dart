@@ -43,6 +43,40 @@ void main() {
       2000001,
     );
   });
+  test('legacy Android bridge updates 1.x once and never downgrades 2.x', () {
+    final bridge = {
+      ...release,
+      'tag_name': 'v1.0.95',
+      'assets': [
+        {'name': 'KitchenTable-Windows-x64.zip', 'state': 'uploaded'},
+        {'name': 'SHA256SUMS.txt', 'state': 'uploaded'},
+        ...release['assets'] as List,
+      ],
+    };
+    for (final installed in [1, 63, 92, 94]) {
+      final update = findUpdate(bridge, installed)!;
+      expect(update.code, 95);
+      expect(update.url.path, endsWith('/v1.0.95/KitchenTable-Android.apk'));
+    }
+    for (final installed in [95, 2000000, 2000001, 2000002]) {
+      expect(findUpdate(bridge, installed), isNull);
+    }
+    final next = findUpdate({...release, 'tag_name': 'v2.0.3'}, 95)!;
+    expect(next.code, 2000003);
+    expect(next.url.path, endsWith('/v2.0.3/KitchenTable-Android.apk'));
+  });
+  test('later major versions remain discoverable without a new bridge', () {
+    final next = findUpdate({...release, 'tag_name': 'v3.0.0'}, 2000002)!;
+    expect(next.code, 3000000);
+    expect(next.version, '3.0.0');
+    expect(next.url.path, endsWith('/v3.0.0/KitchenTable-Android.apk'));
+    for (final tag in ['v0.0.4', 'v02.0.1', 'v2.0.1234567', 'v2101.0.0']) {
+      expect(
+        () => findUpdate({...release, 'tag_name': tag}, 95),
+        throwsFormatException,
+      );
+    }
+  });
   test(
     'only a verified download reaches the installer and cancel stops handoff',
     () async {

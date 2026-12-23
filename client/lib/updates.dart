@@ -29,10 +29,13 @@ AppRelease? findUpdate(Map<String, dynamic> release, int installed) {
   if (release['draft'] == true || release['prerelease'] == true) return null;
   final tag = release['tag_name'];
   final match = tag is String
-      ? RegExp(r'^v([12])\.0\.([0-9]{1,6})$').firstMatch(tag)
+      ? RegExp(r'^v([1-9][0-9]{0,3})\.0\.(0|[1-9][0-9]{0,5})$').firstMatch(tag)
       : null;
   if (match == null) throw const FormatException('Unknown release tag');
-  final code = (match[1] == '2' ? 2000000 : 0) + int.parse(match[2]!);
+  // The original 1.0.x releases used the patch alone as their Android code.
+  final major = int.parse(match[1]!);
+  final code = (major == 1 ? 0 : major * 1000000) + int.parse(match[2]!);
+  if (code > 2100000000) throw const FormatException('Invalid Android code');
   if (code <= installed) return null;
   final assets = release['assets'];
   if (assets is List) {
