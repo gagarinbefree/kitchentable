@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'client_platform.dart';
+import 'link_widgets.dart' show openSite;
 import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
@@ -44,7 +46,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   bool _ringing = false;
 
   Future<void> _androidVideo(String method, [bool? value]) async {
-    if (kIsWeb) return;
+    if (!isAndroidDevice) return;
     try {
       await const MethodChannel('kitchentable/video')
           .invokeMethod<void>(method, value);
@@ -94,7 +96,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.checkUpdatesOnStart) {
+    if (!isWindowsDesktop && widget.checkUpdatesOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) offerUpdate(context, ref);
       });
@@ -249,6 +251,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               if (approval != null && approval.status != 'approved')
                 ApprovalNotice(approval),
               Text(switch (inbox.connection) {
+                Connection.unconfigured when isWindowsDesktop => 'Вход и переписка в этой сборке Windows пока недоступны. Можно настроить профиль и оформление.',
                 Connection.unconfigured =>
                   'Веб-приложение ещё не подключено к серверу',
                 Connection.connecting => 'Подключение…',
@@ -256,18 +259,29 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 Connection.offline => 'Соединение потеряно · повторяем',
               }, style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 16),
-              FilledButton(
-                onPressed: inbox.connection == Connection.online
-                    ? () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ContactInvitePage(),
-                          ),
-                        );
-                      }
-                    : null,
-                child: const Text('Добавить абонента'),
-              ),
+              if (isWindowsDesktop &&
+                  inbox.connection == Connection.unconfigured)
+                FilledButton.icon(
+                  onPressed: () => openSite(
+                    context,
+                    Uri.parse('https://gagarinbefree.github.io/kitchentable/'),
+                  ),
+                  icon: const Icon(Icons.open_in_new),
+                  label: const Text('Открыть веб-версию'),
+                )
+              else
+                FilledButton(
+                  onPressed: inbox.connection == Connection.online
+                      ? () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const ContactInvitePage(),
+                            ),
+                          );
+                        }
+                      : null,
+                  child: const Text('Добавить абонента'),
+                ),
               const SizedBox(height: 12),
               const Divider(height: 1),
               if (memberships.hasError)

@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
 import 'firebase_contacts.dart';
+import 'client_platform.dart';
 import 'firebase_encryption.dart';
 import 'message_cipher.dart';
 import 'secure_messages.dart';
@@ -26,8 +27,9 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   FirebaseDirect(this.credential);
   static const webSiteKey = String.fromEnvironment('KT_WEB_APPCHECK_SITE_KEY');
   static const webAppId = String.fromEnvironment('KT_FIREBASE_APP');
-  static bool get configured =>
-      !kIsWeb || (webSiteKey.isNotEmpty && webAppId.contains(':web:'));
+  static bool get configured => kIsWeb
+      ? webSiteKey.isNotEmpty && webAppId.contains(':web:')
+      : !isWindowsDesktop;
   Future<void>? _webAppCheck;
   final String credential;
   FirebaseCalls? _calls;

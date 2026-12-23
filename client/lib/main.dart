@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'client_platform.dart';
 import 'chat_history_list.dart';
 import 'call_history.dart';
 import 'device_services.dart';
@@ -42,18 +43,18 @@ Future<void> main() async {
         initialProfileNamesProvider.overrideWithValue(names),
         initialInboxOrderProvider.overrideWithValue(order),
       ],
-      child: MyApp(
-        home: setup == null
-            ? null
-            : DeviceSetup(
-                initial: setup,
-                home: () =>
-                    InboxPage(conversation: (peer) => ChatPage(peer: peer)),
-              ),
-      ),
+      child: MyApp(home: startupHome(setup)),
     ),
   );
 }
+
+// Keep the initial setup pending until Windows authentication is available.
+Widget? startupHome(String? setup) => setup == null || isWindowsDesktop
+    ? null
+    : DeviceSetup(
+        initial: setup,
+        home: () => InboxPage(conversation: (peer) => ChatPage(peer: peer)),
+      );
 
 class MyApp extends ConsumerWidget {
   const MyApp({this.home, super.key});

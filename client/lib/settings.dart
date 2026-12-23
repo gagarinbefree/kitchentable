@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'client_platform.dart';
 import 'device_setup.dart';
 import 'scheme_editor.dart';
 
@@ -44,24 +45,28 @@ class SettingsPage extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            ListTile(
-              leading: const Icon(Icons.system_update),
-              title: const Text('Обновления'),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
+            if (!isWindowsDesktop)
+              ListTile(
+                leading: const Icon(Icons.system_update),
+                title: const Text('Обновления'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
+                ),
               ),
-            ),
             if (kIsWeb) const WebCallSettings(),
-            ListTile(
-              leading: const Icon(Icons.devices),
-              title: const Text('Подключить устройство'),
-              onTap: () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const DeviceScanner()),
+            if (!isWindowsDesktop)
+              ListTile(
+                leading: const Icon(Icons.devices),
+                title: const Text('Подключить устройство'),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const DeviceScanner(),
+                  ),
+                ),
               ),
-            ),
-            if (!kIsWeb)
+            if (isAndroidDevice)
               ListTile(
                 leading: const Icon(Icons.notifications_active_outlined),
                 title: const Text('Входящие звонки'),

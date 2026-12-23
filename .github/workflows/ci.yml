@@ -109,6 +109,43 @@ jobs:
           compression-level: 0
           retention-days: 7
 
+  windows:
+    name: Build Windows x64
+    needs: version
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with: {persist-credentials: false}
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with: {flutter-version: '3.50.1', channel: stable, cache: true}
+      - name: Test Windows startup and build the native client
+        working-directory: client
+        shell: pwsh
+        env:
+          KT_VERSION: ${{ needs.version.outputs.name }}
+        run: |
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          flutter test --no-pub --reporter expanded test/unit/windows_startup_test.dart
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Windows version resources use four 16-bit integers.
+          flutter build windows --release --no-pub --build-name="$env:KT_VERSION" --build-number=0 --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git diff --exit-code -- pubspec.lock
+      - name: Package the executable, Flutter assets and Visual C++ runtime
+        shell: pwsh
+        run: ./ci/package-windows.ps1 -Version '${{ needs.version.outputs.name }}' -OutputDirectory "$env:RUNNER_TEMP"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KitchenTable-Windows-x64
+          path: ${{ runner.temp }}/KitchenTable-Windows-x64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
   sign:
     name: Sign Android release
     needs: [version, server, android]
@@ -177,23 +214,29 @@ jobs:
         uses: actions/deploy-pages@v4
 
   release:
-    name: Publish Android release
-    needs: [version, deploy]
+    name: Publish Android and Windows release
+    needs: [version, deploy, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {contents: write}
     steps:
       - uses: actions/download-artifact@v4
         with: {name: KitchenTable-Android}
-      - name: Publish signed APK
+      - uses: actions/download-artifact@v4
+        with: {name: KitchenTable-Windows-x64}
+      - name: Publish signed APK and Windows ZIP
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mv app-release.apk KitchenTable-Android.apk
+          unzip -tq KitchenTable-Windows-x64.zip
+          assets=(KitchenTable-Android.apk KitchenTable-Windows-x64.zip)
+          sha256sum "${assets[@]}" > SHA256SUMS.txt
+          assets+=(SHA256SUMS.txt)
           tag="v${{ needs.version.outputs.name }}"
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$tag" KitchenTable-Android.apk --clobber -R "$GITHUB_REPOSITORY"
+            gh release upload "$tag" "${assets[@]}" --clobber -R "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" KitchenTable-Android.apk -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KitchenTable $tag" --generate-notes
+            gh release create "$tag" "${assets[@]}" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "KitchenTable $tag" --notes "Windows x64. Предварительная сборка для проверки интерфейса. Вход и переписка пока доступны в Android и веб-версии." --generate-notes
           fi

@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'client_platform.dart';
 import 'room_transport.dart';
 import 'android_calls.dart';
 
@@ -15,7 +16,7 @@ final videoProvider = Provider<VideoController>((ref) {
   final controller = VideoController(
     transport is VideoWire ? transport as VideoWire : null,
   );
-  if (!kIsWeb) {
+  if (isAndroidDevice) {
     final actions = AndroidCallActions(controller.openIncoming)..start();
     ref.onDispose(actions.dispose);
   }
