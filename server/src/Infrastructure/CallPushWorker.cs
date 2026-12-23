@@ -69,20 +69,30 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
         var devices = access.Database.Collection("subscribers").Document(callee.ToString(CultureInfo.InvariantCulture)).Collection("push");
         var markers = access.Database.Collection("callPushes");
         var voice = call.TryGetValue<bool>("voice", out var audioOnly) && audioOnly;
-        var android = SendAndroid(reference, removed, voice, caller, callee, now, deadline, devices.Document("android"), ct);
-        if (removed) await android;
-        else await Task.WhenAll(android, webPush.Send(devices.Document("web"),
-            markers.Document(reference.Id + "_web_incoming"), deadline, ct, voice));
+        var registrations = await devices.GetSnapshotAsync(ct);
+        await Task.WhenAll(Registrations(registrations).Select(registration =>
+        {
+            if (registration.ContainsField("token"))
+                return SendAndroid(reference, removed, voice, caller, callee, now, deadline, registration, ct);
+            var kind = removed ? "ended" : "incoming";
+            var marker = markers.Document($"{reference.Id}_{registration.Id}_{kind}");
+            return webPush.Send(registration.Reference, marker, deadline, ct, voice, reference.Id, removed);
+        }));
     }
 
+    // During upgrades a legacy platform slot and a device slot may hold the same endpoint.
+    internal static IEnumerable<DocumentSnapshot> Registrations(QuerySnapshot snapshot) =>
+        snapshot.Documents.Where(d => d.ContainsField("token") || d.ContainsField("endpoint"))
+            .OrderByDescending(d => d.Id.Length)
+            .DistinctBy(d => d.TryGetValue<string>("token",out var token) ? token : d.GetValue<string>("endpoint"));
+
     private async Task SendAndroid(DocumentReference reference, bool removed, bool voice, long caller, long callee,
-        DateTimeOffset now, DateTimeOffset deadline, DocumentReference device, CancellationToken ct)
+        DateTimeOffset now, DateTimeOffset deadline, DocumentSnapshot registration, CancellationToken ct)
     {
         var kind = removed ? "call_ended" : "incoming_call";
-        var marker = access.Database.Collection("callPushes").Document(reference.Id + "_" + kind);
+        var device=registration.Reference;
+        var marker = access.Database.Collection("callPushes").Document($"{reference.Id}_{device.Id}_{kind}");
         if ((await marker.GetSnapshotAsync(ct)).Exists) return;
-        var registration = await device.GetSnapshotAsync(ct);
-        if (!registration.Exists) return;
         var token = registration.GetValue<string>("token");
         var remaining = Math.Clamp((int)(deadline - now).TotalSeconds, 1, 45);
         using var request = new HttpRequestMessage(HttpMethod.Post,

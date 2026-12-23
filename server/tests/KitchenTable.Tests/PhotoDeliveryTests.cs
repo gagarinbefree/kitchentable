@@ -93,6 +93,27 @@ public class PhotoDeliveryTests
             (await to.PostAsync(url + "/saved", null)).EnsureSuccessStatusCode();
             (await to.PostAsync(url + "/saved", null)).EnsureSuccessStatusCode();
             Assert.False(File.Exists(disk.Ready(sender, id)));
+            using var linked = await Device(recipient, android);
+            string DeviceKey(HttpClient client) => DeviceAccess.DeviceId(TurnAccess.KeyDigest(client.DefaultRequestHeaders.Authorization!.ToString())!);
+            var pair = new string('a',64);
+            var job = db.Document($"subscribers/{recipient}/deviceSync/{pair}");
+            await job.SetAsync(new {source=DeviceKey(to),target=DeviceKey(linked),cursor="",expiresAt=Timestamp.FromDateTime(DateTime.UtcNow.AddDays(1))});
+            var history = $"/photos/sync/{pair}";
+            var item = $"?key=image-{id:D}";
+            var put = history + item + $"&size={bytes.Length}&upload={id:D}&offset=";
+            Assert.Equal(HttpStatusCode.Forbidden,(await linked.PutAsync(put+"0", new ByteArrayContent(bytes))).StatusCode);
+            (await to.PutAsync(put+"0", new ByteArrayContent(bytes[..18]))).EnsureSuccessStatusCode();
+            Assert.False((await linked.GetAsync(history+item+"&offset=0")).IsSuccessStatusCode);
+            (await to.PutAsync(put+"18", new ByteArrayContent(bytes[18..]))).EnsureSuccessStatusCode();
+            Assert.False((await other.GetAsync(history+item+"&offset=0")).IsSuccessStatusCode);
+            Assert.False((await to.GetAsync(history+item+"&offset=0")).IsSuccessStatusCode);
+            Assert.Equal(bytes, await linked.GetByteArrayAsync(history+item+"&offset=0"));
+            Assert.False((await to.PostAsync(history+"/saved"+item,null)).IsSuccessStatusCode);
+            for(int i=0;i<2;i++) (await linked.PostAsync(history+"/saved"+item,null)).EnsureSuccessStatusCode();
+            Assert.Empty(dir.GetFiles("*.device"));
+            Assert.Equal($"image-{id:D}",(await job.GetSnapshotAsync()).GetValue<string>("cursor"));
+            (await to.PostAsync(history+"/complete",null)).EnsureSuccessStatusCode();
+            Assert.False((await job.GetSnapshotAsync()).Exists);
             Assert.False((await db.Document($"subscribers/{recipient}/photoInbox/{id:D}").GetSnapshotAsync()).Exists);
             Assert.Equal(bytes, saved);
 

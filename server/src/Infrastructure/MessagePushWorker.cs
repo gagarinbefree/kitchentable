@@ -40,7 +40,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
                         last = change.Document;
                         var recipients = await Recipients(last, token);
                         foreach (var recipient in recipients)
-                            await Task.WhenAll(DeliverOrQueue(last, recipient, "web", token), DeliverOrQueue(last, recipient, "android", token));
+                            await DeliverOrQueue(last, recipient, "all", token);
                     }
                     if (last != null)
                         await cursor.SetAsync(new Dictionary<string, object> { { "at", last.GetValue<Timestamp>("sentAt") }, { "document", last.Reference } }, cancellationToken: token);
@@ -88,9 +88,18 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
             .Select(m => m.GetValue<long>("number")).ToList();
     }
 
-    private async Task DeliverOrQueue(DocumentSnapshot message, long recipient, string platform, CancellationToken ct)
+    private async Task DeliverOrQueue(DocumentSnapshot message, long recipient, string platform, CancellationToken ct, DocumentSnapshot? device = null)
     {
-        try { await Deliver(message, recipient, platform, ct); }
+        try
+        {
+            if (device == null) await Deliver(message, recipient, platform, ct);
+            else
+            {
+                var remaining = message.GetValue<Timestamp>("sentAt").ToDateTime() + Lifetime - DateTime.UtcNow;
+                if (remaining > TimeSpan.Zero)
+                    await DeliverOne(message,device.ContainsField("endpoint") ? "web" : "android",device,remaining,ct);
+            }
+        }
         catch (Exception error) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning("Message push {Platform} queued for retry ({Type}).", platform, error.GetType().Name);
@@ -137,8 +146,22 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
     {
         var remaining = message.GetValue<Timestamp>("sentAt").ToDateTime() + Lifetime - DateTime.UtcNow;
         if (remaining <= TimeSpan.Zero) return;
-        var registration = await Db.Document($"subscribers/{recipient}/push/{platform}").GetSnapshotAsync(ct);
-        if (!registration.Exists) return;
+        var registrations = await Db.Collection($"subscribers/{recipient}/push").GetSnapshotAsync(ct);
+        var targets = CallPushWorker.Registrations(registrations);
+        if (platform == "all")
+        {
+            await Task.WhenAll(targets.Select(d=>DeliverOrQueue(message,recipient,"device:"+d.Id,ct,d)));
+            return;
+        }
+        // Also drain retry records created before per-device delivery.
+        await Task.WhenAll(targets
+            .Where(d=>platform.StartsWith("device:",StringComparison.Ordinal)
+                ? platform == "device:"+d.Id : d.ContainsField("endpoint")== (platform=="web"))
+            .Select(d=>DeliverOne(message,d.ContainsField("endpoint") ? "web" : "android",d,remaining,ct)));
+    }
+
+    private async Task DeliverOne(DocumentSnapshot message,string platform,DocumentSnapshot registration,TimeSpan remaining,CancellationToken ct)
+    {
         var voice = message.ContainsField("voiceSeconds");
         var file = message.ContainsField("fileName");
         if (platform == "web") { await web.SendMessage(registration, remaining, ct, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file); return; }

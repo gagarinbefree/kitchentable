@@ -53,6 +53,13 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   FirebaseFirestore get database =>
       _database ?? (throw const FormatException('Disconnected'));
   int get number => _number ?? (throw const FormatException('Disconnected'));
+  late final String deviceId = sha256
+      .convert(
+        utf8.encode(
+          'installation/${sha256.convert([for (var i = 0; i < credential.length; i += 2) int.parse(credential.substring(i, i + 2), radix: 16)])}',
+        ),
+      )
+      .toString();
 
   Future<Map<String, String>> apiHeaders() async {
     const channel = MethodChannel('kitchentable/app-check');
@@ -73,7 +80,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   Future<Map<String, dynamic>> turnAccess() async {
     final response = await http
         .post(
-          Uri.parse('$chatServer/turn/credentials'),
+          Uri.parse('$chatServer/turn/credentials?devices=1'),
           headers: await apiHeaders(),
         )
         .timeout(const Duration(seconds: 15));
@@ -112,8 +119,13 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     final generation = ++_generation;
     final app = await initialize();
     final auth = FirebaseAuth.instanceFor(app: app);
-    if (auth.currentUser == null) {
+    final user = auth.currentUser;
+    if (user == null ||
+        (await user.getIdTokenResult()).claims?['device'] != deviceId) {
       final session = await turnAccess();
+      if (user != null && user.uid != session['number'].toString()) {
+        throw const FormatException('Installation revoked');
+      }
       await bindSubscriber(
         session['number'] as int,
         currentUid: null,
@@ -130,7 +142,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     _number = ownNumber;
     _database = FirebaseFirestore.instanceFor(app: app);
     // Start ringing as soon as authenticated, even on a slow inbox sync.
-    _calls = FirebaseCalls(database, number, turnAccess)
+    _calls = FirebaseCalls(database, number, turnAccess, deviceId)
       ..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();
     final subscriber = database.collection('subscribers').doc('$number');

@@ -20,6 +20,7 @@ public static class PhotoEndpoints
             var device = await db.Document($"deviceCredentials/{digest}").GetSnapshotAsync(http.RequestAborted);
             if (!device.Exists) return Results.Unauthorized();
             http.Items["photoOwner"] = device.GetValue<long>("number");
+            http.Items["photoDevice"] = DeviceAccess.DeviceId(digest);
             try { return await next(ctx); }
             catch (PhotoFailure e) { return Results.StatusCode(e.Status); }
         });
@@ -38,6 +39,7 @@ public static class PhotoEndpoints
         authenticated.MapPost("/links/preview", (HttpContext http, CancellationToken ct) =>
             http.RequestServices.GetRequiredService<LinkPreview>().Preview(http.Request, ct));
         authenticated.MapPost("/links/{id:guid}", PublishLink);
+        DeviceHistory.Map(authenticated);
         var routes = authenticated.MapGroup("/photos/{id:guid}");
         routes.MapPut("", Upload);
         routes.MapPost("/publish", Publish);
@@ -47,6 +49,7 @@ public static class PhotoEndpoints
             => Acknowledge(id, http, disk, records, true, ct));
     }
     private static long Owner(HttpContext http) => (long)http.Items["photoOwner"]!;
+    private static string Device(HttpContext http) => (string)http.Items["photoDevice"]!;
 
     private static async Task<IResult> PublishLink(Guid id, long? peer, string? group, string? replyTo,
         HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
@@ -72,9 +75,10 @@ public static class PhotoEndpoints
                 ? Results.NoContent() : Results.Conflict();
             if (!await records.MaySend(owner, target, ct)) return Results.StatusCode(403);
             await disk.SaveLink(owner, id, buffer[..count], ct);
-            try { await records.Publish(owner, id, target, count, hash, ct, link: link, replyTo: replyTo); }
+            try { await records.Publish(owner, id, target, count, hash, ct, link: link, replyTo: replyTo, origin: Device(http)); }
             catch (PhotoFailure) { File.Delete(disk.Ready(owner, id)); throw; }
-            if (link.Audience.Length == 0) File.Delete(disk.Ready(owner, id));
+            if (link.Audience.Length == 0 && (await records.Transfer(id).GetSnapshotAsync(ct)).GetValue<long[]>("pending").Length == 0)
+                File.Delete(disk.Ready(owner, id));
             return Results.NoContent();
         }
         finally { gate.Release(); }
@@ -124,7 +128,7 @@ public static class PhotoEndpoints
             var doc = await records.Transfer(id).GetSnapshotAsync(ct);
             if (doc.Exists) return PhotoRecords.Matches(doc, owner, target, size, sha256, roundSeconds, voiceSeconds: voiceSeconds, fileName: fileName) ? Results.NoContent() : Results.Conflict();
             await disk.Seal(owner, id, size, sha256, ct, roundSeconds.HasValue, voiceSeconds, file == true);
-            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds, voiceSeconds: voiceSeconds, fileName: fileName);
+            await records.Publish(owner, id, target, size, sha256, ct, roundSeconds, voiceSeconds: voiceSeconds, fileName: fileName, origin: Device(http));
             if ((await records.Transfer(id).GetSnapshotAsync(ct)).GetValue<long[]>("pending").Length == 0)
                 File.Delete(disk.Ready(owner, id, file == true));
             return Results.NoContent();
@@ -135,7 +139,7 @@ public static class PhotoEndpoints
     private static async Task<IResult> Download(Guid id, long offset, bool? link, bool? voice, bool? file, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         if (offset < 0) return Results.BadRequest();
-        if (!await records.CanReceive(Owner(http), id, ct)) return Results.NotFound();
+        if (!await records.CanReceive(Owner(http), id, ct, Device(http))) return Results.NotFound();
         var doc = await records.Transfer(id).GetSnapshotAsync(ct);
         if (doc.ContainsField("link") != (link == true)) return Results.NotFound();
         if (doc.ContainsField("voiceSeconds") != (voice == true)) return Results.NotFound();
@@ -163,7 +167,7 @@ public static class PhotoEndpoints
         // An already acknowledged item may be retried after a lost HTTP response.
         if (!doc.Exists || !doc.GetValue<long[]>("pending").Contains(owner)) return Results.NoContent();
         if (doc.ContainsField("link") != read) return Results.Conflict();
-        if (await records.Settle(id, owner, ct)) File.Delete(disk.Ready(doc.GetValue<long>("sender"), id, doc.ContainsField("fileName")));
+        if (await records.Settle(id, owner, ct, Device(http))) File.Delete(disk.Ready(doc.GetValue<long>("sender"), id, doc.ContainsField("fileName")));
         return Results.NoContent();
     }
 }
@@ -185,6 +189,11 @@ public sealed class PhotoCleanup(PhotoFiles files, PhotoRecords records, ILogger
         Directory.CreateDirectory(files.Root);
         foreach (var path in Directory.EnumerateFiles(files.Root))
         {
+            if (Path.GetExtension(path) == ".device")
+            {
+                if (File.GetLastWriteTimeUtc(path) < DateTime.UtcNow.AddDays(-7)) File.Delete(path);
+                continue;
+            }
             var name = Path.GetFileNameWithoutExtension(path);
             var split = name.IndexOf('-');
             if (split < 1 || !long.TryParse(name[..split], out var owner) || !Guid.TryParseExact(name[(split + 1)..], "D", out var id)) continue;
@@ -204,7 +213,7 @@ public sealed class PhotoCleanup(PhotoFiles files, PhotoRecords records, ILogger
                     continue;
                 }
                 if (doc.GetValue<long[]>("pending").Length == 0 ||
-                    ((ChatDocument.Expired(doc) || doc.GetValue<string>("group") != "") && await records.Settle(id, null, ct))) info.Delete();
+                    ((ChatDocument.Expired(doc) || doc.ContainsField("devices") || doc.GetValue<string>("group") != "") && await records.Settle(id, null, ct))) info.Delete();
             }
             finally { gate.Release(); }
         }

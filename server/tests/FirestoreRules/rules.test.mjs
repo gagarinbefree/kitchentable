@@ -91,6 +91,20 @@ test('photo receipts and download queues are server-written and private', async 
   await assertFails(updateDoc(doc(client(a),receipt),{delivered:99}));
 });
 
+test('push registrations are tied to the installation claim', async () => {
+  const first='1'.repeat(64),second='2'.repeat(64);
+  const active = device => environment.authenticatedContext(String(a),{device}).firestore();
+  const path = 'subscribers/'+a+'/push/android_'+first;
+  const payload = {token:'a'.repeat(80),updatedAt:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(active(first),path),payload));
+  await assertFails(setDoc(doc(active(second),path),payload));
+  await assertFails(getDoc(doc(active(second),path)));
+  await assertFails(deleteDoc(doc(active(second),path)));
+  await assertFails(setDoc(doc(client(a),path),payload));
+  await assertFails(setDoc(doc(active(first),'subscribers/'+a+'/deviceSync/test'),{state:'ready'}));
+  await assertFails(getDoc(doc(client(b),'subscribers/'+a+'/deviceSync/test')));
+});
+
 test('web call subscriptions are private to their installation', async () => {
   const path = `subscribers/${a}/push/web`;
   const value = { endpoint: 'https://web.push.apple.com/subscription', updatedAt: serverTimestamp() };
@@ -336,6 +350,26 @@ test('partial sends, counter jumps and spoofed senders are rejected', async () =
 
 test('new messages require a QR contact relationship', async () => {
   await assertFails(send(client(a), a, c));
+});
+
+test('only the first answering installation can signal or hang up', async () => {
+  const device = (number, ch) => environment.authenticatedContext(String(number),
+    {device: ch.repeat(64)}).firestore();
+  const first = device(b,'b'), second = device(b,'c'), caller = device(a,'a');
+  await updateDoc(doc(first, ownContact(b,a)), {hidden:false});
+  await assertSucceeds(startCall(caller, a,b,callId,{callerDevice:digest}));
+  const path = 'calls/' + callId;
+  const answer = {state:'accepted',acceptedAt:serverTimestamp(),answeredBy:'b'.repeat(64),answerAttempt:token};
+  await assertFails(updateDoc(doc(second,path),answer));
+  await assertSucceeds(updateDoc(doc(first,path),answer));
+  await assertFails(updateDoc(doc(second,path),{...answer,answeredBy:'c'.repeat(64)}));
+  const signal = {sender:b,kind:'answer',data:'sdp',createdAt:serverTimestamp()};
+  await assertFails(setDoc(doc(second,path+'/signals/answer'),signal));
+  await assertSucceeds(setDoc(doc(first,path+'/signals/answer'),signal));
+  const end = {state:'ended',endedAt:serverTimestamp()};
+  await assertFails(updateDoc(doc(second,path),end));
+  await assertFails(updateDoc(doc(device(a,'d'),path),end));
+  await assertSucceeds(updateDoc(doc(first,path),end));
 });
 
 test('calls require mutual visibility and acceptance before signaling', async () => {

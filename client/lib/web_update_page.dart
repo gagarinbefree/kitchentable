@@ -9,11 +9,11 @@ import 'web_update_view.dart';
 
 const _installedCode = int.fromEnvironment(
   'FLUTTER_BUILD_NUMBER',
-  defaultValue: 1,
+  defaultValue: 2000000,
 );
 const _installedVersion = String.fromEnvironment(
   'FLUTTER_BUILD_NAME',
-  defaultValue: '1.0.0',
+  defaultValue: '2.0.0',
 );
 
 Future<String?> _availableVersion() async {

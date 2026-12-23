@@ -128,15 +128,23 @@ service cloud.firestore {
       allow update: if validReceipt(request.resource.data) && request.resource.data.id > resource.data.id;
     }
 
+    match /subscribers/{owner}/deviceSync/{pair} {
+      allow read: if own(owner);
+    }
     match /subscribers/{owner}/push/{platform} {
-      allow get: if own(owner) && platform in ['android', 'web'];
-      allow create, update: if own(owner) && platform == 'android'
+      function installation(kind) {
+        let device = request.auth.token.get('device','');
+        return (device == '' && platform == kind) ||
+          (device.matches('^[0-9a-f]{64}$') && platform == kind + '_' + device);
+      }
+      allow get: if own(owner) && (installation('android') || installation('web'));
+      allow create, update: if own(owner) && installation('android')
         && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
         && request.resource.data.keys().hasAll(['token', 'updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096
         && request.resource.data.updatedAt == request.time;
-      allow create, update: if own(owner) && platform == 'web'
+      allow create, update: if own(owner) && installation('web')
         && (request.resource.data.keys().hasOnly(['endpoint','updatedAt'])
           || (request.resource.data.keys().hasOnly(['endpoint','updatedAt','auth','p256dh'])
             && request.resource.data.auth.matches('^[A-Za-z0-9_-]{22}$')
@@ -144,7 +152,7 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.endpoint is string && request.resource.data.endpoint.size() <= 2048
         && request.resource.data.endpoint.matches('https://([a-z0-9.-]+[.]push[.]apple[.]com/|fcm[.]googleapis[.]com/fcm/send/|updates[.]push[.]services[.]mozilla[.]com/)[^# ]+');
-      allow delete: if own(owner) && platform in ['android', 'web'];
+      allow delete: if own(owner) && (installation('android') || installation('web'));
     }
     // Only the authenticated server writes removal notices after verifying the author.
     match /subscribers/{owner}/removals/{notice} {
@@ -404,6 +412,10 @@ service cloud.firestore {
             && get(callPath(resource.data.id)).data.state in ['ringing', 'accepted']));
       allow delete: if own(owner);
     }
+    function callOwner(call) {
+      let field = me() == call.caller ? 'callerDevice' : 'answeredBy';
+      return !(field in call) || call[field] == request.auth.token.get('device','');
+    }
     match /calls/{id} {
       function validCallMode(data) {
         return (!('voice' in data) && !('voiceAccepted' in data))
@@ -413,7 +425,8 @@ service cloud.firestore {
       allow get, list: if callParticipant(resource.data);
       allow create: if signedIn() && id.matches('^[0-9a-f-]{36}$')
         && validCallMode(request.resource.data)
-        && request.resource.data.keys().hasOnly(['caller', 'callee', 'state', 'createdAt', 'voice'])
+        && request.resource.data.keys().hasOnly(['caller', 'callee', 'state', 'createdAt', 'voice','callerDevice'])
+        && request.resource.data.get('callerDevice','') == request.auth.token.get('device','')
         && request.resource.data.keys().hasAll(['caller', 'callee', 'state', 'createdAt'])
         && request.resource.data.caller == me() && request.resource.data.callee is int
         && request.resource.data.callee > 0 && request.resource.data.callee != me()
@@ -428,11 +441,15 @@ service cloud.firestore {
         && getAfter(slotPath(me())).data.peer == request.resource.data.callee
         && getAfter(slotPath(request.resource.data.callee)).data.peer == me();
       allow update: if callParticipant(resource.data)
+        && callOwner(resource.data)
         && validCallMode(request.resource.data)
         && ((resource.data.state == 'ringing' && me() == resource.data.callee
             && resource.data.createdAt + duration.value(45, 's') > request.time
             && request.resource.data.state == 'accepted' && request.resource.data.acceptedAt == request.time
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'acceptedAt', 'voiceAccepted']))
+            && request.resource.data.get('answeredBy','') == request.auth.token.get('device','')
+            && (('answerAttempt' in request.resource.data && request.resource.data.answerAttempt.matches('^[0-9a-f-]{36}$'))
+              || !('answeredBy' in request.resource.data))
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state', 'acceptedAt', 'voiceAccepted','answeredBy','answerAttempt']))
           || (resource.data.state == 'accepted' && !('connectedAt' in resource.data)
             && request.resource.data.connectedAt == request.time
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['connectedAt']))
@@ -446,7 +463,7 @@ service cloud.firestore {
       match /signals/{signal} {
         allow read: if callParticipant(get(callPath(id)).data);
         function validSignal(call, data) {
-          return callParticipant(call) && call.state == 'accepted'
+          return callParticipant(call) && callOwner(call) && call.state == 'accepted'
             && request.time < call.acceptedAt + duration.value(120, 's')
             && data.keys().hasOnly(['sender', 'kind', 'data', 'createdAt'])
             && data.sender == me() && data.createdAt == request.time

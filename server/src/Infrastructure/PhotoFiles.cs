@@ -16,7 +16,7 @@ public sealed class PhotoFiles(string root)
     private readonly SemaphoreSlim[] locks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
     public SemaphoreSlim Gate(Guid id) => locks[(uint)id.GetHashCode() % locks.Length];
     private readonly SemaphoreSlim[] budgets = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
-    private SemaphoreSlim Budget(long owner) => budgets[(uint)owner % budgets.Length];
+    internal SemaphoreSlim Budget(long owner) => budgets[(uint)owner % budgets.Length];
     public string Ready(long owner, Guid id, bool document = false) =>
         Path.Combine(Root, $"{owner}-{id:D}" + (document ? ".file" : ".photo"));
     private string Partial(long owner, Guid id, bool document = false) =>
@@ -61,7 +61,7 @@ public sealed class PhotoFiles(string root)
         {
             long used = 0;
             foreach (var item in new DirectoryInfo(Root).EnumerateFiles($"{owner}-*"))
-                if (item.Extension is ".file" or ".upload") used += item.Length;
+                if (item.Extension is ".file" or ".upload" or ".device") used += item.Length;
             if (used - length + size > ChatDocument.Quota)
             {
                 if (file.Exists) file.Delete();

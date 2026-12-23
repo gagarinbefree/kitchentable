@@ -32,6 +32,21 @@ self.addEventListener('push', event => {
   try { payload = text ? JSON.parse(text) : {type: 'call'}; }
   catch { payload = {type: 'message'}; }
   if (payload?.web_push === 8030) payload = payload.notification?.data;
+  if (payload?.type === 'call_ended') {
+    event.waitUntil((async () => {
+      if (payload.replace) {
+        await self.registration.showNotification('KitchenTable', {
+          tag: 'kitchentable-call', silent: true, body: 'Звонок завершён', data: {id: payload.id}
+        });
+        return;
+      }
+      const current = await self.registration.getNotifications({tag: 'kitchentable-call'});
+      for (const notice of current) {
+        if (notice.data?.id === payload.id) notice.close();
+      }
+    })());
+    return;
+  }
   const call = payload?.type === 'call';
   const expired = call && Number.isFinite(payload.expiresAt) && payload.expiresAt <= Date.now();
   const messages = {file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
@@ -41,6 +56,7 @@ self.addEventListener('push', event => {
     : messages[payload?.type] || 'Новое сообщение';
   const notify = self.registration.showNotification('KitchenTable', {
     body,
+    data: call ? {id: payload.id} : {},
     tag: expired ? 'kitchentable-missed' : call ? 'kitchentable-call' : 'kitchentable-messages',
     icon: new URL('icons/Icon-192.png', self.registration.scope).href
   });

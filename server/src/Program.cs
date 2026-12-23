@@ -71,7 +71,8 @@ turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess acce
     try { device = await access.Identify(digest, ClientAddress.Get(context, trustedGateway), context.RequestAborted); }
     catch (RegistrationLimitException) { return Results.StatusCode(StatusCodes.Status429TooManyRequests); }
     var number = device.Number;
-    var token = tokens.ForSubscriber(number, device.Session);
+    var token = tokens.ForSubscriber(number, device.Session,
+        context.Request.Query["devices"] == "1" ? DeviceAccess.DeviceId(digest) : "");
     if (token is null) return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
     var iceServers = await access.HasVisibleContacts(number, context.RequestAborted) ? access.IceServers(number) : [];
     return Results.Ok(new { number, firebaseToken = token, iceServers });

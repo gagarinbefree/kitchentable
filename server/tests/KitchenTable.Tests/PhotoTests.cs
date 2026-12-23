@@ -8,6 +8,30 @@ namespace KitchenTable.Tests;
 
 public class PhotoTests
 {
+    [Fact, Trait("Category","DeviceIntegration")]
+    public async Task Outgoing_copy_and_both_receiving_devices_must_save_before_deletion()
+    {
+        var db = new FirestoreDbBuilder { ProjectId = "demo-photo-devices", EmulatorDetection = EmulatorDetection.EmulatorOnly }.Build();
+        var photos = new PhotoRecords(db);
+        var id = Guid.NewGuid();
+        await db.Document("system/messageCounter").SetAsync(new { lastId=0 });
+        await db.Document("subscribers/11/contacts/12").SetAsync(new { hidden=false });
+        await db.Document("subscribers/12/contacts/11").SetAsync(new { hidden=false });
+        await db.Document("deviceSets/11").SetAsync(new { ids=new[]{"first","second"} });
+        await db.Document("deviceSets/12").SetAsync(new { ids=new[]{"phone","tablet"} });
+        await photos.Publish(11,id,new(12,null),64,new string('d',64),default,origin:"first");
+        Assert.False(await photos.CanReceive(11,id,default,"first"));
+        Assert.True(await photos.CanReceive(11,id,default,"second"));
+        Assert.False(await photos.Settle(id,12,default,"phone"));
+        Assert.False(await photos.Settle(id,12,default,"phone"));
+        Assert.False(await photos.CanReceive(12,id,default,"phone"));
+        Assert.True(await photos.CanReceive(12,id,default,"tablet"));
+        Assert.False(await photos.Settle(id,12,default,"tablet"));
+        Assert.Equal(1,(await photos.Transfer(id).GetSnapshotAsync()).GetValue<long>("delivered"));
+        Assert.True(await photos.Settle(id,11,default,"second"));
+        Assert.False((await db.Document($"subscribers/11/photoInbox/{id}").GetSnapshotAsync()).Exists);
+    }
+
     [Fact, Trait("Category", "Unit")]
     public async Task Documents_have_a_separate_limit_safe_names_and_a_per_sender_quota()
     {

@@ -41,7 +41,8 @@ public sealed class PhotoRecords(FirestoreDb db)
     }
 
     public Task Publish(long owner, Guid id, PhotoTarget target, int size, string sha, CancellationToken ct,
-        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null, int? voiceSeconds = null, string? fileName = null) =>
+        int? roundSeconds = null, LinkPacket? link = null, string? replyTo = null, int? voiceSeconds = null, string? fileName = null,
+        string? origin = null) =>
         db.RunTransactionAsync(async tx =>
         {
             var reference = Transfer(id);
@@ -53,6 +54,18 @@ public sealed class PhotoRecords(FirestoreDb db)
             }
             var body = fileName != null ? "Файл" : link != null ? "Ссылка" : voiceSeconds.HasValue ? "Голосовое сообщение" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
             long[] recipients;
+            Dictionary<string,string[]> devices;
+            async Task<Dictionary<string,string[]>> Targets(long[] peers)
+            {
+                var rows = await tx.GetAllSnapshotsAsync(peers.Append(owner).Select(n => db.Document($"deviceSets/{n}")),cancellationToken:ct);
+                var result = new Dictionary<string,string[]>();
+                foreach (var row in rows.Where(row => row.Exists))
+                {
+                    var ids = row.GetValue<string[]>("ids").Where(d=>d!=origin).ToArray();
+                    if (ids.Length > 0) result[row.Id] = ids;
+                }
+                return result;
+            }
             var msg = new Dictionary<string, object>
             {
                 ["sender"] = owner,
@@ -84,6 +97,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                         throw new PhotoFailure(403);
                 }
                 var next = checked(docs[2].GetValue<long>("lastId") + 1);
+                devices=await Targets([peer]);
                 msg["id"] = next; msg["recipient"] = peer; msg["token"] = id.ToString("D");
                 tx.Update(counter, "lastId", next);
                 tx.Create(db.Document($"subscribers/{owner}/sent/{id:D}"), new { id = next, recipient = peer, body });
@@ -107,6 +121,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                         source.GetValue<Timestamp>("sentAt") < author.GetValue<Timestamp>("joinedAt")) throw new PhotoFailure(403);
                 }
                 recipients = roster.Documents.Select(d => d.GetValue<long>("number")).Where(n => n != owner).ToArray();
+                devices=await Targets(recipients);
                 msg["authorName"] = author.GetValue<string>("displayName");
                 tx.Create(group.Collection("messages").Document(id.ToString("D")), msg);
             }
@@ -128,8 +143,15 @@ public sealed class PhotoRecords(FirestoreDb db)
                 meta["link"] = true;
                 if (replyTo != null) meta["replyTo"] = replyTo;
             }
-            foreach (var recipient in recipients) tx.Create(Inbox(recipient, id), meta);
-            meta = new(meta) { ["total"] = recipients.Length, ["pending"] = recipients, ["delivered"] = 0 };
+            var pending=devices.ContainsKey(owner.ToString()) ? recipients.Append(owner).ToArray() : recipients;
+            foreach (var recipient in pending)
+            {
+                var entry=new Dictionary<string,object>(meta);
+                if (devices.TryGetValue(recipient.ToString(),out var ids)) entry["devices"]=ids;
+                tx.Create(Inbox(recipient,id),entry);
+            }
+            meta = new(meta) { ["total"] = recipients.Length, ["pending"] = pending, ["delivered"] = 0 };
+            if (devices.Count>0) meta["devices"]=devices;
             // Pending shrinks after each download. Keep the original audience for recalls after a member leaves.
             if (target.Group != null) meta["recipients"] = recipients;
             tx.Create(reference, meta);
@@ -156,15 +178,19 @@ public sealed class PhotoRecords(FirestoreDb db)
         return rows.Where(d => Active(d) && d.GetValue<Timestamp>("joinedAt") <= sent).Select(d => d.GetValue<long>("number")).ToHashSet();
     }
 
-    public Task<bool> CanReceive(long user, Guid id, CancellationToken ct) => db.RunTransactionAsync(async tx =>
+    private static Dictionary<string,string[]> TargetsOf(DocumentSnapshot doc) =>
+        doc.TryGetValue<Dictionary<string,string[]>>("devices",out var targets) ? targets : new();
+
+    public Task<bool> CanReceive(long user, Guid id, CancellationToken ct,string? device=null) => db.RunTransactionAsync(async tx =>
     {
         var doc = await tx.GetSnapshotAsync(Transfer(id), ct);
         if (!doc.Exists || ChatDocument.Expired(doc) || !doc.GetValue<long[]>("pending").Contains(user)) return false;
+        if (TargetsOf(doc).TryGetValue(user.ToString(),out var ids) && !ids.Contains(device)) return false;
         return (await Eligible(tx, doc, [user], ct)).Contains(user);
     }, cancellationToken: ct);
 
     // Removing the final pending delivery commits before the file is unlinked. The sweeper retries after a crash.
-    public Task<bool> Settle(Guid id, long? ack, CancellationToken ct) => db.RunTransactionAsync(async tx =>
+    public Task<bool> Settle(Guid id, long? ack, CancellationToken ct, string? device=null) => db.RunTransactionAsync(async tx =>
     {
         var reference = Transfer(id);
         var doc = await tx.GetSnapshotAsync(reference, ct);
@@ -177,16 +203,49 @@ public sealed class PhotoRecords(FirestoreDb db)
             return true;
         }
         var eligible = await Eligible(tx, doc, pending, ct);
-        var revoked = pending.Length - eligible.Count;
-        var delivered = ack is long peer && eligible.Remove(peer);
-        if (revoked > 0 || delivered)
+        var sender = doc.GetValue<long>("sender");
+        var devices=TargetsOf(doc);
+        var changed = new Dictionary<long,string[]>();
+        if (ack == null && devices.Count>0)
         {
-            foreach (var n in pending.Where(n => !eligible.Contains(n))) tx.Delete(Inbox(n, id));
+            var sets=await tx.GetAllSnapshotsAsync(devices.Keys.Select(n=>db.Document($"deviceSets/{n}")),cancellationToken:ct);
+            foreach(var row in sets.Where(s=>s.Exists))
+            {
+                var keep=devices[row.Id].Intersect(row.GetValue<string[]>("ids")).ToArray();
+                if(keep.Length==devices[row.Id].Length) continue;
+                if(keep.Length==0) eligible.Remove(long.Parse(row.Id));
+                else changed[long.Parse(row.Id)]=keep;
+            }
+        }
+        var revoked = pending.Count(n=>n!=sender && !eligible.Contains(n));
+        var delivered=false;
+        if(ack is long peer && eligible.Contains(peer))
+        {
+            if(devices.TryGetValue(peer.ToString(),out var ids))
+            {
+                if(!ids.Contains(device)) return false;
+                if(ids.Length>1) changed[peer]=ids.Where(d=>d!=device).ToArray();
+                else delivered=eligible.Remove(peer);
+            }
+            else delivered=eligible.Remove(peer);
+        }
+        if (pending.Length!=eligible.Count || changed.Count>0)
+        {
+            foreach (var n in pending)
+            {
+                if(!eligible.Contains(n)) { devices.Remove(n.ToString()); tx.Delete(Inbox(n,id)); }
+                else if(changed.TryGetValue(n,out var remaining))
+                {
+                    devices[n.ToString()]=remaining;
+                    tx.Update(Inbox(n,id),"devices",remaining);
+                }
+            }
             tx.Update(reference, new Dictionary<string, object>
             {
+                ["devices"] = devices.Count>0 ? devices : FieldValue.Delete,
                 ["pending"] = eligible.ToArray(),
                 ["total"] = doc.GetValue<long>("total") - revoked,
-                ["delivered"] = doc.GetValue<long>("delivered") + (delivered ? 1 : 0)
+                ["delivered"] = doc.GetValue<long>("delivered") + (delivered && ack!=sender ? 1 : 0)
             });
         }
         return eligible.Count == 0;

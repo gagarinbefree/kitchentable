@@ -172,10 +172,14 @@ class DeviceAccess {
           names[e.key == 'self' ? null : int.parse(e.key)] = e.value as String;
         }
       }
-      final app = await api.initialize();
-      await FirebaseAuth.instanceFor(app: app).signOut();
+      await clearPreviousSession();
       return '';
     });
     return names;
+  }
+
+  Future<void> clearPreviousSession() async {
+    final app = await api.initialize();
+    await FirebaseAuth.instanceFor(app: app).signOut();
   }
 }

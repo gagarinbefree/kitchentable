@@ -225,9 +225,13 @@ class VideoController extends ChangeNotifier {
     }
     final id = event['id'];
     if (id is! String) return;
-    if (kind == 'ended' || kind == 'timeout') {
+    if (kind == 'ended' || kind == 'timeout' || kind == 'answeredElsewhere') {
       if (_pendingRing?['id'] == id) _pendingRing = null;
       if (_answerId == id) _answerId = null;
+    }
+    if (kind == 'answeredElsewhere') {
+      if (call != null && call.id == id) unawaited(_finish(call, null));
+      return;
     }
     if (kind == 'ring') {
       final expiry = event['expiresAt'];

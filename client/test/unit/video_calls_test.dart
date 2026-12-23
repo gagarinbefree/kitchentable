@@ -21,6 +21,23 @@ class Wire implements VideoWire {
 
 void main() {
   test(
+    'another device answering silently clears active and suspended rings',
+    () async {
+      final wire = Wire();
+      final calls = VideoController(wire);
+      addTearDown(calls.dispose);
+      for (final visible in [true, false]) {
+        calls.foreground = visible;
+        wire.onVideo!({'id': 'ring', 'kind': 'ring', 'peer': 2});
+        wire.onVideo!({'id': 'ring', 'kind': 'answeredElsewhere'});
+        calls.foreground = true;
+        expect(calls.current, isNull);
+        expect(calls.notice, isNull);
+        expect(wire.sent, isEmpty);
+      }
+    },
+  );
+  test(
     'voice calls request audio only and signal the same mode on answer',
     () async {
       final wire = Wire();

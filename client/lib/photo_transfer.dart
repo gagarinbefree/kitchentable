@@ -4,6 +4,8 @@ import 'dart:math';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
+import 'package:cryptography/cryptography.dart' as cipher;
+import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -14,10 +16,13 @@ import 'chat_file.dart';
 import 'firebase_transport.dart';
 import 'links.dart';
 import 'link_service.dart';
+import 'messaging_keys.dart';
 import 'photo_storage.dart';
 import 'photo_validation.dart';
 import 'room_transport.dart';
 import 'voice_audio.dart';
+
+part 'device_history.dart';
 
 String _mediaKey(
   String id, {
@@ -49,7 +54,14 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
         .collection('subscribers/$owner/photoInbox')
         .snapshots(includeMetadataChanges: true)
         .where((snapshot) => !snapshot.metadata.isFromCache)
-        .map((snap) => {for (final doc in snap.docs) doc.id: doc.data()}),
+        .map(
+          (snap) => {
+            for (final doc in snap.docs)
+              if ((doc.data()['devices'] as List?)?.contains(api.deviceId) ??
+                  true)
+                doc.id: doc.data(),
+          },
+        ),
     owner,
     ref.watch(photoStorageProvider),
     (id) {
@@ -70,6 +82,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
     fireImmediately: true,
   );
   sync.start();
+  sync._watchHistory(api);
   return sync;
 });
 
@@ -156,6 +169,10 @@ class PhotoSync extends ChangeNotifier {
   final progress = <String, double>{};
   final errors = <String, String>{};
   StreamSubscription<Object?>? _subscription;
+  StreamSubscription<Object?>? _history;
+  Timer? _historyRetry;
+  bool _syncing = false;
+  final _jobs = <String, Map<String, dynamic>>{};
   Timer? _retry;
   bool _closed = false, _busy = false, _again = false;
   void _update() {
@@ -376,7 +393,8 @@ class PhotoSync extends ChangeNotifier {
       await disk.write(key, content.encode());
       if (!_closed) stored(id);
     }
-    if (await disk.read(marker) != null && !_revoked.contains(id)) {
+    if ((meta['sender'] == owner || await disk.read(marker) != null) &&
+        !_revoked.contains(id)) {
       await _request('POST', '$id/read', {});
       await disk.remove(marker);
       _inbox.remove(id);
@@ -581,6 +599,8 @@ class PhotoSync extends ChangeNotifier {
     _reconnect?.cancel();
     _retry?.cancel();
     _subscription?.cancel();
+    _history?.cancel();
+    _historyRetry?.cancel();
     _client.close();
     super.dispose();
   }

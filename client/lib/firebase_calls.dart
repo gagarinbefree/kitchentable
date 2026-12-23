@@ -1,10 +1,16 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:uuid/uuid.dart';
+
+class _AnsweredElsewhere implements Exception {
+  const _AnsweredElsewhere();
+}
 
 class FirebaseCalls {
-  FirebaseCalls(this.database, this.number, this.credentials);
+  FirebaseCalls(this.database, this.number, this.credentials, this.deviceId);
+  final String deviceId;
+  final String _attempt = const Uuid().v4();
   final FirebaseFirestore database;
   final int number;
   final Future<Map<String, dynamic>> Function() credentials;
@@ -39,7 +45,7 @@ class FirebaseCalls {
     _slot = _ownSlot.snapshots(includeMetadataChanges: true).listen((snapshot) {
       // Local slot writes precede server permission checks for the new call.
       if (snapshot.metadata.hasPendingWrites) return;
-      if (kIsWeb && snapshot.metadata.isFromCache) return;
+      if (snapshot.metadata.isFromCache) return;
       final id = snapshot.data()?['id'];
       _slotWork = _slotWork
           .then((_) async {
@@ -76,11 +82,13 @@ class FirebaseCalls {
     if (_closed) return;
     _id = id;
     _nextIce = 0;
-    _call = _reference(id).snapshots(includeMetadataChanges: kIsWeb).listen((
+    _call = _reference(id).snapshots(includeMetadataChanges: true).listen((
       snapshot,
     ) {
       if (_closed || _id != id) return;
-      if (kIsWeb && snapshot.metadata.isFromCache) return;
+      if (snapshot.metadata.isFromCache || snapshot.metadata.hasPendingWrites) {
+        return;
+      }
       final data = snapshot.data();
       if (data == null || data['state'] == 'ended') {
         onVideo?.call({'id': id, 'kind': 'ended'});
@@ -110,15 +118,13 @@ class FirebaseCalls {
                 .add(const Duration(seconds: 45))
                 .millisecondsSinceEpoch,
         });
-      } else if (phase == 'accepted' && _owns(id)) {
+      } else if (phase == 'accepted' &&
+          (_outgoing == id ||
+              (_accepted.contains(id) && data['answerAttempt'] == _attempt))) {
         onVideo?.call({'id': id, 'kind': 'accepted'});
-      } else if (_outgoing != id) {
-        if (kIsWeb) {
-          // Another tab of this installation can own the same Firestore call.
-          onVideo?.call({'id': id, 'kind': 'ended'});
-        } else {
-          _background(_end(id));
-        }
+      } else if (phase == 'accepted') {
+        _accepted.remove(id);
+        onVideo?.call({'id': id, 'kind': 'answeredElsewhere'});
       }
     }, onError: (Object _) => onVideo?.call({'kind': 'offline'}));
     _signals = _reference(id)
@@ -126,7 +132,7 @@ class FirebaseCalls {
         .orderBy('createdAt')
         .snapshots()
         .listen((snapshot) {
-          if (_closed || _id != id) return;
+          if (_closed || _id != id || !_owns(id)) return;
           for (final document in snapshot.docs) {
             final data = document.data();
             if (data['sender'] != number && _seen.add(document.id)) {
@@ -139,7 +145,7 @@ class FirebaseCalls {
           }
         }, onError: (Object _) => onVideo?.call({'kind': 'offline'}));
     _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (kIsWeb && !_owns(id)) return;
+      if (!_owns(id)) return;
       unawaited(
         _renew(id).catchError((Object _) {
           onVideo?.call({'kind': 'offline'});
@@ -171,7 +177,12 @@ class FirebaseCalls {
       final reference = _reference(id);
       final data = (await transaction.get(reference)).data();
       if (data == null || data['state'] == 'ended') return true;
-      if (kIsWeb && !_owns(id) && data['state'] != 'ringing') return false;
+      if (data['state'] == 'accepted' &&
+          (_outgoing != id &&
+              (!_accepted.contains(id) || data['answerAttempt'] != _attempt))) {
+        return false;
+      }
+      if (data['caller'] == number && _outgoing != id) return false;
       if (decline && (data['state'] != 'ringing' || data['callee'] != number)) {
         return false;
       }
@@ -216,6 +227,7 @@ class FirebaseCalls {
           await transaction.get(_ownSlot);
           transaction.set(_reference(id), {
             'caller': number,
+            'callerDevice': deviceId,
             'callee': peer,
             if (args[2] == true) 'voice': true,
             'state': 'ringing',
@@ -244,6 +256,10 @@ class FirebaseCalls {
         await database.runTransaction((transaction) async {
           final call = await transaction.get(_reference(id));
           final data = call.data();
+          if (data?['state'] == 'accepted') {
+            if (data?['answerAttempt'] == _attempt) return;
+            throw const _AnsweredElsewhere();
+          }
           if (data == null ||
               data['callee'] != number ||
               (data['voice'] == true) != args[1] ||
@@ -252,15 +268,23 @@ class FirebaseCalls {
           }
           transaction.update(_reference(id), {
             'state': 'accepted',
+            'answeredBy': deviceId,
+            'answerAttempt': _attempt,
             if (args[1] == true) 'voiceAccepted': true,
             'acceptedAt': FieldValue.serverTimestamp(),
           });
         });
-      } catch (_) {
+      } catch (error) {
         _accepted.remove(id);
+        if (error is _AnsweredElsewhere) {
+          onVideo?.call({'id': id, 'kind': 'answeredElsewhere'});
+        }
         rethrow;
       }
       return null;
+    }
+    if (!_owns(id) && !['VideoDecline', 'VideoEnd'].contains(method)) {
+      throw const FormatException('Call belongs to another device');
     }
     if (method == 'VideoConnected') {
       await database.runTransaction((transaction) async {
@@ -307,7 +331,7 @@ class FirebaseCalls {
     final id = _id;
     onVideo?.call({'kind': 'offline'});
     await _slot?.cancel();
-    if (id != null && (!kIsWeb || _owns(id))) {
+    if (id != null && _owns(id)) {
       try {
         await _end(id).timeout(const Duration(seconds: 3));
       } on Exception {

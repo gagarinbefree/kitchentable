@@ -33,10 +33,16 @@ external JSPromise<JSString> _enable(JSString publicKey);
 external JSPromise<JSAny?> _disable();
 
 const _key = String.fromEnvironment('KT_WEB_PUSH_KEY');
-DocumentReference<Map<String, dynamic>> _registration() {
-  final uid = FirebaseAuth.instance.currentUser?.uid;
-  if (uid == null) throw StateError('Offline');
-  return FirebaseFirestore.instance.doc('subscribers/$uid/push/web');
+Future<DocumentReference<Map<String, dynamic>>> _registration() async {
+  final user = FirebaseAuth.instance.currentUser;
+  if (user == null) throw StateError('Offline');
+  final device = (await user.getIdTokenResult()).claims?['device'];
+  if (device is! String || device.length != 64) {
+    throw StateError('Missing installation');
+  }
+  return FirebaseFirestore.instance.doc(
+    'subscribers/${user.uid}/push/web_$device',
+  );
 }
 
 Future<void> _save(
@@ -59,7 +65,7 @@ Future<void> _save(
 
 Future<void> syncWebCalls() async {
   try {
-    final doc = _registration();
+    final doc = await _registration();
     final endpoint = (await _current().toDart).toDart;
     if (endpoint.isNotEmpty) await _save(doc, endpoint);
   } catch (_) {
@@ -77,9 +83,9 @@ class WebCallSettings extends StatelessWidget {
       await _enable(_key.toJS).toDart;
     },
     current: () async => (await _current().toDart).toDart,
-    save: (encoded) => _save(_registration(), encoded),
+    save: (encoded) async => _save(await _registration(), encoded),
     disable: () async {
-      final doc = _registration();
+      final doc = await _registration();
       await _disable().toDart;
       await doc.delete();
     },

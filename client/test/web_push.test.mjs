@@ -73,6 +73,22 @@ test('background push displays a notification and tapping opens the installed ap
   handlers.notificationclick(event); await done;
   assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],['KitchenTable','Видеокружок'],['KitchenTable','Голосовое сообщение'],['KitchenTable','Файл'],scope,'focused']);
 });
+test('ending a call dismisses only that invitation without waking a different session',async()=>{
+  const handlers={},closed=[];
+  const self={registration:{async getNotifications(){return ['old','new'].map(id=>({data:{id},close(){closed.push(id);}}));}},
+    addEventListener(type,fn){handlers[type]=fn;}};
+  vm.runInNewContext(script('call-worker.js'),{self,URL});
+  let done;
+  handlers.push({data:{text:()=>JSON.stringify({web_push:8030,notification:{data:{type:'call_ended',id:'old'}}})},waitUntil(p){done=p;}});
+  await done;
+  assert.deepEqual(closed,['old']);
+  let replacement;
+  self.registration.showNotification = async (_, options) => {replacement = options;};
+  handlers.push({data:{text:()=>JSON.stringify({type:'call_ended',id:'old',replace:true})},waitUntil(p){done=p;}});
+  await done;
+  assert.equal(replacement.silent,true);
+  assert.equal(replacement.tag,'kitchentable-call');
+});
 test('calls notify the visible PWA and clicking focuses it and rechecks the active call', async () => {
   const handlers = {}, notices = [], events = [];
   const page = {url: scope + 'index.html', visibilityState: 'visible',

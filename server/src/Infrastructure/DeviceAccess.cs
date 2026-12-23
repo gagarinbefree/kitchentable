@@ -9,6 +9,7 @@ public sealed record DeviceStatus(string State, DateTime ExpiresAt, long? Number
 // Server-only documents. The QR carries a one-time transfer key that never enters this service.
 public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMailWakeup wake)
 {
+    public static string DeviceId(string digest) => FirebaseRegistrations.AddressHash("installation/" + digest);
     public static bool ValidId(string? value) => value is { Length: 64 } && value.All(char.IsAsciiHexDigitLower);
     public static bool ValidKey(string? value) => value is { Length: 44 } &&
         Convert.TryFromBase64String(value, new byte[32], out var size) && size == 32 &&
@@ -144,12 +145,17 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
             if ((await tx.GetSnapshotAsync(Device(digest),ct)).Exists) throw Conflict();
             var number = doc.GetValue<long>("number");
             var publicKey = db.Document($"messagingKeys/{number}");
+            var roster = db.Document($"deviceSets/{number}");
+            var target = DeviceId(digest);
+            var subscriber = db.Document($"subscribers/{number}");
             var session = "";
             if (doc.GetValue<long?>("recovery") != null)
             {
                 var old = await tx.GetSnapshotAsync(Devices(number),ct);
                 if (old.Count == 0) throw Closed();
                 var previous = await tx.GetSnapshotAsync(publicKey,ct);
+                var registrations = await tx.GetSnapshotAsync(subscriber.Collection("push"),ct);
+                var transfers = await tx.GetSnapshotAsync(subscriber.Collection("deviceSync"),ct);
                 var history = previous.Exists && previous.TryGetValue<string[]>("previous",out var saved)
                     ? saved : Array.Empty<string>();
                 if (previous.Exists)
@@ -158,8 +164,9 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
                 foreach (var device in old) tx.Delete(device.Reference);
                 tx.Set(db.Document($"accountResets/{number}"),new { session });
                 tx.Set(publicKey,new {key,previous=history});
-                foreach (var platform in new[]{"android","web"})
-                    tx.Delete(db.Document($"subscribers/{number}/push/{platform}"));
+                foreach (var registration in registrations) tx.Delete(registration.Reference);
+                foreach (var transfer in transfers) tx.Delete(transfer.Reference);
+                tx.Set(roster,new { ids=new[]{target} });
             }
             else
             {
@@ -169,6 +176,11 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
                     doc.GetValue<string>("key") != key || !published.Exists ||
                     published.GetValue<string>("key") != key) throw Conflict();
                 if (source.TryGetValue<string>("session",out var current)) session = current;
+                var devices = await tx.GetSnapshotAsync(Devices(number),ct);
+                tx.Set(roster,new { ids=devices.Select(d=>DeviceId(d.Id)).Append(target).ToArray() });
+                tx.Create(subscriber.Collection("deviceSync").Document(id),new {
+                    source=DeviceId(source.Id),target,cursor="",expiresAt=Timestamp.FromDateTime(Now.AddDays(7))
+                });
             }
             tx.Create(Device(digest),new {number,session,requestId=id});
             tx.Set(doc.Reference,new {device=digest,state="complete",expiresAt=Timestamp.FromDateTime(Deadline(doc))});

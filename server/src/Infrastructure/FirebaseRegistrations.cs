@@ -16,8 +16,30 @@ public static class FirebaseRegistrations
 
     public static async Task RestoreAdmission(FirestoreDb database, RegistrationAdmission admission, CancellationToken ct)
     {
-        await foreach (var doc in database.Collection("deviceCredentials").Select(Array.Empty<string>()).StreamAsync(ct))
+        var existing = new Dictionary<long,List<string>>();
+        await foreach (var doc in database.Collection("deviceCredentials").Select("number").StreamAsync(ct))
+        {
             admission.RememberDevice(doc.Id);
+            if (!doc.TryGetValue<long>("number",out var number)) continue;
+            if (!existing.TryGetValue(number,out var ids)) existing[number] = ids = [];
+            ids.Add(DeviceAccess.DeviceId(doc.Id));
+        }
+        // Pairs made before 2.0 have no roster. Both installations may have local-only files.
+        foreach (var (number,ids) in existing.Where(entry=>entry.Value.Count>1))
+        {
+            var roster = database.Document($"deviceSets/{number}");
+            await database.RunTransactionAsync(async tx =>
+            {
+                if ((await tx.GetSnapshotAsync(roster,ct)).Exists) return;
+                tx.Create(roster,new { ids });
+                var jobs = database.Collection($"subscribers/{number}/deviceSync");
+                foreach (var source in ids)
+                    foreach (var target in ids.Where(d=>d!=source))
+                        tx.Create(jobs.Document(AddressHash(source+target)),new {
+                            source,target,cursor="",expiresAt=Timestamp.FromDateTime(DateTime.UtcNow.AddDays(7))
+                        });
+            }, cancellationToken:ct);
+        }
         var now = DateTimeOffset.UtcNow;
         var local = database.Collection("registrationLimits").WhereGreaterThan("start", Timestamp.FromDateTimeOffset(now.AddHours(-1)));
         await foreach (var doc in local.StreamAsync(ct))

@@ -29,10 +29,10 @@ AppRelease? findUpdate(Map<String, dynamic> release, int installed) {
   if (release['draft'] == true || release['prerelease'] == true) return null;
   final tag = release['tag_name'];
   final match = tag is String
-      ? RegExp(r'^v1\.0\.([0-9]+)$').firstMatch(tag)
+      ? RegExp(r'^v([12])\.0\.([0-9]{1,6})$').firstMatch(tag)
       : null;
   if (match == null) throw const FormatException('Unknown release tag');
-  final code = int.parse(match[1]!);
+  final code = (match[1] == '2' ? 2000000 : 0) + int.parse(match[2]!);
   if (code <= installed) return null;
   final assets = release['assets'];
   if (assets is List) {
@@ -44,7 +44,12 @@ AppRelease? findUpdate(Map<String, dynamic> release, int installed) {
           size > 0 &&
           digest is String &&
           RegExp(r'^sha256:[0-9a-f]{64}$').hasMatch(digest)) {
-        return AppRelease(code, '1.0.$code', size, digest.substring(7));
+        return AppRelease(
+          code,
+          match[0]!.substring(1),
+          size,
+          digest.substring(7),
+        );
       }
     }
   }

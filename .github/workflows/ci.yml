@@ -12,6 +12,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {persist-credentials: false, fetch-depth: 0}
+      - id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          current=$(git tag --points-at HEAD --list 'v2.0.*' | grep -Ex 'v2\.0\.[0-9]+' | sort -V | tail -1 || true)
+          latest=$(git tag --list 'v2.0.*' | grep -Ex 'v2\.0\.[0-9]+' | sort -V | tail -1 || true)
+          patch=0
+          if [[ -n "$current" ]]; then patch=${current##*.}
+          elif [[ -n "$latest" ]]; then patch=$(( ${latest##*.} + 1 ))
+          fi
+          echo "name=2.0.$patch" >> "$GITHUB_OUTPUT"
+          echo "code=$((2000000 + patch))" >> "$GITHUB_OUTPUT"
+
   server:
     name: Server unit tests and Docker image
     runs-on: ubuntu-latest
@@ -29,6 +50,7 @@ jobs:
           retention-days: 7
 
   android:
+    needs: version
     name: Flutter unit tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -69,7 +91,7 @@ jobs:
           startup_font="assets/assets/fonts/zx_spectrum-7.$font_hash.ttf"
           flutter build web --release --no-pub --no-web-resources-cdn --web-content-hash \
             --web-define="KT_STARTUP_FONT_URL=$startup_font" \
-            --base-href=/kitchentable/ --build-name="1.0.$GITHUB_RUN_NUMBER" --build-number="$GITHUB_RUN_NUMBER" \
+            --base-href=/kitchentable/ --build-name="${{ needs.version.outputs.name }}" --build-number="${{ needs.version.outputs.code }}" \
             --dart-define=KT_WEB_PUSH_KEY="$WEB_PUSH_KEY" --dart-define-from-file="$config" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
           test -f "build/web/$startup_font"
       - uses: actions/upload-pages-artifact@v4
@@ -89,7 +111,7 @@ jobs:
 
   sign:
     name: Sign Android release
-    needs: [server, android]
+    needs: [version, server, android]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     environment: android-signing
     runs-on: ubuntu-latest
@@ -103,6 +125,8 @@ jobs:
         with: {flutter-version: '3.50.1', channel: stable, cache: true}
       - run: bash ci/android-build.sh release
         env:
+          KT_VERSION: ${{ needs.version.outputs.name }}
+          KT_BUILD: ${{ needs.version.outputs.code }}
           KT_STORE_BASE64: ${{ secrets.ANDROID_KEYSTORE }}
           KT_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           KT_FIREBASE_BASE64: ${{ secrets.FIREBASE_ANDROID_CONFIG }}
@@ -154,7 +178,7 @@ jobs:
 
   release:
     name: Publish Android release
-    needs: deploy
+    needs: [version, deploy]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions: {contents: write}
@@ -167,7 +191,7 @@ jobs:
         run: |
           set -euo pipefail
           mv app-release.apk KitchenTable-Android.apk
-          tag="v1.0.$GITHUB_RUN_NUMBER"
+          tag="v${{ needs.version.outputs.name }}"
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$tag" KitchenTable-Android.apk --clobber -R "$GITHUB_REPOSITORY"
           else

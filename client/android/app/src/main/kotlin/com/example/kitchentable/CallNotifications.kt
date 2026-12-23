@@ -44,9 +44,17 @@ object CallNotifications {
     fun saveToken(token: String, done: (Boolean) -> Unit = {}) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid
         if (uid == null || !uid.matches(Regex("^[0-9]+$"))) { done(false); return }
-        FirebaseFirestore.getInstance().document("subscribers/$uid/push/android")
-            .set(mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()))
-            .addOnCompleteListener { done(it.isSuccessful) }
+        val user = FirebaseAuth.getInstance().currentUser ?: return done(false)
+        user.getIdToken(false).addOnCompleteListener { result ->
+            val device = if (result.isSuccessful) result.result.claims["device"] as? String else null
+            if (device == null || !device.matches(Regex("[a-f0-9]{64}"))) {
+                done(false)
+            } else {
+                FirebaseFirestore.getInstance().document("subscribers/$uid/push/android_$device")
+                    .set(mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()))
+                    .addOnCompleteListener { done(it.isSuccessful) }
+            }
+        }
     }
 
     private fun ended(context: Context): List<String> {

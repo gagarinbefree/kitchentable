@@ -38,6 +38,23 @@ public class DeviceTests
     }
 
     [Fact, Trait("Category","DeviceIntegration")]
+    public async Task Existing_pair_is_migrated_once_without_restarting_completed_transfers()
+    {
+        var db = await Seed();
+        await db.Document($"deviceCredentials/{New}").CreateAsync(new {number = 123456});
+        var jobs = db.Collection("subscribers/123456/deviceSync");
+        Task Restore() => FirebaseRegistrations.RestoreAdmission(db,
+            new RegistrationAdmission(() => DateTimeOffset.UtcNow), default);
+        await Restore();
+        var transfers = await jobs.GetSnapshotAsync();
+        Assert.Equal(2, transfers.Count);
+        Assert.Equal(transfers[0].GetValue<string>("source"), transfers[1].GetValue<string>("target"));
+        await transfers[0].Reference.DeleteAsync();
+        await Restore();
+        Assert.Single(await jobs.GetSnapshotAsync());
+    }
+
+    [Fact, Trait("Category","DeviceIntegration")]
     public async Task Link_requires_both_devices_and_cannot_replace_the_existing_key()
     {
         var db = await Seed();
@@ -56,6 +73,10 @@ public class DeviceTests
         await service.Finish(New, Id, Key, default);
         await service.Finish(New, Id, Key, default);
         Assert.Null((await service.Status(New, Id, default)).Packet);
+        var job = await db.Document($"subscribers/123456/deviceSync/{Id}").GetSnapshotAsync();
+        Assert.Equal(DeviceAccess.DeviceId(Old), job.GetValue<string>("source"));
+        Assert.Equal(DeviceAccess.DeviceId(New), job.GetValue<string>("target"));
+        Assert.Equal(2,(await db.Document("deviceSets/123456").GetSnapshotAsync()).GetValue<string[]>("ids").Length);
         foreach (var digest in new[] {Old, New})
             Assert.Equal(123456, await FirebaseRegistrations.Identify(db,digest,"local",default));
         await Assert.ThrowsAsync<ApprovalFailure>(() => service.Start(Old, new string('d',64), 123456, default));

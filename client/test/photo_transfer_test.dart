@@ -49,6 +49,66 @@ class _ReadSync extends PhotoSync {
 }
 
 void main() {
+  test('QR history copies encrypted chunks and acknowledges only a verified local copy', () async {
+    final old = MemoryPhotos(), fresh = MemoryPhotos();
+    const id = '22222222-2222-4222-8222-222222222222';
+    const key = 'file-$id';
+    final bytes = Uint8List(530000)..last = 79;
+    old.files[key] = bytes;
+    old.files['chunk-$id-0'] = bytes;
+    final chunks = <int, Uint8List>{};
+    var ack = false, complete = false;
+    final job = <String, dynamic>{'source': 'a', 'target': 'b', 'cursor': ''};
+    final seed = Uint8List(32)..first = 8;
+    PhotoSync sync(MemoryPhotos storage) => PhotoSync(
+      () async => {},
+      () => const Stream.empty(),
+      12,
+      storage,
+      (_) {},
+      client: MockClient((request) async {
+        final query = request.url.queryParameters;
+        final offset = int.tryParse(query['offset'] ?? '') ?? 0;
+        if (request.method == 'PUT') {
+          expect(query['key'], key);
+          chunks[offset] = request.bodyBytes;
+          if (offset + request.bodyBytes.length == int.parse(query['size']!)) {
+            job['item'] = key;
+            job['size'] = int.parse(query['size']!);
+          }
+        } else if (request.method == 'GET') {
+          return http.Response.bytes(chunks[offset]!, 200);
+        } else if (request.url.path.endsWith('/saved')) {
+          expect(fresh.files[key], bytes);
+          ack = true;
+          job.remove('item');
+          job['cursor'] = key;
+        } else {
+          complete = true;
+        }
+        return http.Response('', 204);
+      }),
+    );
+    final source = sync(old), target = sync(fresh);
+    addTearDown(source.dispose);
+    addTearDown(target.dispose);
+    Future<Uint8List> load() async => Uint8List.fromList(seed);
+    await source.historyStep('pair', 'a', job, load);
+    expect(chunks, hasLength(2));
+    expect(chunks[0]!.take(80), isNot(bytes.take(80)));
+    chunks[0]![50] ^= 1;
+    await expectLater(
+      target.historyStep('pair', 'b', job, load),
+      throwsA(anything),
+    );
+    expect(fresh.files, isEmpty);
+    expect(ack, isFalse);
+    chunks[0]![50] ^= 1;
+    await target.historyStep('pair', 'b', job, load);
+    expect(ack, isTrue);
+    await source.historyStep('pair', 'a', job, load);
+    expect(complete, isTrue);
+  }, timeout: const Timeout(Duration(minutes: 2)));
   for (final inactive in [false, true]) {
     testWidgets(
       'link waits for visibility and focus (inactive during scroll: $inactive)',

@@ -32,6 +32,17 @@ void main() {
       throwsFormatException,
     );
   });
+  test('version 2 starts above legacy builds and updates monotonically', () {
+    final first = findUpdate({...release, 'tag_name': 'v2.0.0'}, 94)!;
+    expect(first.version, '2.0.0');
+    expect(first.code, 2000000);
+    expect(first.url.path, contains('/v2.0.0/'));
+    expect(findUpdate({...release, 'tag_name': 'v2.0.0'}, first.code), isNull);
+    expect(
+      findUpdate({...release, 'tag_name': 'v2.0.1'}, first.code)?.code,
+      2000001,
+    );
+  });
   test(
     'only a verified download reaches the installer and cancel stops handoff',
     () async {
