@@ -103,7 +103,7 @@ class DesktopCheck final : public AppCheckProviderFactory, public AppCheckProvid
     Close();
     running_ = true;
     const auto job = ++generation_;
-    SetTimer(window_, kTimeout, 25000, nullptr);
+    SetTimer(window_, kTimeout, 85000, nullptr);
     PWSTR local = nullptr;
     if (FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &local))) {
       Complete({});

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,7 +13,30 @@ import 'package:kitchentable/profiles.dart';
 
 import '../support/device_preferences.dart';
 
+class _ColdDesktop extends FirebaseDirect {
+  _ColdDesktop() : super('test-credential');
+  final ready = Completer<String>();
+
+  @override
+  Future<String?> fetchAppCheckToken() => ready.future;
+}
+
 void main() {
+  testWidgets('a slow first App Check can finish after 36 seconds on Windows', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      final desktop = _ColdDesktop();
+      final headers = desktop.apiHeaders();
+      await tester.pump(const Duration(seconds: 36));
+      desktop.ready.complete('verified');
+      await tester.pump();
+      expect((await headers)['X-Firebase-AppCheck'], 'verified');
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
   testWidgets(
     'Windows with Firebase offers device linking before any sign-in',
     (tester) async {

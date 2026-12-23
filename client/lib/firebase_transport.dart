@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 import 'package:firebase_app_check/firebase_app_check.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -82,13 +82,19 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       )
       .toString();
 
-  Future<Map<String, String>> apiHeaders() async {
+  @visibleForTesting
+  Future<String?> fetchAppCheckToken() {
     const channel = MethodChannel('kitchentable/app-check');
-    final token =
-        await (kIsWeb || isWindowsDesktop
-                ? FirebaseAppCheck.instance.getToken()
-                : channel.invokeMethod<String>('token'))
-            .timeout(const Duration(seconds: 30));
+    return kIsWeb || isWindowsDesktop
+        ? FirebaseAppCheck.instance.getToken()
+        : channel.invokeMethod<String>('token');
+  }
+
+  Future<Map<String, String>> apiHeaders() async {
+    // The first WebView2 session must fetch the verification scripts.
+    final token = await fetchAppCheckToken().timeout(
+      Duration(seconds: isWindowsDesktop ? 90 : 30),
+    );
     if (token == null || token.isEmpty) {
       throw const FormatException('App Check unavailable');
     }

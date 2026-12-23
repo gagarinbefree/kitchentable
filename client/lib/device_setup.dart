@@ -290,6 +290,16 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                       child: const Text('Отмена'),
                     ),
                   ],
+                  if (isWindowsDesktop &&
+                      busy &&
+                      qr == null &&
+                      approved == null)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Text(
+                        'Готовим QR-код. При первом запуске проверка может занять до полутора минут.',
+                      ),
+                    ),
                   if (busy && !pending) const LinearProgressIndicator(),
                   if (error != null)
                     Text(
