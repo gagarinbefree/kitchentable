@@ -301,7 +301,11 @@ class MessageBubble extends StatelessWidget {
                       SelectionArea(
                         child: Text(text, style: TextStyle(color: ink)),
                       ),
-                    ?reactions,
+                    if (reactions case final controls?)
+                      DefaultTextStyle.merge(
+                        style: TextStyle(color: ink),
+                        child: controls,
+                      ),
                   ],
                 ),
                 // Reserve the tap target in the header, but align the menu to

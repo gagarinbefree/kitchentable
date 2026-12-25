@@ -94,7 +94,10 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
       children: [
         Icon(icon, size: 19, color: color),
         if (count > 0)
-          Text('$count', style: const TextStyle(color: Colors.white)),
+          Text(
+            '$count',
+            style: TextStyle(color: DefaultTextStyle.of(context).style.color),
+          ),
       ],
     );
     if (widget.mine) {
@@ -102,17 +105,8 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
         label: '$title, $count',
         excludeSemantics: true,
         child: Padding(
-          padding: const EdgeInsets.only(top: 4),
-          child: DecoratedBox(
-            decoration: const ShapeDecoration(
-              color: Colors.black87,
-              shape: StadiumBorder(),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              child: content,
-            ),
-          ),
+          padding: const EdgeInsets.fromLTRB(9, 8, 9, 4),
+          child: content,
         ),
       );
     }
@@ -122,10 +116,7 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
         onPressed: pending == null ? () => change(selected ? 0 : vote) : null,
         style: TextButton.styleFrom(
           minimumSize: const Size(44, 32),
-          backgroundColor: Colors.black87,
-          disabledBackgroundColor: Colors.black87,
           padding: const EdgeInsets.symmetric(horizontal: 10),
-          shape: const StadiumBorder(),
         ),
         child: Tooltip(message: label, child: content),
       ),
