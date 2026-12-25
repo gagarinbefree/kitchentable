@@ -108,6 +108,7 @@ class MessageBubble extends StatelessWidget {
     this.onDelete,
     this.onEdit,
     this.edited = false,
+    this.reactions,
     this.onReply,
     this.quote,
   });
@@ -119,6 +120,7 @@ class MessageBubble extends StatelessWidget {
   final Future<void> Function()? onDelete;
   final VoidCallback? onEdit;
   final bool edited;
+  final Widget? reactions;
   final VoidCallback? onReply;
   final Widget? quote;
 
@@ -299,6 +301,7 @@ class MessageBubble extends StatelessWidget {
                       SelectionArea(
                         child: Text(text, style: TextStyle(color: ink)),
                       ),
+                    ?reactions,
                   ],
                 ),
                 // Reserve the tap target in the header, but align the menu to

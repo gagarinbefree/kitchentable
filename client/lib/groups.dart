@@ -47,6 +47,7 @@ typedef GroupPost = ({
   String author,
   String body,
   bool joined,
+  Map<int, int> reactions,
   int revision,
   bool encrypted,
   String? photoId,
@@ -303,6 +304,10 @@ class FirebaseGroups implements GroupStore {
       voiceSeconds: data['voiceSeconds'] as int?,
       replyTo: data['replyTo'] as String?,
       joined: data['kind'] == 'memberJoined',
+      reactions: {
+        for (final entry in (data['reactions'] as Map? ?? const {}).entries)
+          int.parse(entry.key as String): entry.value as int,
+      },
       revision: data['revision'] as int? ?? 0,
       encrypted: data.containsKey('cipher') ||
           (data['linkId'] != null && data['linkEncrypted'] != false),

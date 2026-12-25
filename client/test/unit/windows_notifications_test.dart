@@ -63,6 +63,7 @@ void main() {
         revision: 0,
         encrypted: false,
         joined: false,
+        reactions: const <int, int>{},
         photoId: null,
         file: null,
         linkId: null,

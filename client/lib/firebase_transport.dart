@@ -218,16 +218,20 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   @override
   Stream<MessageRemovals> watchRemovals(int owner) => database
       .collection('subscribers/$owner/removals')
-      .snapshots()
+      .snapshots(includeMetadataChanges: true)
       .where((s) => !s.metadata.isFromCache || s.docs.isNotEmpty)
       .map((snapshot) {
         final direct = <int>{};
         final edits = <int, int>{};
+        final reactions = <int, int>{};
         final photos = <String>{};
         final groups = <String, Object>{};
         for (final doc in snapshot.docs) {
           final data = doc.data();
           if (data['directId'] case final int id) direct.add(id);
+          if (data['reactionId'] case final int id) {
+            reactions[id] = data['vote'] as int;
+          }
           if (data['editedId'] case final int id) {
             edits[id] = data['revision'] as int;
           }
@@ -245,8 +249,23 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           photos: photos,
           groups: groups,
           edits: edits,
+          reactions: reactions,
         );
       });
+
+  @override
+  Future<void> react(String id, int vote, {String? group}) async {
+    final response = await http
+        .post(
+          Uri.parse('$chatServer/messages/react'),
+          headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
+          body: jsonEncode({'id': id, 'group': ?group, 'vote': vote}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode != 204) {
+      throw const FormatException('Reaction failed');
+    }
+  }
 
   @override
   Future<void> deleteMessage(String id, {String? group}) async {

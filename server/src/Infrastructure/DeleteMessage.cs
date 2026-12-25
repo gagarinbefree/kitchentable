@@ -45,6 +45,7 @@ public sealed record DeleteMessage(string Id, string? Group)
             tx.Update(sent.Reference, "body", FieldValue.Delete);
         foreach (var user in new[] { owner, peer })
         {
+            tx.Delete(db.Document($"subscribers/{user}/removals/r{number}"));
             if (message.ContainsField("revision"))
                 tx.Delete(db.Document($"subscribers/{user}/removals/e{number}"));
             tx.Set(db.Document($"subscribers/{user}/removals/d{number}"), new { directId = number, photoId = photo?.ToString("D") });

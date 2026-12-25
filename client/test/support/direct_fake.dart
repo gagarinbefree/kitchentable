@@ -2,6 +2,12 @@ import 'package:flutter/foundation.dart';
 import 'package:kitchentable/room_transport.dart';
 
 class DirectFake implements DirectTransport {
+  final votes = <(String, String?, int)>[];
+  @override
+  Future<void> react(String id, int vote, {String? group}) async {
+    votes.add((id, group, vote));
+  }
+
   @override
   Future<Message?> reread(String documentId) async =>
       rows.where((m) => m.messageKey == documentId).firstOrNull;

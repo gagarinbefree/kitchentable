@@ -251,6 +251,7 @@ class DirectChat extends Notifier<ChatState> {
         photos: previous.photos,
         groups: previous.groups,
         edits: previous.edits,
+        reactions: previous.reactions,
       ),
     );
   }

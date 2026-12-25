@@ -15,6 +15,7 @@ import 'inbox_list.dart';
 import 'link_draft.dart';
 import 'edit_composer.dart';
 import 'message_edit.dart';
+import 'message_reactions.dart';
 import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'photo_widgets.dart';
@@ -356,7 +357,19 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             }
                             final message = entry as Message;
                             final mine = message.sender == chat.number;
+                            final vote = chat.removals.reactions[message.id];
                             final bubble = MessageBubble(
+                              reactions: owner != null &&
+                                      message.id > 0 &&
+                                      (!mine || vote != null)
+                                  ? MessageReactions(
+                                      key: ValueKey(message.messageKey),
+                                      id: message.messageKey,
+                                      viewer: owner,
+                                      mine: mine,
+                                      votes: {message.recipient: ?vote},
+                                    )
+                                  : null,
                               status: mine && message.photoId == null
                                   ? progress.status(message.id)
                                   : null,

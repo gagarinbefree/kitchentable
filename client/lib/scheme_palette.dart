@@ -262,4 +262,19 @@ enum SchemePalette {
   final String label;
   final List<(Color, String)> swatches;
   List<Color> get colors => [for (final swatch in swatches) swatch.$1];
+
+  // Slots 4 and 2 normally hold green and red. Some palettes use these
+  // slots for other hues, or lack one of the two colours altogether.
+  ({Color like, Color dislike}) reactionColors({required bool light}) {
+    final green = zxSpectrum.swatches[light ? 4 : 11].$1;
+    final red = zxSpectrum.swatches[light ? 2 : 9].$1;
+    return switch (this) {
+      zxSpectrum || monochrome => (like: green, dislike: red),
+      gameBoy => (like: swatches[11].$1, dislike: red),
+      pico8 || commodore64 => (like: swatches[11].$1, dislike: swatches[9].$1),
+      miamiVice => (like: swatches[11].$1, dislike: swatches[2].$1),
+      gruvbox => (like: swatches[5].$1, dislike: swatches[9].$1),
+      _ => (like: swatches[4].$1, dislike: swatches[2].$1),
+    };
+  }
 }

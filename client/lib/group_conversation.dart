@@ -9,6 +9,7 @@ import 'chat_history_list.dart';
 import 'link_draft.dart';
 import 'edit_composer.dart';
 import 'message_edit.dart';
+import 'message_reactions.dart';
 import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
@@ -281,6 +282,18 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                     ? MessageStatus.sending
                                     : MessageStatus.sent;
                                 return MessageBubble(
+                                  reactions: at != null &&
+                                          number != null &&
+                                          (!mine || post.reactions.isNotEmpty)
+                                      ? MessageReactions(
+                                          key: ValueKey(post.id),
+                                          id: post.id,
+                                          group: widget.session.id,
+                                          viewer: number,
+                                          mine: mine,
+                                          votes: post.reactions,
+                                        )
+                                      : null,
                                   text: post.body,
                                   photoId: post.photoId,
                                   file: post.file,

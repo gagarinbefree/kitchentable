@@ -11,16 +11,22 @@ public sealed record EditMessage(string Id, string? Group, long Revision, string
 {
     private static bool AutoId(string id) => id.Length == 20 && id.All(char.IsAsciiLetterOrDigit);
 
-    public void Validate()
+    internal static void ValidateTarget(string id, string? group)
     {
-        if (string.IsNullOrEmpty(Id) || Revision < 0 || Revision >= int.MaxValue) throw new PhotoFailure(400);
-        if (Group == null)
+        if (string.IsNullOrEmpty(id)) throw new PhotoFailure(400);
+        if (group == null)
         {
-            if (Id.Length > 20 || !long.TryParse(Id, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ||
-                n <= 0 || (Id != n.ToString(CultureInfo.InvariantCulture) && Id != n.ToString("D20", CultureInfo.InvariantCulture)))
+            if (id.Length > 20 || !long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ||
+                n <= 0 || (id != n.ToString(CultureInfo.InvariantCulture) && id != n.ToString("D20", CultureInfo.InvariantCulture)))
                 throw new PhotoFailure(400);
         }
-        else if (!AutoId(Group) || !(AutoId(Id) || Guid.TryParseExact(Id, "D", out _))) throw new PhotoFailure(400);
+        else if (!AutoId(group) || !(AutoId(id) || Guid.TryParseExact(id, "D", out _))) throw new PhotoFailure(400);
+    }
+
+    public void Validate()
+    {
+        ValidateTarget(Id, Group);
+        if (Revision < 0 || Revision >= int.MaxValue) throw new PhotoFailure(400);
         if ((Body != null ? 1 : 0) + (Cipher != null ? 1 : 0) + (Link != null ? 1 : 0) != 1 ||
             Link.HasValue != LinkId.HasValue || LinkId == Guid.Empty ||
             (Body != null && (string.IsNullOrWhiteSpace(Body) || Body.Length > 2000)) ||

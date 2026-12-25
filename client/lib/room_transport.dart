@@ -92,17 +92,20 @@ class MessageRemovals {
     this.photos = const {},
     this.groups = const {},
     this.edits = const {},
+    this.reactions = const {},
   });
   final Set<int> direct;
   final Set<String> photos;
   final Map<String, Object> groups;
   final Map<int, int> edits;
+  final Map<int, int> reactions;
 }
 
 abstract interface class DirectTransport {
   Future<Message?> reread(String documentId);
   Stream<MessageRemovals> watchRemovals(int owner);
   Future<void> deleteMessage(String id, {String? group});
+  Future<void> react(String id, int vote, {String? group});
   Stream<ReceiptProgress> watchReceipts(int owner, int peer);
   Future<void> acknowledge(Message message, ReceiptKind kind);
   Future<void> connect(VoidCallback onMessage, VoidCallback onClose);

@@ -43,6 +43,7 @@ class MemoryGroups implements GroupStore {
       body: body,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: replyTo,
+      reactions: const <int, int>{},
       revision: 0, encrypted: false, joined: false,
       sentAt: Timestamp.now(),
     ));
@@ -214,6 +215,7 @@ void main() {
     await groups.send(groups.session('g'), 'a', 'Новое');
     groups.posts.add((
       id: 'joined', sender: 100002, author: 'Миша', body: 'Вступил',
+      reactions: const <int, int>{},
       revision: 0, encrypted: false, joined: true, sentAt: Timestamp.fromDate(yesterday), replyTo: null,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
     ));
@@ -340,12 +342,18 @@ void main() {
         body: 'Во сколько?',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
+        reactions: const <int, int>{100003: 1, 100004: 1},
         revision: 0, encrypted: false, joined: false,
         sentAt: Timestamp(2, 0),
       ));
-      await open(tester, groups);
+      final direct = DirectFake()..peers.addAll([100002, 100003]);
+      await open(tester, groups, direct: direct);
       await tester.tap(find.text('Кухня'));
       await tester.pumpAndSettle();
+      expect(find.text('2'), findsOneWidget);
+      await tester.tap(find.byTooltip('Не нравится'));
+      await tester.pumpAndSettle();
+      expect(direct.votes.single, ('source', session.id, -1));
       await tester.tap(find.byTooltip('Ответить'));
       await tester.pumpAndSettle();
       expect(find.text('Миша'), findsOneWidget);
@@ -379,6 +387,7 @@ void main() {
       sender: 100002,
       author: 'Михаил',
       body: 'old image',
+      reactions: const <int, int>{},
       revision: 0, encrypted: false, joined: false,
       photoId: 'photo', roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
@@ -437,6 +446,7 @@ void main() {
       sender: 100002,
       author: 'Иван',
       body: 'Текст',
+      reactions: const <int, int>{},
       revision: 0, encrypted: false, joined: false,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
@@ -499,6 +509,7 @@ void main() {
         body: 'Привет',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
+        reactions: const <int, int>{},
         revision: 0, encrypted: false, joined: false,
         sentAt: Timestamp(2, 0),
       ));
@@ -519,6 +530,7 @@ void main() {
         body: 'Ещё одно',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
+        reactions: const <int, int>{},
         revision: 0, encrypted: false, joined: false,
         sentAt: Timestamp(3, 0),
       ));
@@ -694,6 +706,7 @@ void main() {
       body: 'Привет',
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
+      reactions: const <int, int>{},
       revision: 0, encrypted: false, joined: false,
       sentAt: Timestamp.now(),
     ));
@@ -709,6 +722,7 @@ void main() {
       body: 'Мой ответ',
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
+      reactions: const <int, int>{},
       revision: 0, encrypted: false, joined: false,
       sentAt: null,
     ));
@@ -758,6 +772,7 @@ void main() {
         body: 'Приглашение принято',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
+        reactions: const <int, int>{},
         revision: 0, encrypted: false, joined: true,
         sentAt: Timestamp.now(),
       ));

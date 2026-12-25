@@ -2,9 +2,12 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchentable/appearance.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/message_edit.dart';
+import 'package:kitchentable/message_reactions.dart';
+import 'package:kitchentable/spectrum_theme.dart';
 import 'package:kitchentable/unread.dart';
 import 'package:kitchentable/room_transport.dart';
 import 'package:material_ui/material_ui.dart';
@@ -18,6 +21,88 @@ class LiveDirect extends DirectFake {
 }
 
 void main() {
+  testWidgets('reaction outlines and totals follow the active palette', (
+    tester,
+  ) async {
+    Future<void> check(Appearance theme, Color up, Color down) async {
+      await tester.pumpWidget(ProviderScope(
+        key: UniqueKey(),
+        overrides: [initialAppearanceProvider.overrideWithValue(theme)],
+        child: const MyApp(
+          home: Scaffold(
+            body: Column(children: [
+              MessageReactions(id: '1', votes: {}, viewer: 1, mine: false),
+              MessageReactions(id: '2', votes: {2: 1, 3: -1}, viewer: 1, mine: true),
+            ]),
+          ),
+        ),
+      ));
+      for (final icon in [Icons.thumb_up, Icons.thumb_up_outlined]) {
+        expect(tester.widget<Icon>(find.byIcon(icon)).color, up);
+      }
+      for (final icon in [Icons.thumb_down, Icons.thumb_down_outlined]) {
+        expect(tester.widget<Icon>(find.byIcon(icon)).color, down);
+      }
+    }
+
+    await check(const Appearance(active: 'light'), const Color(0xff00cd00), const Color(0xffcd0000));
+    for (final palette in [SchemePalette.nord, SchemePalette.dracula]) {
+      await check(
+        Appearance(
+          active: Appearance.customId,
+          custom: UserScheme(
+            SchemePalette.zxSpectrum.remap(presetColors(false), palette),
+            palette: palette,
+          ),
+        ),
+        palette.swatches[4].$1,
+        palette.swatches[2].$1,
+      );
+    }
+  });
+
+  testWidgets('only incoming messages allow reactions, updated on both devices', (
+    tester,
+  ) async {
+    final api = LiveDirect()..peers.add(100002);
+    addTearDown(api.notices.close);
+    const key = '00000000000000000001';
+    api.rows.addAll([
+      Message(1, 100002, 'Привет', DateTime(2026), recipient: 100001, documentId: key),
+      Message(2, 100001, 'Ответ', DateTime(2026), recipient: 100002),
+    ]);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [directTransportProvider.overrideWithValue(api)],
+      child: const MyApp(home: ChatPage(peer: 100002)),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Нравится'), findsOneWidget);
+    expect(find.byTooltip('Не нравится'), findsOneWidget);
+    await tester.tap(find.byTooltip('Нравится'));
+    await tester.pumpAndSettle();
+    expect(api.votes.single, (key, null, 1));
+    api.notices.add(const MessageRemovals(reactions: {1: 1, 2: -1}));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.thumb_up), findsOneWidget);
+    expect(find.byIcon(Icons.thumb_down), findsOneWidget);
+    expect(tester.widget<Icon>(find.byIcon(Icons.thumb_up)).color, const Color(0xff00ff00));
+    expect(tester.widget<Icon>(find.byIcon(Icons.thumb_down)).color, const Color(0xffff0000));
+    await tester.tap(find.byTooltip('Не нравится'));
+    await tester.pumpAndSettle();
+    expect(api.votes.last, (key, null, -1));
+    api.notices.add(const MessageRemovals(reactions: {1: -1}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Убрать дизлайк'));
+    await tester.pumpAndSettle();
+    expect(api.votes.last, (key, null, 0));
+    api.notices.add(const MessageRemovals());
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.thumb_down), findsNothing);
+    expect(find.text('Привет'), findsOneWidget);
+    expect(find.text('Ответ'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'edit an older message in place, refresh its quote, and restore the draft',
     (tester) async {
