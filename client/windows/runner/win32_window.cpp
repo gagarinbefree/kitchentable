@@ -19,6 +19,42 @@ namespace {
 
 constexpr auto kWindowClassName = kKitchenTableClass;
 
+constexpr wchar_t kSettingsKey[] = L"Software\\KitchenTable";
+constexpr wchar_t kPlacementValue[] = L"WindowPlacement";
+
+void SavePlacement(HWND window) {
+  WINDOWPLACEMENT placement{};
+  placement.length = sizeof(placement);
+  if (!GetWindowPlacement(window, &placement)) return;
+
+  // Keep the normal bounds even when exiting from the tray. Never start hidden
+  // or minimized, including after an update or a Windows session shutdown.
+  const bool maximized = IsZoomed(window) ||
+      (IsIconic(window) && (placement.flags & WPF_RESTORETOMAXIMIZED));
+  placement.showCmd = maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+  placement.flags = 0;
+  RegSetKeyValueW(HKEY_CURRENT_USER, kSettingsKey, kPlacementValue,
+                  REG_BINARY, &placement, sizeof(placement));
+}
+
+int PreparePlacement(HWND window) {
+  WINDOWPLACEMENT placement{};
+  DWORD bytes = sizeof(placement);
+  if (RegGetValueW(HKEY_CURRENT_USER, kSettingsKey, kPlacementValue,
+                   RRF_RT_REG_BINARY, nullptr, &placement, &bytes) != ERROR_SUCCESS ||
+      bytes != sizeof(placement) || placement.length != sizeof(placement) ||
+      IsRectEmpty(&placement.rcNormalPosition)) {
+    return SW_SHOWNORMAL;
+  }
+  // Use workspace coordinates in both directions. Windows adjusts the bounds
+  // if a monitor was removed. Wait for Flutter's first frame before showing.
+  const int command = placement.showCmd == SW_SHOWMAXIMIZED
+                          ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
+  placement.flags = 0;
+  placement.showCmd = SW_HIDE;
+  return SetWindowPlacement(window, &placement) ? command : SW_SHOWNORMAL;
+}
+
 /// Registry key for app theme preference.
 ///
 /// A value of 0 indicates apps should use dark mode. A non-zero or missing
@@ -145,13 +181,14 @@ bool Win32Window::Create(const std::wstring& title,
     return false;
   }
 
+  show_command_ = PreparePlacement(window);
   UpdateTheme(window);
 
   return OnCreate();
 }
 
 bool Win32Window::Show() {
-  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+  return ShowWindow(window_handle_, show_command_);
 }
 
 // static
@@ -168,6 +205,11 @@ LRESULT CALLBACK Win32Window::WndProc(HWND const window,
     EnableFullDpiSupportIfAvailable(window);
     that->window_handle_ = window;
   } else if (Win32Window* that = GetThisFromHandle(window)) {
+    // The tray handles WM_CLOSE itself, and "Exit" destroys the window directly.
+    if (message == WM_CLOSE || message == WM_DESTROY ||
+        (message == WM_ENDSESSION && wparam)) {
+      SavePlacement(window);
+    }
     return that->MessageHandler(window, message, wparam, lparam);
   }
 
