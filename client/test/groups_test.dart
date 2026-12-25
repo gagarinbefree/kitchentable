@@ -536,6 +536,8 @@ void main() {
       await open(tester, groups);
       await tester.tap(find.byTooltip('Меню'));
       await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.photo_library_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.group_add_outlined), findsOneWidget);
       await tester.tap(find.text('Создать группу'));
       await tester.pumpAndSettle();
       final create = find.widgetWithText(FilledButton, 'Создать');
@@ -610,6 +612,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Управление группой'));
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.person_add_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
     await tester.tap(find.text('Переименовать'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Семья');
@@ -621,6 +626,14 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Пригласить абонента'));
     await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.widgetWithText(SimpleDialogOption, 'Миша'),
+        matching: find.byIcon(Icons.person_outline),
+      ),
+      findsOneWidget,
+    );
+    expect(find.widgetWithIcon(SimpleDialogOption, Icons.close), findsOneWidget);
     await tester.tap(find.text('Миша'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Отозвать приглашение'));

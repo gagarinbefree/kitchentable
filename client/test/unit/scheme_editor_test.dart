@@ -91,6 +91,8 @@ void main() {
 
       await tap(find.text('Создать схему'));
       expect(find.byType(TextField), findsNothing);
+      expect(find.byIcon(Icons.font_download_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.palette_outlined), findsOneWidget);
       await tap(find.text('ZX Spectrum'));
       await tester.drag(find.byType(ListView).last, const Offset(0, -420));
       await tester.pumpAndSettle();
@@ -194,6 +196,7 @@ void main() {
     await tap(find.byTooltip('Редактировать схему'));
     expect(fill(), const Color(0xff0000cd));
     await tap(find.text('Элемент'));
+    expect(find.byIcon(Icons.calendar_today_outlined), findsOneWidget);
     await tap(find.text('Плашки дат').last);
     await tap(find.text('Авто'));
     expect(fill(), original);

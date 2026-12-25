@@ -28,6 +28,27 @@ void Restore() {
   SetForegroundWindow(icon.hWnd);
 }
 
+HBITMAP AppMenuBitmap() {
+  const auto app_icon = static_cast<HICON>(LoadImageW(
+      GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
+      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
+  if (!app_icon) return nullptr;
+  ICONINFO info{};
+  const BOOL loaded = GetIconInfo(app_icon, &info);
+  DestroyIcon(app_icon);
+  if (!loaded) return nullptr;
+  DeleteObject(info.hbmMask);
+  return info.hbmColor;
+}
+
+void SetMenuIcon(HMENU menu, UINT command, HBITMAP bitmap) {
+  MENUITEMINFOW item{};
+  item.cbSize = sizeof(item);
+  item.fMask = MIIM_BITMAP;
+  item.hbmpItem = bitmap;
+  SetMenuItemInfoW(menu, command, FALSE, &item);
+}
+
 void Menu() {
   POINT cursor{};
   GetCursorPos(&cursor);
@@ -36,11 +57,15 @@ void Menu() {
   AppendMenuW(menu, MF_STRING, 1, L"Открыть KitchenTable");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   AppendMenuW(menu, MF_STRING, 2, L"Выйти");
+  const auto app_bitmap = AppMenuBitmap();
+  if (app_bitmap) SetMenuIcon(menu, 1, app_bitmap);
+  SetMenuIcon(menu, 2, HBMMENU_POPUP_CLOSE);
   SetMenuDefaultItem(menu, 1, FALSE);
   SetForegroundWindow(icon.hWnd);
   const int selected = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON,
                                       cursor.x, cursor.y, 0, icon.hWnd, nullptr);
   DestroyMenu(menu);
+  if (app_bitmap) DeleteObject(app_bitmap);
   PostMessageW(icon.hWnd, WM_NULL, 0, 0);
   if (selected == 1) Restore();
   if (selected == 2) ExitFromTray(icon.hWnd);

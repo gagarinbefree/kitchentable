@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'chat_history_list.dart';
+import 'menu_label.dart';
 import 'message_bubble.dart';
 import 'room_transport.dart';
 import 'spectrum_theme.dart';
@@ -106,10 +107,13 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                       for (final option in SchemeFont.values)
                         DropdownMenuItem(
                           value: option,
-                          child: Text(
+                          child: MenuLabel(
+                            Icons.font_download_outlined,
                             option.family,
-                            style: TextStyle(fontFamily: option.family),
-                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: option.family,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
                         ),
                     ],
@@ -171,7 +175,18 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                     decoration: const InputDecoration(labelText: 'Элемент'),
                     items: [
                       for (final r in SchemeRole.values)
-                        DropdownMenuItem(value: r, child: Text(r.label)),
+                        DropdownMenuItem(
+                          value: r,
+                          child: MenuLabel(switch (r) {
+                            SchemeRole.background => Icons.wallpaper_outlined,
+                            SchemeRole.outgoing => Icons.north_east,
+                            SchemeRole.incoming => Icons.south_west,
+                            SchemeRole.button => Icons.smart_button_outlined,
+                            SchemeRole.badge => Icons.mark_chat_unread_outlined,
+                            SchemeRole.dateChip =>
+                              Icons.calendar_today_outlined,
+                          }, r.label),
+                        ),
                     ],
                     onChanged: (r) {
                       if (r != null) selectRole(r);
@@ -271,6 +286,8 @@ class _PaletteSample extends StatelessWidget {
     );
     return Row(
       children: [
+        const Icon(Icons.palette_outlined, size: 20),
+        const SizedBox(width: 12),
         Expanded(child: label),
         const SizedBox(width: 8),
         strip,

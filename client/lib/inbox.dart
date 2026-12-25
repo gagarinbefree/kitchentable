@@ -13,6 +13,7 @@ import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
 import 'inbox_list.dart';
+import 'menu_label.dart';
 import 'group_pages.dart';
 import 'settings.dart';
 import 'unread.dart';
@@ -260,12 +261,18 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     itemBuilder: (_) => [
                       const PopupMenuItem(
                         value: 'photos',
-                        child: Text('Сохранённые фото'),
+                        child: MenuLabel(
+                          Icons.photo_library_outlined,
+                          'Сохранённые фото',
+                        ),
                       ),
                       PopupMenuItem(
                         value: 'group',
                         enabled: ref.read(groupStoreProvider) != null,
-                        child: const Text('Создать группу'),
+                        child: const MenuLabel(
+                          Icons.group_add_outlined,
+                          'Создать группу',
+                        ),
                       ),
                     ],
                   ),

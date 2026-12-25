@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'chat_file.dart';
 import 'document_tile.dart';
+import 'menu_label.dart';
 import 'spectrum_theme.dart';
 import 'room_transport.dart';
 import 'photo_transfer.dart';
@@ -316,11 +317,14 @@ class MessageBubble extends StatelessWidget {
                       if (onEdit != null)
                         const PopupMenuItem(
                           value: 'edit',
-                          child: Text('Редактировать'),
+                          child: MenuLabel(
+                            Icons.edit_outlined,
+                            'Редактировать',
+                          ),
                         ),
                       const PopupMenuItem(
                         value: 'delete',
-                        child: Text('Удалить'),
+                        child: MenuLabel(Icons.delete_outline, 'Удалить'),
                       ),
                     ],
                     child: SizedBox.fromSize(

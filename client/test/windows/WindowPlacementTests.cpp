@@ -5,7 +5,7 @@
 // cl /std:c++17 /EHsc /utf-8 /DUNICODE /D_UNICODE /I"%RUNNER%" /I"%ENGINE%" ^
 //   "%RUNNER%\..\..\test\windows\WindowPlacementTests.cpp" "%RUNNER%\win32_window.cpp" ^
 //   "%RUNNER%\tray.cpp" "%ENGINE%\flutter_windows.dll.lib" user32.lib shell32.lib ^
-//   advapi32.lib dwmapi.lib /link /manifest:embed /manifestinput:"%RUNNER%\runner.exe.manifest"
+//   advapi32.lib dwmapi.lib gdi32.lib /link /manifest:embed /manifestinput:"%RUNNER%\runner.exe.manifest"
 #include "win32_window.h"
 #include "tray.h"
 

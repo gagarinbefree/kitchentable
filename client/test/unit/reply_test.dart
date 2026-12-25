@@ -57,6 +57,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Редактировать'), findsOneWidget);
       expect(find.text('Удалить'), findsOneWidget);
+      for (final (label, icon) in const [
+        ('Редактировать', Icons.edit_outlined),
+        ('Удалить', Icons.delete_outline),
+      ]) {
+        final item = find.widgetWithText(PopupMenuItem<String>, label);
+        final symbol = find.descendant(of: item, matching: find.byIcon(icon));
+        expect(symbol, findsOneWidget);
+        expect(
+          tester.getRect(symbol).right,
+          lessThan(tester.getRect(find.text(label)).left),
+        );
+      }
     });
   }
 

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'chat.dart';
 import 'groups.dart';
 import 'group_conversation.dart';
+import 'menu_label.dart';
 import 'profiles.dart';
 
 String _myGroupName(WidgetRef ref) {
@@ -122,6 +123,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                     itemBuilder: (_, index) {
                       final peer = contacts[index];
                       return CheckboxListTile(
+                        secondary: const Icon(Icons.person_outline),
                         title: Text(names[peer] ?? 'Абонент $peer'),
                         value: _selected.contains(peer),
                         onChanged:
@@ -421,11 +423,11 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
             for (final n in contacts)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, n),
-                child: Text(names[n] ?? 'Абонент $n'),
+                child: MenuLabel(Icons.person_outline, names[n] ?? 'Абонент $n'),
               ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Отмена'),
+              child: const MenuLabel(Icons.close, 'Отмена'),
             ),
           ],
         ),
@@ -464,10 +466,16 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
               itemBuilder: (_) => const [
                 PopupMenuItem(
                   value: 'invite',
-                  child: Text('Пригласить абонента'),
+                  child: MenuLabel(Icons.person_add_outlined, 'Пригласить абонента'),
                 ),
-                PopupMenuItem(value: 'rename', child: Text('Переименовать')),
-                PopupMenuItem(value: 'delete', child: Text('Удалить группу')),
+                PopupMenuItem(
+                  value: 'rename',
+                  child: MenuLabel(Icons.edit_outlined, 'Переименовать'),
+                ),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: MenuLabel(Icons.delete_outline, 'Удалить группу'),
+                ),
               ],
             ),
         ],
