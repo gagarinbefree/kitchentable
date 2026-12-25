@@ -16,6 +16,7 @@ import 'device_services.dart';
 import 'firebase_transport.dart';
 import 'messaging_keys.dart';
 import 'profiles.dart';
+import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 
 DeviceAccess _access(WidgetRef ref) => DeviceAccess(
   ref.read(directTransportProvider) as FirebaseDirect,
@@ -157,7 +158,20 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
     final id = pending ? request['id'] as String : null;
     final number = pending ? request['number'] : null;
     return Scaffold(
-      appBar: AppBar(title: const Text('KitchenTable')),
+      appBar: AppBar(
+        title: const Text('KitchenTable'),
+        actions: [
+          if (isWindowsDesktop && !pending)
+            IconButton(
+              tooltip: 'Обновления',
+              icon: const Icon(Icons.system_update),
+              onPressed: busy ? null : () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
+              ),
+            ),
+        ],
+      ),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

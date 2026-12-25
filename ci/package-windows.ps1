@@ -21,10 +21,11 @@ if (!$runtime) { throw 'Missing x64 Visual C++ runtime' }
 
 New-Item -ItemType Directory -Path $bundle | Out-Null
 Copy-Item -LiteralPath (Join-Path $sourcePath 'kitchentable.exe') -Destination $bundle
+Copy-Item -LiteralPath (Join-Path $sourcePath 'KitchenTable.Apply.exe') -Destination $bundle
 Copy-Item -Path "$sourcePath/*.dll" -Destination $bundle
 Copy-Item -LiteralPath (Join-Path $sourcePath 'data') -Destination $bundle -Recurse
 Copy-Item -Path "$($runtime.FullName)/*.dll" -Destination $bundle
-$required = @('kitchentable.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat',
+$required = @('kitchentable.exe', 'KitchenTable.Apply.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat',
     'data/flutter_assets/AssetManifest.bin', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 foreach ($entry in $required) {
     $file = Get-Item -LiteralPath (Join-Path $bundle $entry)

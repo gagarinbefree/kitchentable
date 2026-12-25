@@ -96,7 +96,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   @override
   void initState() {
     super.initState();
-    if (!isWindowsDesktop && widget.checkUpdatesOnStart) {
+    if (widget.checkUpdatesOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) offerUpdate(context, ref);
       });

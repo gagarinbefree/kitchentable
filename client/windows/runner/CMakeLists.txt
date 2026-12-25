@@ -49,3 +49,17 @@ target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
 add_dependencies(${BINARY_NAME} flutter_assemble)
+
+# A separate process can replace the running Flutter executable and its DLLs
+# once the window has closed. Use the framework compiler shipped with Windows.
+file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../updater/Apply.cs" update_source)
+file(TO_NATIVE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/runner.exe.manifest" update_manifest)
+add_custom_target(kitchentable_updater ALL
+  COMMAND "$ENV{SystemRoot}/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001
+    /reference:System.IO.Compression.dll
+    "/win32manifest:${update_manifest}"
+    "/out:KitchenTable.Apply.exe" "${update_source}"
+  WORKING_DIRECTORY "$<TARGET_FILE_DIR:${BINARY_NAME}>"
+  VERBATIM)
+add_dependencies(kitchentable_updater ${BINARY_NAME})

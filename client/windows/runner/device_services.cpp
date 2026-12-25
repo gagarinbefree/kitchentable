@@ -235,6 +235,25 @@ DesktopCheck check;
 
 void StartDeviceServices(HWND window, flutter::BinaryMessenger* messenger) {
   check.Start(window);
+  flutter::MethodChannel<> updates(messenger, "kitchentable/updates",
+                                  &flutter::StandardMethodCodec::GetInstance());
+  updates.SetMethodCallHandler([window](const auto& call, auto result) {
+    using Value = flutter::EncodableValue;
+    if (call.method_name() == "installed") {
+      const auto name = std::to_string(FLUTTER_VERSION_MAJOR) + "." +
+                        std::to_string(FLUTTER_VERSION_MINOR) + "." +
+                        std::to_string(FLUTTER_VERSION_PATCH);
+      constexpr int code = (FLUTTER_VERSION_MAJOR == 1 ? 0 : FLUTTER_VERSION_MAJOR * 1000000)
+                           + FLUTTER_VERSION_PATCH;
+      result->Success(Value(flutter::EncodableMap{
+          {Value("name"), Value(name)}, {Value("code"), Value(code)}}));
+    } else if (call.method_name() == "close") {
+      if (PostMessage(window, WM_CLOSE, 0, 0)) result->Success();
+      else result->Error("shutdown", "Cannot close KitchenTable");
+    } else {
+      result->NotImplemented();
+    }
+  });
   flutter::MethodChannel<> keys(messenger, "kitchentable/messaging-keys",
                                 &flutter::StandardMethodCodec::GetInstance());
   keys.SetMethodCallHandler([](const auto& call, auto result) {

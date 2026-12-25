@@ -87,21 +87,21 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
       }, () => _active);
       if (mounted && result == 'permission') {
         setState(
-          () => _message = 'Для обновления разрешите установку из KitchenTable в настройках Android. Затем нажмите «Установить» ещё раз.',
+          () => _message = 'Для обновления разрешите установку из KitchenTable в настройках Android. Затем нажмите "Установить" ещё раз.',
         );
       }
     } on PlatformException catch (error) {
       if (mounted) {
         setState(
           () => _message =
-              error.message ?? 'Не удалось открыть установщик Android.',
+              error.message ?? 'Не удалось открыть установщик.',
         );
       }
     } on Exception {
       if (mounted) {
         setState(
           () => _message =
-              'Не удалось загрузить или проверить APK. Повторите попытку.',
+              'Не удалось загрузить или проверить обновление. Повторите попытку.',
         );
       }
     } finally {
@@ -132,8 +132,10 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               Text(
-                'Размер APK — ${(release.size / 1048576).toStringAsFixed(1)} МБ',
+                '${release.windows ? "ZIP" : "APK"} · ${(release.size / 1048576).toStringAsFixed(1)} МБ',
               ),
+              if (release.windows)
+                const Text('После установки KitchenTable перезапустится.'),
             ] else if (_check != null)
               const Text('У вас последняя версия.'),
             if (_busy)

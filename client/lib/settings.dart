@@ -46,15 +46,14 @@ class SettingsPage extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (!isWindowsDesktop)
-              ListTile(
-                leading: const Icon(Icons.system_update),
-                title: const Text('Обновления'),
-                onTap: () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
-                ),
+            ListTile(
+              leading: const Icon(Icons.system_update),
+              title: const Text('Обновления'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
               ),
+            ),
             if (kIsWeb) const WebCallSettings(),
             if (!isWindowsDesktop || FirebaseDirect.configured)
               ListTile(

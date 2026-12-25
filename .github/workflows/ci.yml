@@ -127,6 +127,13 @@ jobs:
         with: {persist-credentials: false}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0, supports Windows tar.exe
         with: {flutter-version: '3.50.1', channel: stable, cache: true}
+      - name: Test Windows updater
+        shell: pwsh
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP 'ApplyTests.exe'
+          & "$env:SystemRoot/Microsoft.NET/Framework64/v4.0.30319/csc.exe" /nologo /codepage:65001 /reference:System.IO.Compression.dll /main:ApplyTests "/out:$test" client\windows\updater\Apply.cs client\test\windows\ApplyTests.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $test
       - name: Test Windows startup and build the native client
         working-directory: client
         shell: pwsh

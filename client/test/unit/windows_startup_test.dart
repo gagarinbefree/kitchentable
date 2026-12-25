@@ -53,6 +53,7 @@ void main() {
         await tester.pumpWidget(ProviderScope(child: MyApp(home: home)));
         await tester.pumpAndSettle();
         expect(find.text('Войти по QR-коду'), findsOneWidget);
+        expect(find.byTooltip('Обновления'), findsOneWidget);
         expect(find.text('Получить новый номер'), findsNothing);
         expect(find.text('Восстановить номер'), findsNothing);
         expect(await prefs.getString(setupKey), '');
@@ -122,9 +123,9 @@ void main() {
         );
         await tester.tap(find.byTooltip('Настройки'));
         await tester.pumpAndSettle();
+        expect(find.text('Обновления'), findsOneWidget);
         for (final title in [
           'Входящие звонки',
-          'Обновления',
           'Подключить устройство',
         ]) {
           expect(find.text(title), findsNothing);

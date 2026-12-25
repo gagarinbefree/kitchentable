@@ -32,6 +32,46 @@ void main() {
       throwsFormatException,
     );
   });
+  test('Windows selects only the verified x64 ZIP and compares versions', () {
+    final zip = {
+      'name': 'KitchenTable-Windows-x64.zip',
+      'state': 'uploaded',
+      'size': 3000,
+      'digest': 'sha256:${'b' * 64}',
+    };
+    final both = {
+      ...release,
+      'assets': [...release['assets'] as List, zip],
+    };
+    final next = findUpdate(both, 9, windows: true)!;
+    expect(next.windows, isTrue);
+    expect(next.url.path, endsWith('/v1.0.10/KitchenTable-Windows-x64.zip'));
+    expect(next.size, 3000);
+    expect(next.digest, 'b' * 64);
+    expect(findUpdate(both, 10, windows: true), isNull);
+    expect(findUpdate(both, 11, windows: true), isNull);
+    expect(findUpdate(both, 9)!.url.path, endsWith('.apk'));
+    expect(() => findUpdate(release, 9, windows: true), throwsFormatException);
+    for (final change in [
+      {'digest': 'sha256:bad'},
+      {'state': 'new'},
+      {'size': 0},
+    ]) {
+      expect(
+        () => findUpdate(
+          {
+            ...both,
+            'assets': [
+              {...zip, ...change},
+            ],
+          },
+          9,
+          windows: true,
+        ),
+        throwsFormatException,
+      );
+    }
+  });
   test('version 2 starts above legacy builds and updates monotonically', () {
     final first = findUpdate({...release, 'tag_name': 'v2.0.0'}, 94)!;
     expect(first.version, '2.0.0');
