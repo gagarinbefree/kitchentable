@@ -12,6 +12,7 @@ import 'device_services.dart';
 import 'device_setup.dart';
 import 'inbox.dart';
 import 'inbox_list.dart';
+import 'interface_scale.dart';
 import 'link_draft.dart';
 import 'edit_composer.dart';
 import 'message_edit.dart';
@@ -71,6 +72,10 @@ class MyApp extends ConsumerWidget {
     final current = appearance.current;
     final theme = current == null ? null : customTheme(current);
     return MaterialApp(
+      builder: (context, child) => InterfaceScale(
+        factor: (current?.scale ?? 100) / 100,
+        child: child!,
+      ),
       theme: appearance.isLight ? theme ?? spectrumLight : spectrumLight,
       darkTheme: appearance.isLight ? spectrumBlack : theme ?? spectrumBlack,
       themeMode: appearance.isLight ? ThemeMode.light : ThemeMode.dark,
@@ -124,13 +129,13 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final viewport =
           _listKey.currentContext?.findRenderObject() as RenderBox?;
       if (viewport == null || !viewport.hasSize) return;
-      final bounds = viewport.localToGlobal(Offset.zero) & viewport.size;
+      final bounds = screenBounds(viewport);
       _incoming.removeWhere((_, item) => !item.$1.mounted);
       Message? latest;
       for (final (context, message) in _incoming.values) {
         final box = context.findRenderObject() as RenderBox?;
         if (box == null || !box.attached || !box.hasSize) continue;
-        if (bounds.overlaps(box.localToGlobal(Offset.zero) & box.size) &&
+        if (bounds.overlaps(screenBounds(box)) &&
             (latest == null || latest.id < message.id)) {
           latest = message;
         }
@@ -217,6 +222,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final peer = widget.peer;
+    final narrow = MediaQuery.sizeOf(context).width < 320;
     final names = ref.watch(displayNamesProvider);
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
@@ -287,18 +293,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             child: Column(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                  padding: narrow
+                      ? EdgeInsets.zero
+                      : const EdgeInsets.fromLTRB(20, 16, 20, 12),
                   child: Row(
                     children: [
                       if (Navigator.of(context).canPop()) const BackButton(),
-                      CircleAvatar(
-                        backgroundColor: colors.primaryContainer,
-                        child: Icon(
-                          Icons.forum_outlined,
-                          color: colors.onPrimaryContainer,
+                      if (!narrow) ...[
+                        CircleAvatar(
+                          backgroundColor: colors.primaryContainer,
+                          child: Icon(
+                            Icons.forum_outlined,
+                            color: colors.onPrimaryContainer,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
+                        const SizedBox(width: 12),
+                      ],
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,10 +317,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               peerName,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleLarge,
+                              style: narrow
+                                  ? Theme.of(context).textTheme.titleSmall
+                                  : Theme.of(context).textTheme.titleLarge,
                             ),
                             Text(
                               status,
+                              maxLines: narrow ? 1 : null,
+                              overflow: narrow ? TextOverflow.ellipsis : null,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],

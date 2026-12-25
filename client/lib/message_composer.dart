@@ -70,39 +70,46 @@ class MessageComposer extends StatelessWidget {
             maxLength: 2000,
           ),
           const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              if (reply == null && attachment != null)
-                attachment!
-              else
-                const SizedBox.shrink(),
-              Flexible(
-                child: ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: controller,
-                  builder: (context, value, _) {
-                    final send = value.text.trim().isEmpty || sending
-                        ? null
-                        : onSend;
-                    return LayoutBuilder(
-                      builder: (context, constraints) {
-                        if (constraints.maxWidth < 144) {
-                          return IconButton.filled(
-                            tooltip: 'Отправить',
+          LayoutBuilder(
+            builder: (context, bounds) => Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                if (reply == null && attachment != null)
+                  ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: (bounds.maxWidth - 48).clamp(0, maxWidth),
+                    ),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: attachment!),
+                  )
+                else
+                  const SizedBox.shrink(),
+                Flexible(
+                  child: ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: controller,
+                    builder: (context, value, _) {
+                      final send = value.text.trim().isEmpty || sending
+                          ? null
+                          : onSend;
+                      return LayoutBuilder(
+                        builder: (context, constraints) {
+                          if (constraints.maxWidth < 144) {
+                            return IconButton.filled(
+                              tooltip: 'Отправить',
+                              onPressed: send,
+                              icon: const Icon(Icons.send),
+                            );
+                          }
+                          return FilledButton(
                             onPressed: send,
-                            icon: const Icon(Icons.send),
+                            child: const Text('Отправить'),
                           );
-                        }
-                        return FilledButton(
-                          onPressed: send,
-                          child: const Text('Отправить'),
-                        );
-                      },
-                    );
-                  },
+                        },
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),

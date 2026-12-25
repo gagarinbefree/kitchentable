@@ -21,6 +21,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
   late Map<SchemeRole, Color> colors;
   late SchemeFont font;
   late SchemePalette palette;
+  late int scale;
   final random = Random();
   SchemeRole role = SchemeRole.background;
   bool busy = false;
@@ -33,6 +34,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     colors = source?.colors ?? presetColors(a.isLight);
     font = source?.font ?? SchemeFont.zxSpectrum;
     palette = source?.palette ?? SchemePalette.zxSpectrum;
+    scale = source?.scale ?? 100;
   }
 
   Future<void> persist(Future<void> Function() write) async {
@@ -53,11 +55,11 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     }
   }
 
-  Future<void> save() => persist(
-    () => ref
-        .read(appearanceProvider.notifier)
-        .save(UserScheme(colors, font: font, palette: palette)),
-  );
+  UserScheme get draft =>
+      UserScheme(colors, font: font, palette: palette, scale: scale);
+
+  Future<void> save() =>
+      persist(() => ref.read(appearanceProvider.notifier).save(draft));
 
   Future<void> remove() async {
     final ok = await showDialog<bool>(
@@ -84,7 +86,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
 
   @override
   Widget build(BuildContext context) {
-    final draft = UserScheme(colors, font: font, palette: palette);
+    final applied = ref.watch(appearanceProvider).current?.scale ?? 100;
     final theme = customTheme(draft);
     void selectRole(SchemeRole next) => setState(() => role = next);
     return Scaffold(
@@ -124,6 +126,26 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                           },
                   ),
                   const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    initialValue: scale,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Масштаб интерфейса',
+                    ),
+                    items: [
+                      for (final percent in UserScheme.scales)
+                        DropdownMenuItem(
+                          value: percent,
+                          child: Text('$percent%'),
+                        ),
+                    ],
+                    onChanged: busy
+                        ? null
+                        : (next) {
+                            if (next != null) setState(() => scale = next);
+                          },
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<SchemePalette>(
                     key: ValueKey(palette),
                     initialValue: palette,
@@ -149,7 +171,14 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                   const SizedBox(height: 12),
                   Theme(
                     data: theme,
-                    child: _Preview(select: selectRole),
+                    child: LayoutBuilder(
+                      builder: (context, bounds) => FittedBox(
+                        child: SizedBox(
+                          width: bounds.maxWidth * applied / scale,
+                          child: _Preview(select: selectRole),
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(
@@ -289,8 +318,10 @@ class _PaletteSample extends StatelessWidget {
         const Icon(Icons.palette_outlined, size: 20),
         const SizedBox(width: 12),
         Expanded(child: label),
-        const SizedBox(width: 8),
-        strip,
+        if (MediaQuery.sizeOf(context).width >= 280) ...[
+          const SizedBox(width: 8),
+          strip,
+        ],
       ],
     );
   }

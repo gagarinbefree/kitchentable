@@ -52,6 +52,7 @@ class SettingsPage extends ConsumerWidget {
     final exe = isWindowsDesktop ? ref.watch(_windowsExeVersion).value : null;
     final mismatch = exe != null && exe != appBuildName;
     final theme = Theme.of(context);
+    final narrow = MediaQuery.sizeOf(context).width < 300;
     return Scaffold(
       appBar: AppBar(title: const Text('Настройки')),
       bottomNavigationBar: SafeArea(
@@ -73,7 +74,7 @@ class SettingsPage extends ConsumerWidget {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.all(narrow ? 4 : 16),
           children: [
             ListTile(
               leading: const Icon(Icons.system_update),
@@ -111,6 +112,9 @@ class SettingsPage extends ConsumerWidget {
                 (id: Appearance.customId, name: s.name, custom: s),
             ])
               ListTile(
+                contentPadding: narrow ? EdgeInsets.zero : null,
+                horizontalTitleGap: narrow ? 8 : null,
+                minLeadingWidth: narrow ? 24 : null,
                 leading: Icon(
                   choice.id == appearance.active
                       ? Icons.radio_button_checked

@@ -209,6 +209,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   @override
   Widget build(BuildContext context) {
     final names = ref.watch(displayNamesProvider);
+    final size = MediaQuery.sizeOf(context);
+    final narrow = size.width < 300;
+    final short = size.height < 300;
     ref.watch(photoSyncProvider);
     final inbox = ref.watch(directChatProvider);
     final approval = ref.watch(currentApprovalProvider).value;
@@ -223,9 +226,13 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       previews[peer] = message.text;
     }
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: EdgeInsets.symmetric(
+            horizontal: narrow ? 6 : 16,
+            vertical: short ? 0 : (narrow ? 6 : 16),
+          ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -234,7 +241,11 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   Expanded(
                     child: Text(
                       'Абоненты',
-                      style: Theme.of(context).textTheme.headlineSmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: narrow
+                          ? Theme.of(context).textTheme.titleMedium
+                          : Theme.of(context).textTheme.headlineSmall,
                     ),
                   ),
                   IconButton(
@@ -246,8 +257,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       ),
                     ),
                   ),
-                  const SpectrumStripes(),
-                  const SizedBox(width: 12),
+                  if (!narrow) ...[
+                    const SpectrumStripes(),
+                    const SizedBox(width: 12),
+                  ],
                   PopupMenuButton<String>(
                     tooltip: 'Меню',
                     icon: const Icon(Icons.more_vert),
@@ -314,7 +327,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 Connection.online => 'На связи',
                 Connection.offline => 'Соединение потеряно · повторяем',
               }, style: Theme.of(context).textTheme.bodySmall),
-              const SizedBox(height: 16),
+              if (!short) const SizedBox(height: 16),
               if (isWindowsDesktop &&
                   inbox.connection == Connection.unconfigured)
                 FilledButton.icon(
@@ -338,7 +351,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       : null,
                   child: const Text('Добавить абонента'),
                 ),
-              const SizedBox(height: 12),
+              if (!short) const SizedBox(height: 12),
               const Divider(height: 1),
               if (memberships.hasError)
                 TextButton(
@@ -363,9 +376,11 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     final peer = inbox.contacts[index - groups.length];
                     final preview = previews[peer];
                     return ListTile(
-                      contentPadding: const EdgeInsetsDirectional.only(
-                        start: 16,
+                      contentPadding: EdgeInsetsDirectional.only(
+                        start: narrow ? 0 : 16,
                       ),
+                      horizontalTitleGap: narrow ? 6 : null,
+                      minLeadingWidth: narrow ? 24 : null,
                       leading: const Icon(Icons.person_outline),
                       title: Text(
                         names[peer] ?? 'Абонент $peer',

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'interface_scale.dart';
 import 'links.dart';
 import 'photo_transfer.dart';
 
@@ -96,8 +97,7 @@ class _LinkTileState extends ConsumerState<LinkTile>
           !viewport.hasSize) {
         return;
       }
-      final visible = (viewport.localToGlobal(Offset.zero) & viewport.size)
-          .overlaps(box.localToGlobal(Offset.zero) & box.size);
+      final visible = screenBounds(viewport).overlaps(screenBounds(box));
       if (!visible) return;
       _seen = true;
       try {

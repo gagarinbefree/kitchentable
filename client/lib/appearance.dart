@@ -66,11 +66,15 @@ Map<SchemeRole, Color> randomPalette(
 }
 
 class UserScheme {
+  static const scales = [100, 125, 150];
+
   UserScheme(
     Map<SchemeRole, Color> colors, {
     this.font = SchemeFont.zxSpectrum,
     this.palette = SchemePalette.zxSpectrum,
+    this.scale = 100,
   }) : colors = Map.unmodifiable(colors);
+  final int scale;
   String get name => 'Моя';
   final SchemeFont font;
   final SchemePalette palette;
@@ -81,6 +85,7 @@ class UserScheme {
     'name': name,
     'font': font.family,
     'palette': palette.name,
+    'scale': scale,
     'colors': {
       for (final entry in colors.entries)
         entry.key.name: entry.value.toARGB32(),
@@ -104,10 +109,12 @@ class UserScheme {
         if (value is! int || !allowed.contains(Color(value))) return null;
         colors[role] = Color(value);
       }
+      final scale = raw['scale'];
       return UserScheme(
         colors,
         font: SchemeFont.parse(raw['font']),
         palette: palette,
+        scale: scale is int && scales.contains(scale) ? scale : 100,
       );
     }
     return null;
