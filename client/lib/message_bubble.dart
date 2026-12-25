@@ -172,6 +172,8 @@ class MessageBubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    const menuSize = Size(44, 25);
+    final hasMenu = mine && onDelete != null;
     final at = time;
     final label = at == null
         ? author
@@ -210,108 +212,124 @@ class MessageBubble extends StatelessWidget {
                           : colors.outlineVariant,
                     ),
                   ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+            child: Stack(
+              alignment: Alignment.topRight,
               children: [
-                Row(
+                Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Flexible(
-                      child: Padding(
-                        // The frame contributes one pixel to the top inset.
-                        padding: EdgeInsets.only(
-                          top: isPhoto ? 5 : 4,
-                          bottom: 5,
-                        ),
-                        child: Text(
-                          edited ? '$label · изменено' : label,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: ink),
-                        ),
-                      ),
-                    ),
-                    if (status != null)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 4, top: 4),
-                        child: _StatusIcon(status: status!, ink: ink),
-                      ),
-                    if (mine && onDelete != null)
-                      PopupMenuButton<String>(
-                        tooltip: 'Действия с сообщением',
-                        onSelected: (action) {
-                          if (action == 'edit') {
-                            onEdit?.call();
-                          } else {
-                            confirmDeletion(context);
-                          }
-                        },
-                        itemBuilder: (_) => [
-                          if (onEdit != null)
-                            const PopupMenuItem(
-                              value: 'edit',
-                              child: Text('Редактировать'),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Flexible(
+                          child: Padding(
+                            // The frame contributes one pixel to the top inset.
+                            padding: EdgeInsets.only(
+                              top: isPhoto ? 5 : 4,
+                              bottom: 5,
                             ),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('Удалить'),
+                            child: Text(
+                              edited ? '$label · изменено' : label,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(color: ink),
+                            ),
                           ),
-                        ],
-                        child: SizedBox(
-                          width: 44,
-                          height: 25,
-                          child: Icon(Icons.more_vert, size: 18, color: ink),
                         ),
+                        if (status != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 4, top: 4),
+                            child: _StatusIcon(status: status!, ink: ink),
+                          ),
+                        if (hasMenu)
+                          SizedBox.fromSize(size: menuSize)
+                        else if (!mine && onReply != null)
+                          IconButton(
+                            tooltip: 'Ответить',
+                            onPressed: onReply,
+                            color: ink,
+                            iconSize: 19,
+                            padding: EdgeInsets.zero,
+                            style: IconButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            constraints: const BoxConstraints.tightFor(
+                              width: 44,
+                              height: 25,
+                            ),
+                            icon: const Icon(Icons.reply),
+                          ),
+                      ],
+                    ),
+                    if (quote != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 5),
+                        child: DefaultTextStyle.merge(
+                          style: TextStyle(color: ink),
+                          child: quote!,
+                        ),
+                      ),
+                    if (linkId != null)
+                      LinkTile(
+                        linkId!,
+                        mine: mine,
+                        ink: ink,
+                        key: ValueKey(linkId),
                       )
-                    else if (!mine && onReply != null)
-                      IconButton(
-                        tooltip: 'Ответить',
-                        onPressed: onReply,
-                        color: ink,
-                        iconSize: 19,
-                        padding: EdgeInsets.zero,
-                        style: IconButton.styleFrom(
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        constraints: const BoxConstraints.tightFor(
-                          width: 44,
-                          height: 25,
-                        ),
-                        icon: const Icon(Icons.reply),
+                    else if (file != null && photoId != null)
+                      DocumentTile(
+                        photoId!,
+                        file!,
+                        mine: mine,
+                        ink: ink,
+                        sentAt: time,
+                        key: ValueKey(photoId),
+                      )
+                    else if (photoId != null)
+                      PhotoTile(
+                        photoId!,
+                        mine: mine,
+                        roundSeconds: roundSeconds,
+                        voiceSeconds: voiceSeconds,
+                        ink: ink,
+                      )
+                    else
+                      SelectionArea(
+                        child: Text(text, style: TextStyle(color: ink)),
                       ),
                   ],
                 ),
-                if (quote != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 5),
-                    child: DefaultTextStyle.merge(
-                      style: TextStyle(color: ink),
-                      child: quote!,
+                // Reserve the tap target in the header, but align the menu to
+                // the bubble when the message or its quote is wider.
+                if (hasMenu)
+                  PopupMenuButton<String>(
+                    tooltip: 'Действия с сообщением',
+                    onSelected: (action) {
+                      if (action == 'edit') {
+                        onEdit?.call();
+                      } else {
+                        confirmDeletion(context);
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (onEdit != null)
+                        const PopupMenuItem(
+                          value: 'edit',
+                          child: Text('Редактировать'),
+                        ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Удалить'),
+                      ),
+                    ],
+                    child: SizedBox.fromSize(
+                      size: menuSize,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Icon(Icons.more_vert, size: 18, color: ink),
+                      ),
                     ),
-                  ),
-                if (linkId != null)
-                  LinkTile(linkId!, mine: mine, ink: ink, key: ValueKey(linkId))
-                else if (file != null && photoId != null)
-                  DocumentTile(
-                    photoId!,
-                    file!,
-                    mine: mine,
-                    ink: ink,
-                    sentAt: time,
-                    key: ValueKey(photoId),
-                  )
-                else if (photoId != null)
-                  PhotoTile(
-                    photoId!,
-                    mine: mine,
-                    roundSeconds: roundSeconds,
-                    voiceSeconds: voiceSeconds,
-                    ink: ink,
-                  )
-                else
-                  SelectionArea(
-                    child: Text(text, style: TextStyle(color: ink)),
                   ),
               ],
             ),

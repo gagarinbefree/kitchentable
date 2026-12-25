@@ -10,6 +10,56 @@ import 'package:material_ui/material_ui.dart';
 import '../support/direct_fake.dart';
 
 void main() {
+  for (final width in [320.0, 800.0]) {
+    testWidgets('outgoing message menu follows the right edge at $width', (
+      tester,
+    ) async {
+      for (final body in ['Да', 'Длинное сообщение ' * 6, 'Ответ']) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: spectrumBlack,
+            home: Scaffold(
+              body: SizedBox(
+                width: width,
+                child: MessageBubble(
+                  text: body,
+                  author: 'Вы',
+                  time: DateTime(2026, 12, 13, 10, 45),
+                  mine: true,
+                  status: MessageStatus.read,
+                  edited: body.length > 10,
+                  onDelete: () async {},
+                  onEdit: () {},
+                  quote: body == 'Ответ'
+                      ? const ReplyQuote(body: 'Цитата длиннее самого ответа')
+                      : null,
+                ),
+              ),
+            ),
+          ),
+        );
+        final card = find
+            .ancestor(of: find.text(body), matching: find.byType(DecoratedBox))
+            .first;
+        final bounds = tester.getRect(card);
+        final menu = tester.getRect(find.byIcon(Icons.more_vert));
+        expect(bounds.right - menu.right, 6); // Padding plus the border.
+        expect(
+          menu.left,
+          greaterThanOrEqualTo(
+            tester.getRect(find.byIcon(Icons.done_all)).right,
+          ),
+        );
+        if (body == 'Да') expect(bounds.width, lessThan(width * .84));
+        expect(tester.takeException(), isNull);
+      }
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      expect(find.text('Редактировать'), findsOneWidget);
+      expect(find.text('Удалить'), findsOneWidget);
+    });
+  }
+
   for (final mine in [true, false]) {
     for (final reply in [true, false]) {
       testWidgets('five-pixel message insets (mine=$mine, reply=$reply)', (
