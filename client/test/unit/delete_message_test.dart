@@ -87,6 +87,18 @@ void main() {
     expect(find.byIcon(Icons.thumb_down), findsOneWidget);
     expect(tester.widget<Icon>(find.byIcon(Icons.thumb_up)).color, const Color(0xff00ff00));
     expect(tester.widget<Icon>(find.byIcon(Icons.thumb_down)).color, const Color(0xffff0000));
+    await tester.longPress(find.byIcon(Icons.thumb_down));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.text('Абонент 100002'),
+      ),
+      findsOneWidget,
+    );
+    expect(api.votes, hasLength(1));
+    await tester.tapAt(const Offset(20, 20));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Не нравится'));
     await tester.pumpAndSettle();
     expect(api.votes.last, (key, null, -1));

@@ -351,6 +351,14 @@ void main() {
       await tester.tap(find.text('Кухня'));
       await tester.pumpAndSettle();
       expect(find.text('2'), findsOneWidget);
+      await tester.longPress(find.text('2'));
+      await tester.pumpAndSettle();
+      expect(find.text('Лайки · 2'), findsOneWidget);
+      expect(find.text('Абонент 100003'), findsOneWidget);
+      expect(find.text('Абонент 100004'), findsOneWidget);
+      expect(direct.votes, isEmpty);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Не нравится'));
       await tester.pumpAndSettle();
       expect(direct.votes.single, ('source', session.id, -1));

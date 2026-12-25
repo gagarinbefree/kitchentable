@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'chat.dart';
+import 'profiles.dart';
 
 class MessageReactions extends ConsumerStatefulWidget {
   const MessageReactions({
@@ -52,31 +53,35 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     final appearance = ref.watch(appearanceProvider);
     final palette = appearance.current?.palette ?? SchemePalette.zxSpectrum;
     final colors = palette.reactionColors(light: appearance.isLight);
-    final saved = widget.votes[widget.viewer] ?? 0;
-    final current = pending ?? saved;
-    final counts = <int, int>{
-      for (final vote in [1, -1])
-        vote:
-            widget.votes.values.where((v) => v == vote).length -
-            (saved == vote ? 1 : 0) +
-            (current == vote ? 1 : 0),
-    };
+    final current = pending ?? widget.votes[widget.viewer] ?? 0;
+    final people = <int, List<int>>{1: [], -1: []};
+    people[current]?.add(widget.viewer);
+    for (final entry in widget.votes.entries) {
+      if (entry.key != widget.viewer) people[entry.value]?.add(entry.key);
+    }
     return Wrap(
       spacing: 4,
       children: [
-        for (final entry in counts.entries)
-          if (!widget.mine || entry.value > 0)
+        for (final entry in people.entries)
+          if (!widget.mine || entry.value.isNotEmpty)
             button(
-              entry.key,
-              entry.value,
-              current == entry.key,
-              entry.key == 1 ? colors.like : colors.dislike,
+              vote: entry.key,
+              voters: entry.value,
+              selected: current == entry.key,
+              color: entry.key == 1 ? colors.like : colors.dislike,
             ),
       ],
     );
   }
 
-  Widget button(int vote, int count, bool selected, Color color) {
+  Widget button({
+    required int vote,
+    required List<int> voters,
+    required bool selected,
+    required Color color,
+  }) {
+    final count = voters.length;
+    final key = ValueKey(vote);
     final up = vote == 1;
     final title = up ? 'Нравится' : 'Не нравится';
     final label = !selected
@@ -100,26 +105,128 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
           ),
       ],
     );
-    if (widget.mine) {
-      return Semantics(
-        label: '$title, $count',
-        excludeSemantics: true,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(9, 8, 9, 4),
-          child: content,
-        ),
+    final list = _ReactionPeople(
+      title: up ? 'Лайки' : 'Дизлайки',
+      voters: voters,
+      viewer: widget.viewer,
+    );
+    void showPeople() {
+      showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        builder: (_) => SafeArea(top: false, child: list),
       );
     }
-    return Semantics(
-      selected: selected,
-      child: TextButton(
-        onPressed: pending == null ? () => change(selected ? 0 : vote) : null,
-        style: TextButton.styleFrom(
-          minimumSize: const Size(44, 32),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-        ),
-        child: Tooltip(message: label, child: content),
+
+    final control = widget.mine
+        ? Semantics(
+            label: '$title, $count',
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onLongPress: showPeople,
+              child: ExcludeSemantics(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(9, 8, 9, 4),
+                  child: content,
+                ),
+              ),
+            ),
+          )
+        : Semantics(
+            selected: selected,
+            child: TextButton(
+              onPressed: pending == null
+                  ? () => change(selected ? 0 : vote)
+                  : null,
+              onLongPress: count == 0 ? null : showPeople,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(44, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+              ),
+              child: content,
+            ),
+          );
+    if (count == 0) return Tooltip(key: key, message: label, child: control);
+    return RawTooltip(
+      key: key,
+      semanticsTooltip: widget.mine
+          ? (up ? 'Кто поставил лайк' : 'Кто поставил дизлайк')
+          : label,
+      // Touch opens the sheet. Mouse hover keeps the list open over the panel.
+      triggerMode: TooltipTriggerMode.manual,
+      hoverDelay: const Duration(milliseconds: 220),
+      dismissDelay: const Duration(milliseconds: 200),
+      positionDelegate: (info) => positionDependentBox(
+        size: info.overlaySize,
+        childSize: info.tooltipSize,
+        target: info.target,
+        preferBelow: true,
+        verticalOffset: info.targetSize.height / 2 + 2,
       ),
+      tooltipBuilder: (context, animation) => FadeTransition(
+        opacity: animation,
+        child: Material(
+          elevation: 6,
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(8),
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 260,
+              maxHeight: MediaQuery.sizeOf(context).height * .42,
+            ),
+            child: list,
+          ),
+        ),
+      ),
+      child: control,
+    );
+  }
+}
+
+class _ReactionPeople extends ConsumerWidget {
+  const _ReactionPeople({
+    required this.title,
+    required this.voters,
+    required this.viewer,
+  });
+
+  final String title;
+  final List<int> voters;
+  final int viewer;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final names = ref.watch(displayNamesProvider);
+    final theme = Theme.of(context);
+    return ListView.builder(
+      primary: false,
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      itemCount: voters.length + 1,
+      itemBuilder: (_, index) {
+        if (index == 0) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              '$title · ${voters.length}',
+              style: theme.textTheme.titleSmall,
+            ),
+          );
+        }
+        final number = voters[index - 1];
+        return Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Text(
+            number == viewer ? 'Вы' : names[number] ?? 'Абонент $number',
+            style: theme.textTheme.bodyMedium,
+          ),
+        );
+      },
     );
   }
 }
