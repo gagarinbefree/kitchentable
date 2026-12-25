@@ -45,15 +45,27 @@ void main() {
   testWidgets('hold to see just that reaction, tap to vote as before', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     final api = await open(tester);
     await tester.longPress(find.byIcon(Icons.thumb_up));
     await tester.pumpAndSettle();
     expect(find.text('Вы'), findsOneWidget);
     expect(find.text('Александр'), findsOneWidget);
+    final title = tester.getRect(find.text('Лайки · 2'));
+    final first = tester.getRect(find.text('Вы'));
+    final second = tester.getRect(find.text('Александр'));
+    final sheet = tester.getRect(find.byType(BottomSheet));
+    expect(second.top - first.bottom, inInclusiveRange(0, 4));
+    expect(first.top - title.bottom, inInclusiveRange(0, 5));
+    expect(title.top - sheet.top, inInclusiveRange(0, 12));
+    expect(title.left - sheet.left, inInclusiveRange(0, 12));
     expect(find.text('Саша'), findsNothing);
     expect(find.text('Миша'), findsNothing);
-    await tester.tapAt(const Offset(20, 20));
+    await tester.drag(find.text('Лайки · 2'), const Offset(0, 120));
     await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
     await tester.longPress(find.byIcon(Icons.thumb_down_outlined));
     await tester.pumpAndSettle();
     expect(find.text('Миша'), findsOneWidget);
@@ -107,6 +119,12 @@ void main() {
 
     await hover(tester.getCenter(find.byIcon(Icons.thumb_up)));
     expect(find.text('Александр'), findsOneWidget);
+    expect(tester.getSize(find.byType(ListView)).width, lessThanOrEqualTo(220));
+    expect(
+      tester.getTopLeft(find.text('Александр')).dy -
+          tester.getBottomLeft(find.text('Лайки · 1')).dy,
+      inInclusiveRange(0, 5),
+    );
     expect(find.text('Миша'), findsNothing);
     await hover(tester.getCenter(find.text('Александр')));
     expect(find.text('Александр'), findsOneWidget);

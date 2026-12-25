@@ -113,7 +113,7 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     void showPeople() {
       showModalBottomSheet<void>(
         context: context,
-        showDragHandle: true,
+        showDragHandle: false,
         builder: (_) => SafeArea(top: false, child: list),
       );
     }
@@ -176,7 +176,7 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
           ),
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              maxWidth: 260,
+              maxWidth: 210,
               maxHeight: MediaQuery.sizeOf(context).height * .42,
             ),
             child: list,
@@ -206,12 +206,12 @@ class _ReactionPeople extends ConsumerWidget {
     return ListView.builder(
       primary: false,
       shrinkWrap: true,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       itemCount: voters.length + 1,
       itemBuilder: (_, index) {
         if (index == 0) {
           return Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: 3),
             child: Text(
               '$title · ${voters.length}',
               style: theme.textTheme.titleSmall,
@@ -220,7 +220,7 @@ class _ReactionPeople extends ConsumerWidget {
         }
         final number = voters[index - 1];
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: 1),
           child: Text(
             number == viewer ? 'Вы' : names[number] ?? 'Абонент $number',
             style: theme.textTheme.bodyMedium,
