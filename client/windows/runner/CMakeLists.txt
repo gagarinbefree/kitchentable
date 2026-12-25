@@ -8,6 +8,7 @@ project(runner LANGUAGES CXX)
 # Any new source files that you add to the application should be added here.
 add_executable(${BINARY_NAME} WIN32
   "device_services.cpp"
+  "tray.cpp"
   "flutter_window.cpp"
   "main.cpp"
   "utils.cpp"
@@ -20,6 +21,8 @@ add_executable(${BINARY_NAME} WIN32
 # Apply the standard set of build settings. This can be removed for applications
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
+set_source_files_properties("tray.cpp" PROPERTIES COMPILE_OPTIONS "/utf-8")
+target_link_libraries(${BINARY_NAME} PRIVATE shell32)
 
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")

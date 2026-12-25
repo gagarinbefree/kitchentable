@@ -1,4 +1,5 @@
 #include "device_services.h"
+#include "tray.h"
 
 #include <bcrypt.h>
 #include <shlobj.h>
@@ -235,6 +236,16 @@ DesktopCheck check;
 
 void StartDeviceServices(HWND window, flutter::BinaryMessenger* messenger) {
   check.Start(window);
+  flutter::MethodChannel<> tray(messenger, "kitchentable/tray",
+                               &flutter::StandardMethodCodec::GetInstance());
+  tray.SetMethodCallHandler([window](const auto& call, auto result) {
+    if (call.method_name() == "restore") {
+      RestoreFromTray(window);
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
   flutter::MethodChannel<> updates(messenger, "kitchentable/updates",
                                   &flutter::StandardMethodCodec::GetInstance());
   updates.SetMethodCallHandler([window](const auto& call, auto result) {
@@ -248,7 +259,7 @@ void StartDeviceServices(HWND window, flutter::BinaryMessenger* messenger) {
       result->Success(Value(flutter::EncodableMap{
           {Value("name"), Value(name)}, {Value("code"), Value(code)}}));
     } else if (call.method_name() == "close") {
-      if (PostMessage(window, WM_CLOSE, 0, 0)) result->Success();
+      if (ExitFromTray(window)) result->Success();
       else result->Error("shutdown", "Cannot close KitchenTable");
     } else {
       result->NotImplemented();

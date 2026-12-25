@@ -18,6 +18,7 @@ import 'settings.dart';
 import 'unread.dart';
 import 'video_calls.dart';
 import 'video_page.dart';
+import 'windows_notifications.dart';
 import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 
@@ -37,8 +38,11 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   late final AppLifecycleListener _lifecycle;
   late final VideoController _video;
   late final VoidCallback _stopCallListener;
+  WindowsInboxAlerts? _windows;
+  Route<void>? _conversation;
 
   bool _visible(AppLifecycleState? state) =>
+      isWindowsDesktop ||
       state == AppLifecycleState.resumed ||
       (kIsWeb && state == AppLifecycleState.inactive);
   Route<void>? _callRoute;
@@ -63,6 +67,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final ringing = call?.phase == VideoPhase.incoming;
     if (_ringing != ringing) {
       _ringing = ringing;
+      _windows?.ringing(ringing ? call : null);
       _androidVideo(ringing ? 'start' : 'stop');
     }
     if (call != null && _callRoute == null) {
@@ -96,6 +101,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
   @override
   void initState() {
     super.initState();
+    if (isWindowsDesktop) {
+      _windows = WindowsInboxAlerts(ref, _openNotification);
+    }
     if (widget.checkUpdatesOnStart) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) offerUpdate(context, ref);
@@ -107,6 +115,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     _stopCallListener = listenForWebCalls(_video.checkIncoming);
     _lifecycle = AppLifecycleListener(
       onStateChange: (state) {
+        if (isWindowsDesktop && state != AppLifecycleState.detached) return;
         if (kIsWeb && state != AppLifecycleState.detached) {
           final wasVisible = _video.foreground;
           _video.foreground = _visible(state);
@@ -138,6 +147,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
 
   @override
   void dispose() {
+    _windows?.dispose();
     if (_ringing) _androidVideo('stop');
     if (_callRoute != null) _androidVideo('keepScreenOn', false);
     _video.removeListener(_showVideo);
@@ -146,10 +156,49 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     super.dispose();
   }
 
-  void _open(int peer) {
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => widget.conversation(peer)));
+  void _openNotification(String target) {
+    if (!mounted || _video.current != null) return;
+    if (target.startsWith('chat:')) {
+      final peer = int.tryParse(target.substring(5));
+      if (peer != null &&
+          ref.read(directChatProvider).contacts.contains(peer)) {
+        _open(peer);
+      }
+    } else if (target.startsWith('group:')) {
+      final id = target.substring(6);
+      final session = ref
+          .read(groupEntriesProvider)
+          .value
+          ?.where((e) => e.id == id)
+          .firstOrNull
+          ?.session;
+      if (session == null) return;
+      final title = ref.read(groupDetailsProvider(id)).value?.title;
+      if (title != null) _openGroup(session, title);
+    }
+  }
+
+  void _open(int peer) =>
+      _pushConversation('chat:$peer', (_) => widget.conversation(peer));
+
+  void _openGroup(GroupSession session, String title) => _pushConversation(
+    'group:${session.id}',
+    (_) => groupConversation(session, title),
+  );
+
+  void _pushConversation(String target, WidgetBuilder builder) {
+    if (_conversation?.isCurrent == true &&
+        _conversation?.settings.name == target) {
+      return;
+    }
+    final route = MaterialPageRoute<void>(
+      settings: RouteSettings(name: target),
+      builder: builder,
+    );
+    _conversation = route;
+    Navigator.of(context).push(route).then((_) {
+      if (_conversation == route) _conversation = null;
+    });
   }
 
   void _edit(ProfileEditor editor) {
@@ -298,7 +347,11 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   itemBuilder: (_, index) {
                     if (index < groups.length) {
                       final group = groups[index];
-                      return GroupTile(group, key: ValueKey(group.id));
+                      return GroupTile(
+                        group,
+                        onOpen: _openGroup,
+                        key: ValueKey(group.id),
+                      );
                     }
                     final peer = inbox.contacts[index - groups.length];
                     final preview = previews[peer];

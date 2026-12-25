@@ -25,7 +25,7 @@ Copy-Item -LiteralPath (Join-Path $sourcePath 'KitchenTable.Apply.exe') -Destina
 Copy-Item -Path "$sourcePath/*.dll" -Destination $bundle
 Copy-Item -LiteralPath (Join-Path $sourcePath 'data') -Destination $bundle -Recurse
 Copy-Item -Path "$($runtime.FullName)/*.dll" -Destination $bundle
-$required = @('kitchentable.exe', 'KitchenTable.Apply.exe', 'flutter_windows.dll', 'data/app.so', 'data/icudtl.dat',
+$required = @('kitchentable.exe', 'KitchenTable.Apply.exe', 'flutter_windows.dll', 'flutter_local_notifications_windows.dll', 'data/app.so', 'data/icudtl.dat',
     'data/flutter_assets/AssetManifest.bin', 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
 foreach ($entry in $required) {
     $file = Get-Item -LiteralPath (Join-Path $bundle $entry)

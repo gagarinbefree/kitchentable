@@ -16,6 +16,7 @@ class UnreadLedger extends ChangeNotifier {
   int? get lastSyncedMessageTime => _lastSyncedMessageTime;
   int? _visiblePeer;
   bool _synced = false;
+  int? get syncedCursor => _synced ? _cursor : null;
   final _counts = <int, int>{};
   final _unreadIds = <int, int>{};
 

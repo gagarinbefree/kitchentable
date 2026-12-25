@@ -59,6 +59,7 @@ dependencies:
   cryptography: ^2.9.0
   url_launcher: ^6.3.2
   record: ^7.2.0
+  flutter_local_notifications_windows: ^4.1.0
 
 dev_dependencies:
   shared_preferences_web: ^2.4.3

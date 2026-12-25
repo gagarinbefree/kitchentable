@@ -149,8 +149,12 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
   }
 }
 
+Widget groupConversation(GroupSession session, String title) =>
+    GroupConversation(session, title, (_) => _GroupMembersPage(session.id, title));
+
 class GroupTile extends ConsumerStatefulWidget {
-  const GroupTile(this.entry, {super.key});
+  const GroupTile(this.entry, {required this.onOpen, super.key});
+  final void Function(GroupSession, String) onOpen;
   final GroupEntry entry;
   @override
   ConsumerState<GroupTile> createState() => _GroupTileState();
@@ -247,15 +251,7 @@ class _GroupTileState extends ConsumerState<GroupTile> {
             ),
       onTap: entry.session == null || label == null
           ? null
-          : () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => GroupConversation(
-                  entry.session!,
-                  label,
-                  (_) => _GroupMembersPage(entry.id, label),
-                ),
-              ),
-            ),
+          : () => widget.onOpen(entry.session!, label),
     );
   }
 }
