@@ -84,13 +84,6 @@ class MessageComposer extends StatelessWidget {
                     final send = value.text.trim().isEmpty || sending
                         ? null
                         : onSend;
-                    if (editing) {
-                      return IconButton.filled(
-                        tooltip: 'Сохранить изменения',
-                        onPressed: send,
-                        icon: const Icon(Icons.check),
-                      );
-                    }
                     return LayoutBuilder(
                       builder: (context, constraints) {
                         if (constraints.maxWidth < 144) {

@@ -419,7 +419,8 @@ void main() {
     await tester.tap(find.text('Редактировать'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField),'Правка');
-    await tester.tap(find.byTooltip('Сохранить изменения'));
+    expect(find.byTooltip('Отменить редактирование'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Отправить'));
     await tester.pumpAndSettle();
     expect(request?.group,'group');
     expect(request?.id,'post');

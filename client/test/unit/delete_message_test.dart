@@ -66,13 +66,15 @@ void main() {
       await tester.tap(find.text('Редактировать'));
       await tester.pumpAndSettle();
       expect(find.text('Редактирование сообщения'), findsOneWidget);
+      expect(find.byTooltip('Отменить редактирование'), findsOneWidget);
       expect(find.byTooltip('Прикрепить'), findsNothing);
+      final send = find.widgetWithText(FilledButton, 'Отправить');
       await tester.enterText(find.byType(TextField), 'Новый текст');
-      await tester.tap(find.byTooltip('Сохранить изменения'));
+      await tester.tap(send);
       await tester.pumpAndSettle();
       expect(find.textContaining('Откройте его заново'), findsOneWidget);
       expect(find.text('Новый текст'), findsOneWidget);
-      await tester.tap(find.byTooltip('Сохранить изменения'));
+      await tester.tap(send);
       await tester.pumpAndSettle();
       expect(find.text('Новый текст'), findsNWidgets(2));
       expect(find.text('Старый текст'), findsNothing);
