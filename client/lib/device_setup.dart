@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'activity_bar.dart';
 import 'appearance.dart';
 import 'chat.dart';
 import 'client_platform.dart';
@@ -279,7 +280,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                       textAlign: TextAlign.center,
                     ),
                     if (error == null && approved == null)
-                      const LinearProgressIndicator(),
+                      const ActivityBar(),
                     if (error != null)
                       OutlinedButton(
                         onPressed: busy
@@ -314,7 +315,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                         'Готовим QR-код. При первом запуске проверка может занять до полутора минут.',
                       ),
                     ),
-                  if (busy && !pending) const LinearProgressIndicator(),
+                  if (busy && !pending) const ActivityBar(),
                   if (error != null)
                     Text(
                       error!,
@@ -407,7 +408,7 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
           ),
           const SizedBox(height: 16),
           if (busy)
-            const LinearProgressIndicator()
+            const ActivityBar()
           else if (isWindowsDesktop)
             DesktopQr(onCode: scan)
           else

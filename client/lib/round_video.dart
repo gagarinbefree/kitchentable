@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
+import 'activity_bar.dart';
 import 'photo_validation.dart';
 import 'voice_audio.dart';
 import 'round_playback_io.dart'
@@ -510,7 +511,8 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
                     ),
             ),
             Expanded(
-              child: LinearProgressIndicator(
+              child: ActivityBar(
+                active: playing,
                 value: progress,
                 minHeight: 5,
                 color: ink,

@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'activity_bar.dart';
 import 'camera_photo.dart';
 import 'chat_file.dart';
 import 'open_document_io.dart'
@@ -381,7 +382,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text('${(100 * p).round()}%'),
-                LinearProgressIndicator(value: p),
+                ActivityBar(value: p),
               ],
             ),
           );
@@ -479,8 +480,18 @@ class PhotoTile extends ConsumerWidget {
             child: Text('$error · Повторить'),
           );
         }
-        return Text(
-          p == null ? '$label · Ожидание' : '$label · ${(100 * p).round()}%',
+        if (p == null) return Text('$label · Ожидание');
+        return SizedBox(
+          width: 180,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('$label · ${(100 * p).round()}%', style: TextStyle(color: ink)),
+              const SizedBox(height: 4),
+              ActivityBar(value: p, color: ink),
+            ],
+          ),
         );
       },
     );

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'activity_bar.dart';
 import 'updates.dart';
 
 Future<void> offerUpdate(BuildContext context, WidgetRef ref) async {
@@ -152,7 +153,7 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                           : 'Загрузка обновления: ${(_progress * 100).floor()}%',
                     ),
                     const SizedBox(height: 8),
-                    LinearProgressIndicator(
+                    ActivityBar(
                       value: _client == null ? null : _progress,
                     ),
                   ],

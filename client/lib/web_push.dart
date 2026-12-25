@@ -25,6 +25,8 @@ VoidCallback listenForWebCalls(VoidCallback onCall) {
 
 @JS('ktCallPush.availability')
 external JSString _permission();
+@JS('ktCallPush')
+external JSObject? get _pushBridge;
 @JS('ktCallPush.subscription')
 external JSPromise<JSString> _current();
 @JS('ktCallPush.enable')
@@ -77,8 +79,8 @@ class WebCallSettings extends StatelessWidget {
   const WebCallSettings({super.key});
   @override
   Widget build(BuildContext context) => WebNotificationSettings(
-    configured: _key.isNotEmpty,
-    permission: () => _permission().toDart,
+    configured: _key.isNotEmpty && _pushBridge != null,
+    permission: () => _pushBridge == null ? 'unavailable' : _permission().toDart,
     subscribe: () async {
       await _enable(_key.toJS).toDart;
     },

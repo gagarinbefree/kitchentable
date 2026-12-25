@@ -88,15 +88,19 @@ void main() {
       ),
     );
     await tester.tap(find.byTooltip('Прослушать').first);
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+    final sweep = find.byKey(const ValueKey('progress-sweep'));
+    expect(sweep, findsOneWidget);
     expect(first.playing, isTrue);
     await tester.tap(find.byTooltip('Прослушать'));
-    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(sweep, findsOneWidget);
     expect(first.playing, isFalse);
     expect(second.playing, isTrue);
     await tester.tap(find.byTooltip('Пауза'));
     await tester.pumpAndSettle();
     expect(second.playing, isFalse);
+    expect(sweep, findsNothing);
   });
 
   test(

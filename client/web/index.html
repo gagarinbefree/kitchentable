@@ -72,14 +72,36 @@
       font: 1.25rem/1.5 "ZX Spectrum-7", monospace;
       text-align: center;
     }
-    #startup.awaiting-font :is(#startup-label, #startup-progress) { visibility: hidden; }
+    #startup.awaiting-font :is(#startup-label, #startup-track) { visibility: hidden; }
     #startup p { margin: 0; }
     #startup img { image-rendering: pixelated; }
-    #startup progress {
-      appearance: none;
+    #startup-track {
+      position: relative;
+      overflow: hidden;
       width: min(15rem, 80vw);
       height: 12px;
       border: 2px solid var(--outline);
+      box-sizing: border-box;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #startup-track::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(90deg, transparent 30%, #0005 43%, #fffb 57%, #fff0 70%);
+        animation: startup-sweep 1.4s linear infinite;
+      }
+      @keyframes startup-sweep {
+        from { transform: translateX(-70%); }
+        to { transform: translateX(70%); }
+      }
+    }
+    #startup progress {
+      display: block;
+      appearance: none;
+      width: 100%;
+      height: 100%;
+      border: none;
       background: var(--surface);
     }
     #startup progress::-webkit-progress-bar { background: var(--surface); }
@@ -99,7 +121,9 @@
   <div id="startup" class="awaiting-font">
     <img src="icons/Icon-192.png" width="64" height="64" alt="">
     <p id="startup-label">0%</p>
-    <progress id="startup-progress" max="100" value="0" aria-label="Загрузка KitchenTable"></progress>
+    <div id="startup-track">
+      <progress id="startup-progress" max="100" value="0" aria-label="Загрузка KitchenTable"></progress>
+    </div>
     <button type="button" id="startup-retry" hidden>Повторить</button>
   </div>
   <script>
@@ -107,6 +131,7 @@
       if (!document.getElementById('startup')) return;
       document.getElementById('startup-label').textContent = 'Не удалось загрузить KitchenTable.';
       document.getElementById('startup-progress').hidden = true;
+      document.getElementById('startup-track').hidden = true;
       document.getElementById('startup-retry').hidden = false;
     }
     function onScriptError(event) {

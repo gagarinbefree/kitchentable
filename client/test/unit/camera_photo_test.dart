@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchentable/activity_bar.dart';
 import 'package:kitchentable/camera_photo.dart';
 import 'package:kitchentable/photo_transfer.dart';
 import 'package:kitchentable/photo_widgets.dart';
@@ -51,6 +52,15 @@ class Outbox extends PhotoSync {
         (_) {},
       );
   final sent = <({int? peer, String? group, Uint8List data})>[];
+  void report(double? value) {
+    if (value == null) {
+      progress.remove('id');
+    } else {
+      progress['id'] = value;
+    }
+    notifyListeners();
+  }
+
   @override
   Future<String> enqueue(
     Uint8List bytes, {
@@ -68,6 +78,27 @@ class Outbox extends PhotoSync {
 }
 
 void main() {
+  testWidgets('reduced motion keeps the real value without a sweep', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: MediaQuery(
+          data: MediaQueryData(disableAnimations: true),
+          child: Center(child: ActivityBar(value: .42)),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('progress-sweep')), findsNothing);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      .42,
+    );
+  });
+
   late TestLens camera;
   late Outbox outbox;
   Future<void> open(
@@ -125,9 +156,50 @@ void main() {
         expect(outbox.sent.single.peer, group ? null : 23);
         expect(outbox.sent.single.group, group ? 'friends' : null);
         expect(camera.active, isFalse);
+        outbox.report(.42);
+        await tester.pump();
+        final sweep = find.byKey(const ValueKey('progress-sweep'));
+        final start = tester.getCenter(sweep);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(tester.getCenter(sweep).dx, greaterThan(start.dx));
+        expect(find.text('42%'), findsOneWidget);
+        outbox.report(null);
+        await tester.pumpAndSettle();
+        expect(sweep, findsNothing);
+        expect(find.byTooltip('Прикрепить'), findsOneWidget);
       },
     );
   }
+
+  testWidgets('receiving a photo shows progress until the transfer ends', (
+    tester,
+  ) async {
+    final sync = Outbox()..report(0);
+    addTearDown(sync.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          photoBytesProvider('id').overrideWith((_) async => null),
+          photoSyncProvider.overrideWithValue(sync),
+        ],
+        child: const MaterialApp(home: Scaffold(body: PhotoTile('id'))),
+      ),
+    );
+    expect(find.text('Фото · 0%'), findsOneWidget);
+    expect(find.byKey(const ValueKey('progress-sweep')), findsOneWidget);
+    sync.report(.73);
+    await tester.pump();
+    expect(find.text('Фото · 73%'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      .73,
+    );
+    sync.report(null);
+    await tester.pumpAndSettle();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
 
   testWidgets('a damaged capture is discarded before sending', (tester) async {
     await open(tester);

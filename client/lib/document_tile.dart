@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'activity_bar.dart';
 import 'chat_file.dart';
 import 'open_document_io.dart'
     if (dart.library.js_interop) 'open_document_web.dart';
@@ -95,7 +96,7 @@ class DocumentTile extends ConsumerWidget {
                           ?.copyWith(color: ink),
                     ),
                     if (!ready && progress != null)
-                      LinearProgressIndicator(value: progress, color: ink),
+                      ActivityBar(value: progress, color: ink),
                   ],
                 ),
               ),

@@ -50,6 +50,10 @@ void main() {
     );
     updates.report(0.42);
     await tester.pump();
+    final sweep = find.byKey(const ValueKey('progress-sweep'));
+    final start = tester.getCenter(sweep);
+    await tester.pump(const Duration(milliseconds: 320));
+    expect(tester.getCenter(sweep).dx, greaterThan(start.dx));
     expect(find.text('Загрузка обновления: 42%'), findsOneWidget);
     expect(
       tester

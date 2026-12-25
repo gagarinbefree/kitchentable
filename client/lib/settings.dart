@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart' show MethodChannel, appBuildName;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -34,14 +35,42 @@ class SpectrumStripes extends StatelessWidget {
   );
 }
 
+// A partial ZIP replacement can leave an older Flutter interface beside a
+// newer Windows runner. The embedded build name describes the running UI.
+final _windowsExeVersion = FutureProvider<String?>((ref) async {
+  const updates = MethodChannel('kitchentable/updates');
+  final info = await updates.invokeMapMethod<String, dynamic>('installed');
+  return info?['name'] as String?;
+});
+
 class SettingsPage extends ConsumerWidget {
   const SettingsPage({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final appearance = ref.watch(appearanceProvider);
+    final exe = isWindowsDesktop ? ref.watch(_windowsExeVersion).value : null;
+    final mismatch = exe != null && exe != appBuildName;
+    final theme = Theme.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Настройки')),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Text(
+            mismatch
+                ? 'Версия $appBuildName · EXE $exe\nРаспакуйте ZIP целиком.'
+                : 'Версия $appBuildName',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: mismatch
+                  ? theme.colorScheme.error
+                  : theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),

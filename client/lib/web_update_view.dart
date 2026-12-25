@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'activity_bar.dart';
+
 class WebUpdateView extends StatefulWidget {
   const WebUpdateView({
     required this.installed,
@@ -38,7 +40,7 @@ class _WebUpdateViewState extends State<WebUpdateView> {
                 future: check,
                 builder: (context, snapshot) {
                   if (snapshot.connectionState != ConnectionState.done) {
-                    return const LinearProgressIndicator();
+                    return const ActivityBar();
                   }
                   if (snapshot.hasError) {
                     return Column(
