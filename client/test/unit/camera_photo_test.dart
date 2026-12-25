@@ -78,7 +78,7 @@ class Outbox extends PhotoSync {
 }
 
 void main() {
-  testWidgets('reduced motion keeps the real value without a sweep', (
+  testWidgets('desktop reduced motion keeps the real value without a sweep', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -97,7 +97,7 @@ void main() {
           .value,
       .42,
     );
-  });
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
 
   late TestLens camera;
   late Outbox outbox;
