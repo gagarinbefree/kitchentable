@@ -7,6 +7,9 @@ import 'package:material_ui/material_ui.dart';
 import 'groups.dart';
 import 'chat_history_list.dart';
 import 'link_draft.dart';
+import 'edit_composer.dart';
+import 'message_edit.dart';
+import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
 import 'photo_widgets.dart';
@@ -33,6 +36,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
   String? pendingId;
   (String, String?)? pendingDraft;
   String? replyTo;
+  EditTarget? editing;
   final focus = FocusNode();
   String? marking;
   Timer? _readRetry;
@@ -180,6 +184,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         author:
             names[source.sender == number ? null : source.sender] ??
             source.author,
+        linkId: source.linkId,
         body:
             source.file?.name ??
             (source.voiceSeconds != null
@@ -288,7 +293,28 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                           builder: (_, scope, _) =>
                                               quote(scope, post.replyTo!),
                                         ),
-                                  onReply: !mine && !saving && at != null
+                                  edited: post.revision > 0,
+                                  onEdit:
+                                      mine &&
+                                          post.photoId == null &&
+                                          at != null &&
+                                          !saving &&
+                                          editing == null &&
+                                          !(post.encrypted &&
+                                              post.body == unreadableMessage)
+                                      ? () => setState(() {
+                                          failure = null;
+                                          editing = EditTarget.groupPost(
+                                            widget.session.id,
+                                            post,
+                                          );
+                                        })
+                                      : null,
+                                  onReply:
+                                      !mine &&
+                                          !saving &&
+                                          editing == null &&
+                                          at != null
                                       ? () {
                                           setState(() => replyTo = post.id);
                                           focus.requestFocus();
@@ -325,19 +351,22 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                             ),
                           ),
                         ),
-                      MessageComposer(
-                        attachment: AttachPhoto(group: widget.session.id),
-                        controller: text,
-                        focusNode: focus,
-                        reply: draftQuote,
-                        onCancelReply: saving
-                            ? null
-                            : () => setState(() => replyTo = null),
-                        sending:
-                            saving ||
-                            (replyTo != null && draftQuote?.body == null),
-                        onSend: submit,
-                      ),
+                      if (editing case final edit?)
+                        EditComposer(edit, () => setState(() => editing = null))
+                      else
+                        MessageComposer(
+                          attachment: AttachPhoto(group: widget.session.id),
+                          controller: text,
+                          focusNode: focus,
+                          reply: draftQuote,
+                          onCancelReply: saving
+                              ? null
+                              : () => setState(() => replyTo = null),
+                          sending:
+                              saving ||
+                              (replyTo != null && draftQuote?.body == null),
+                          onSend: submit,
+                        ),
                     ],
                   ),
                 ),

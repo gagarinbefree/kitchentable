@@ -8,6 +8,7 @@ import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
 import 'package:kitchentable/inbox_list.dart';
 import 'package:kitchentable/main.dart';
+import 'package:kitchentable/message_edit.dart';
 import 'package:kitchentable/profiles.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -42,7 +43,7 @@ class MemoryGroups implements GroupStore {
       body: body,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: replyTo,
-      joined: false,
+      revision: 0, encrypted: false, joined: false,
       sentAt: Timestamp.now(),
     ));
     changed.add(null);
@@ -175,6 +176,7 @@ Future<void> open(
   MemoryGroups groups, {
   DevicePreferences? prefs,
   DirectFake? direct,
+  SaveEdit? saveEdit,
 }) async {
   await tester.pumpWidget(
     ProviderScope(
@@ -188,6 +190,7 @@ Future<void> open(
             await readInboxOrder(prefs),
           ),
         groupStoreProvider.overrideWithValue(groups),
+        if (saveEdit != null) saveEditProvider.overrideWithValue(saveEdit),
         initialProfileNamesProvider.overrideWithValue({
           null: 'Я',
           100002: 'Миша',
@@ -211,7 +214,7 @@ void main() {
     await groups.send(groups.session('g'), 'a', 'Новое');
     groups.posts.add((
       id: 'joined', sender: 100002, author: 'Миша', body: 'Вступил',
-      joined: true, sentAt: Timestamp.fromDate(yesterday), replyTo: null,
+      revision: 0, encrypted: false, joined: true, sentAt: Timestamp.fromDate(yesterday), replyTo: null,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
     ));
     await open(tester, groups);
@@ -337,7 +340,7 @@ void main() {
         body: 'Во сколько?',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
-        joined: false,
+        revision: 0, encrypted: false, joined: false,
         sentAt: Timestamp(2, 0),
       ));
       await open(tester, groups);
@@ -376,7 +379,7 @@ void main() {
       sender: 100002,
       author: 'Михаил',
       body: 'old image',
-      joined: false,
+      revision: 0, encrypted: false, joined: false,
       photoId: 'photo', roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
       sentAt: Timestamp(2, 0),
@@ -398,6 +401,34 @@ void main() {
     await groups.changed.close();
   });
 
+  testWidgets('group edits target the original group post without a new send', (tester) async {
+    final groups = MemoryGroups();
+    final session = groups.session('group');
+    groups.records.add(GroupEntry(session.id, session:session));
+    groups.titles[session.id]='Кухня';
+    await groups.send(session,'post','Исходный текст');
+    EditTarget? request;
+    await open(tester,groups,saveEdit:(target,text,link) async {
+      request=target;
+      expect(text,'Правка');
+    });
+    await tester.tap(find.text('Кухня'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Действия с сообщением'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Редактировать'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField),'Правка');
+    await tester.tap(find.byTooltip('Сохранить изменения'));
+    await tester.pumpAndSettle();
+    expect(request?.group,'group');
+    expect(request?.id,'post');
+    expect(groups.posts, hasLength(1));
+    expect(find.text('Редактирование сообщения'),findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await groups.changed.close();
+  });
+
   test('removing the newest post does not roll the read cursor back', () {
     final entry = GroupEntry('group', readAt: Timestamp(3, 0), readId: 'b');
     GroupPost post(int second, String id) => (
@@ -405,7 +436,7 @@ void main() {
       sender: 100002,
       author: 'Иван',
       body: 'Текст',
-      joined: false,
+      revision: 0, encrypted: false, joined: false,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
       sentAt: Timestamp(second, 0),
@@ -430,7 +461,16 @@ void main() {
         tester.element(find.text('Моё сообщение')),
         listen: false,
       ).read(directTransportProvider) as DirectFake;
-      await tester.tap(find.byTooltip('Удалить сообщение'));
+      await tester.tap(find.byTooltip('Действия с сообщением'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Редактировать'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'Моё сообщение');
+      await tester.tap(find.byTooltip('Отменить редактирование'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Действия с сообщением'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Удалить'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Удалить у всех'));
       await tester.pumpAndSettle();
@@ -458,7 +498,7 @@ void main() {
         body: 'Привет',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
-        joined: false,
+        revision: 0, encrypted: false, joined: false,
         sentAt: Timestamp(2, 0),
       ));
       await open(tester, groups);
@@ -478,7 +518,7 @@ void main() {
         body: 'Ещё одно',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
-        joined: false,
+        revision: 0, encrypted: false, joined: false,
         sentAt: Timestamp(3, 0),
       ));
       groups.changed.add(null);
@@ -640,7 +680,7 @@ void main() {
       body: 'Привет',
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
-      joined: false,
+      revision: 0, encrypted: false, joined: false,
       sentAt: Timestamp.now(),
     ));
     await open(tester, groups);
@@ -655,7 +695,7 @@ void main() {
       body: 'Мой ответ',
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
-      joined: false,
+      revision: 0, encrypted: false, joined: false,
       sentAt: null,
     ));
     groups.changed.add(null);
@@ -704,7 +744,7 @@ void main() {
         body: 'Приглашение принято',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
-        joined: true,
+        revision: 0, encrypted: false, joined: true,
         sentAt: Timestamp.now(),
       ));
       groups.changed.add(null);

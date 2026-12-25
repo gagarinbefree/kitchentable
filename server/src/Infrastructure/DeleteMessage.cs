@@ -44,7 +44,11 @@ public sealed record DeleteMessage(string Id, string? Group)
         if (sent != null && sent.TryGetValue<long>("id", out var sentId) && sentId == number)
             tx.Update(sent.Reference, "body", FieldValue.Delete);
         foreach (var user in new[] { owner, peer })
+        {
+            if (message.ContainsField("revision"))
+                tx.Delete(db.Document($"subscribers/{user}/removals/e{number}"));
             tx.Set(db.Document($"subscribers/{user}/removals/d{number}"), new { directId = number, photoId = photo?.ToString("D") });
+        }
         return photo;
     }
 
@@ -74,7 +78,7 @@ public sealed record DeleteMessage(string Id, string? Group)
         return photo;
     }
 
-    private static async Task<Guid?> RevokePhoto(Transaction tx, FirestoreDb db, DocumentSnapshot message,
+    internal static async Task<Guid?> RevokePhoto(Transaction tx, FirestoreDb db, DocumentSnapshot message,
         CancellationToken ct, HashSet<long>? audience = null)
     {
         if (!message.TryGetValue<string>("photoId", out var value) &&

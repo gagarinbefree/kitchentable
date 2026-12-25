@@ -65,14 +65,7 @@ class LinkDraft extends TextEditingController {
       ? LinkContent(text.trim(), preview: false)
       : LinkContent.fromPreview(text.trim(), _fields);
 
-  Future<void> send(
-    WidgetRef ref, {
-    int? peer,
-    String? group,
-    String? replyTo,
-  }) async {
-    final service = ref.read(linkServiceProvider);
-    if (service == null) throw const FormatException('Нет подключения');
+  Future<LinkContent> resolve() async {
     final original = text.trim();
     final revision = _revision;
     if (loading) {
@@ -82,7 +75,19 @@ class LinkDraft extends TextEditingController {
     if (revision != _revision || original != text.trim()) {
       throw const FormatException('Текст изменился');
     }
+    return content;
+  }
+
+  Future<void> send(
+    WidgetRef ref, {
+    int? peer,
+    String? group,
+    String? replyTo,
+  }) async {
+    final service = ref.read(linkServiceProvider);
+    if (service == null) throw const FormatException('Нет подключения');
     final disk = ref.read(photoStorageProvider);
+    final original = (await resolve()).text;
     var link = _retry;
     if (link == null ||
         link.content.text != original ||

@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
@@ -5,6 +6,7 @@ import 'chat_file.dart';
 import 'document_tile.dart';
 import 'spectrum_theme.dart';
 import 'room_transport.dart';
+import 'photo_transfer.dart';
 import 'photo_widgets.dart';
 import 'link_widgets.dart';
 
@@ -35,15 +37,25 @@ class _StatusIcon extends StatelessWidget {
   }
 }
 
-class ReplyQuote extends StatelessWidget {
-  const ReplyQuote({this.author, this.body, this.loading = false, super.key});
+class ReplyQuote extends ConsumerWidget {
+  const ReplyQuote({
+    this.author,
+    this.body,
+    this.linkId,
+    this.loading = false,
+    super.key,
+  });
 
+  final String? linkId;
   final String? author;
   final String? body;
   final bool loading;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final link = linkId == null
+        ? null
+        : ref.watch(linkContentProvider(linkId!)).value;
     final ink =
         DefaultTextStyle.of(context).style.color ??
         Theme.of(context).colorScheme.onSurface;
@@ -66,7 +78,9 @@ class ReplyQuote extends StatelessWidget {
               style: style?.copyWith(fontWeight: FontWeight.bold),
             ),
           Text(
-            loading ? 'Загрузка сообщения…' : body ?? 'Сообщение недоступно',
+            loading
+                ? 'Загрузка сообщения…'
+                : link?.text ?? body ?? 'Сообщение недоступно',
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: style,
@@ -91,6 +105,8 @@ class MessageBubble extends StatelessWidget {
     this.roundSeconds,
     this.voiceSeconds,
     this.onDelete,
+    this.onEdit,
+    this.edited = false,
     this.onReply,
     this.quote,
   });
@@ -100,6 +116,8 @@ class MessageBubble extends StatelessWidget {
   final int? roundSeconds;
   final int? voiceSeconds;
   final Future<void> Function()? onDelete;
+  final VoidCallback? onEdit;
+  final bool edited;
   final VoidCallback? onReply;
   final Widget? quote;
 
@@ -208,7 +226,7 @@ class MessageBubble extends StatelessWidget {
                           bottom: 5,
                         ),
                         child: Text(
-                          label,
+                          edited ? '$label · изменено' : label,
                           style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(color: ink),
                         ),
@@ -219,14 +237,39 @@ class MessageBubble extends StatelessWidget {
                         padding: const EdgeInsets.only(left: 4, top: 4),
                         child: _StatusIcon(status: status!, ink: ink),
                       ),
-                    if (mine ? onDelete != null : onReply != null)
+                    if (mine && onDelete != null)
+                      PopupMenuButton<String>(
+                        tooltip: 'Действия с сообщением',
+                        onSelected: (action) {
+                          if (action == 'edit') {
+                            onEdit?.call();
+                          } else {
+                            confirmDeletion(context);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (onEdit != null)
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Text('Редактировать'),
+                            ),
+                          const PopupMenuItem(
+                            value: 'delete',
+                            child: Text('Удалить'),
+                          ),
+                        ],
+                        child: SizedBox(
+                          width: 44,
+                          height: 25,
+                          child: Icon(Icons.more_vert, size: 18, color: ink),
+                        ),
+                      )
+                    else if (!mine && onReply != null)
                       IconButton(
-                        tooltip: mine ? 'Удалить сообщение' : 'Ответить',
-                        onPressed: mine
-                            ? () => confirmDeletion(context)
-                            : onReply,
+                        tooltip: 'Ответить',
+                        onPressed: onReply,
                         color: ink,
-                        iconSize: mine ? 18 : 19,
+                        iconSize: 19,
                         padding: EdgeInsets.zero,
                         style: IconButton.styleFrom(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -235,7 +278,7 @@ class MessageBubble extends StatelessWidget {
                           width: 44,
                           height: 25,
                         ),
-                        icon: Icon(mine ? Icons.more_vert : Icons.reply),
+                        icon: const Icon(Icons.reply),
                       ),
                   ],
                 ),

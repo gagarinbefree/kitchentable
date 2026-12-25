@@ -3,6 +3,9 @@ import 'package:kitchentable/room_transport.dart';
 
 class DirectFake implements DirectTransport {
   @override
+  Future<Message?> reread(String documentId) async =>
+      rows.where((m) => m.messageKey == documentId).firstOrNull;
+  @override
   Stream<ReceiptProgress> watchReceipts(int owner, int peer) =>
       Stream.value(const ReceiptProgress());
   final confirmations = <(int, ReceiptKind)>[];

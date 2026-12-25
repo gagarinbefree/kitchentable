@@ -222,11 +222,15 @@ class FirebaseDirect implements DirectTransport, VideoWire {
       .where((s) => !s.metadata.isFromCache || s.docs.isNotEmpty)
       .map((snapshot) {
         final direct = <int>{};
+        final edits = <int, int>{};
         final photos = <String>{};
         final groups = <String, Object>{};
         for (final doc in snapshot.docs) {
           final data = doc.data();
           if (data['directId'] case final int id) direct.add(id);
+          if (data['editedId'] case final int id) {
+            edits[id] = data['revision'] as int;
+          }
           if (data['photoId'] case final String id) photos.add(id);
           if (data['group'] case final String group) {
             final at = data['at'] as Timestamp;
@@ -236,7 +240,12 @@ class FirebaseDirect implements DirectTransport, VideoWire {
             }
           }
         }
-        return MessageRemovals(direct: direct, photos: photos, groups: groups);
+        return MessageRemovals(
+          direct: direct,
+          photos: photos,
+          groups: groups,
+          edits: edits,
+        );
       });
 
   @override
@@ -273,22 +282,32 @@ class FirebaseDirect implements DirectTransport, VideoWire {
         .orderBy('id')
         .limit(200)
         .get(const GetOptions(source: Source.server));
-    final session = encryption;
-    return Future.wait(
-      snapshot.docs.map((doc) async {
-        final data = doc.data();
-        if (data.containsKey('cipher')) {
-          final header = MessageHeader.direct(
-            sender: data['sender'] as int,
-            recipient: data['recipient'] as int,
-            id: doc.id,
-            replyTo: data['replyTo'] as String?,
-          );
-          data['body'] = await session.read(header, data);
-        }
-        return firebaseMessage(data, documentId: doc.id);
-      }),
-    );
+    return Future.wait(snapshot.docs.map(_decodeMessage));
+  }
+
+  @override
+  Future<Message?> reread(String documentId) async {
+    final doc = await database
+        .doc('subscribers/$number/messages/$documentId')
+        .get(const GetOptions(source: Source.server));
+    if (!doc.exists) return null;
+    return _decodeMessage(doc);
+  }
+
+  Future<Message> _decodeMessage(
+    DocumentSnapshot<Map<String, dynamic>> doc,
+  ) async {
+    final data = doc.data()!;
+    if (data.containsKey('cipher')) {
+      final header = MessageHeader.direct(
+        sender: data['sender'] as int,
+        recipient: data['recipient'] as int,
+        id: doc.id,
+        replyTo: data['replyTo'] as String?,
+      );
+      data['body'] = await encryption.read(header, data);
+    }
+    return firebaseMessage(data, documentId: doc.id);
   }
 
   CollectionReference<Map<String, dynamic>> _progress(

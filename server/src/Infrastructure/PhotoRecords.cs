@@ -55,17 +55,8 @@ public sealed class PhotoRecords(FirestoreDb db)
             var body = fileName != null ? "Файл" : link != null ? "Ссылка" : voiceSeconds.HasValue ? "Голосовое сообщение" : roundSeconds.HasValue ? "Видеокружок" : "Фото";
             long[] recipients;
             Dictionary<string,string[]> devices;
-            async Task<Dictionary<string,string[]>> Targets(long[] peers)
-            {
-                var rows = await tx.GetAllSnapshotsAsync(peers.Append(owner).Select(n => db.Document($"deviceSets/{n}")),cancellationToken:ct);
-                var result = new Dictionary<string,string[]>();
-                foreach (var row in rows.Where(row => row.Exists))
-                {
-                    var ids = row.GetValue<string[]>("ids").Where(d=>d!=origin).ToArray();
-                    if (ids.Length > 0) result[row.Id] = ids;
-                }
-                return result;
-            }
+            Task<Dictionary<string,string[]>> Targets(long[] peers) =>
+                ReadTargets(tx, owner, peers, origin, ct);
             var msg = new Dictionary<string, object>
             {
                 ["sender"] = owner,
@@ -73,6 +64,7 @@ public sealed class PhotoRecords(FirestoreDb db)
                 [link == null ? "photoId" : "linkId"] = id.ToString("D"),
                 ["sentAt"] = FieldValue.ServerTimestamp
             };
+            if (link != null) msg["linkEncrypted"] = link.Cipher != null;
             if (fileName != null)
             {
                 msg["fileName"] = fileName;
@@ -125,37 +117,58 @@ public sealed class PhotoRecords(FirestoreDb db)
                 msg["authorName"] = author.GetValue<string>("displayName");
                 tx.Create(group.Collection("messages").Document(id.ToString("D")), msg);
             }
-            var meta = new Dictionary<string, object>
-            {
-                ["sender"] = owner,
-                ["peer"] = target.Peer ?? 0,
-                ["group"] = target.Group ?? "",
-                ["size"] = size,
-                ["sha256"] = sha,
-                ["sentAt"] = FieldValue.ServerTimestamp
-            };
-            if (fileName != null) meta["fileName"] = fileName;
-            if (roundSeconds.HasValue) meta["roundSeconds"] = roundSeconds.Value;
-            if (voiceSeconds.HasValue) meta["voiceSeconds"] = voiceSeconds.Value;
-            if (link != null)
-            {
-                if (!recipients.ToHashSet().SetEquals(link.Audience)) throw new PhotoFailure(409);
-                meta["link"] = true;
-                if (replyTo != null) meta["replyTo"] = replyTo;
-            }
-            var pending=devices.ContainsKey(owner.ToString()) ? recipients.Append(owner).ToArray() : recipients;
-            foreach (var recipient in pending)
-            {
-                var entry=new Dictionary<string,object>(meta);
-                if (devices.TryGetValue(recipient.ToString(),out var ids)) entry["devices"]=ids;
-                tx.Create(Inbox(recipient,id),entry);
-            }
-            meta = new(meta) { ["total"] = recipients.Length, ["pending"] = pending, ["delivered"] = 0 };
-            if (devices.Count>0) meta["devices"]=devices;
-            // Pending shrinks after each download. Keep the original audience for recalls after a member leaves.
-            if (target.Group != null) meta["recipients"] = recipients;
-            tx.Create(reference, meta);
+            QueueTransfer(tx, owner, id, target, size, sha, recipients, devices, link, replyTo, fileName, roundSeconds, voiceSeconds);
         }, cancellationToken: ct);
+
+    internal async Task<Dictionary<string,string[]>> ReadTargets(Transaction tx, long owner, long[] peers,
+        string? origin, CancellationToken ct)
+    {
+        var rows = await tx.GetAllSnapshotsAsync(peers.Append(owner).Select(n => db.Document($"deviceSets/{n}")),cancellationToken:ct);
+        var result = new Dictionary<string,string[]>();
+        foreach (var row in rows.Where(row => row.Exists))
+        {
+            var ids = row.GetValue<string[]>("ids").Where(d=>d!=origin).ToArray();
+            if (ids.Length > 0) result[row.Id] = ids;
+        }
+        return result;
+    }
+
+    internal void QueueTransfer(Transaction tx, long owner, Guid id, PhotoTarget target, int size, string sha,
+        long[] recipients, Dictionary<string,string[]> devices, LinkPacket? link, string? replyTo,
+        string? fileName = null, int? roundSeconds = null, int? voiceSeconds = null)
+    {
+        var reference = Transfer(id);
+        var meta = new Dictionary<string, object>
+        {
+            ["sender"] = owner,
+            ["peer"] = target.Peer ?? 0,
+            ["group"] = target.Group ?? "",
+            ["size"] = size,
+            ["sha256"] = sha,
+            ["sentAt"] = FieldValue.ServerTimestamp
+        };
+        if (fileName != null) meta["fileName"] = fileName;
+        if (roundSeconds.HasValue) meta["roundSeconds"] = roundSeconds.Value;
+        if (voiceSeconds.HasValue) meta["voiceSeconds"] = voiceSeconds.Value;
+        if (link != null)
+        {
+            if (!recipients.ToHashSet().SetEquals(link.Audience)) throw new PhotoFailure(409);
+            meta["link"] = true;
+            if (replyTo != null) meta["replyTo"] = replyTo;
+        }
+        var pending=devices.ContainsKey(owner.ToString()) ? recipients.Append(owner).ToArray() : recipients;
+        foreach (var recipient in pending)
+        {
+            var entry=new Dictionary<string,object>(meta);
+            if (devices.TryGetValue(recipient.ToString(),out var ids)) entry["devices"]=ids;
+            tx.Create(Inbox(recipient,id),entry);
+        }
+        meta = new(meta) { ["total"] = recipients.Length, ["pending"] = pending, ["delivered"] = 0 };
+        if (devices.Count>0) meta["devices"]=devices;
+        // Pending shrinks after each download. Keep the original audience for recalls after a member leaves.
+        if (target.Group != null) meta["recipients"] = recipients;
+        tx.Create(reference, meta);
+    }
 
     public static bool Matches(DocumentSnapshot doc, long owner, PhotoTarget target, int size, string sha,
         int? roundSeconds = null, bool link = false, string? replyTo = null, int? voiceSeconds = null, string? fileName = null) =>

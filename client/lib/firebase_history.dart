@@ -33,6 +33,9 @@ Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
     voiceSeconds: data['voiceSeconds'] as int?,
     replyTo: data['replyTo'] as String?,
     documentId: documentId,
+    revision: data['revision'] as int? ?? 0,
+    encrypted: data.containsKey('cipher') ||
+        (data['linkId'] != null && data['linkEncrypted'] != false),
   );
 }
 
@@ -45,6 +48,8 @@ bool sameMessages(List<Message> first, List<Message> second) {
         a.sender != b.sender ||
         a.recipient != b.recipient ||
         a.text != b.text ||
+        a.revision != b.revision ||
+        a.linkId != b.linkId ||
         a.replyTo != b.replyTo ||
         !a.time.isAtSameMomentAs(b.time)) {
       return false;

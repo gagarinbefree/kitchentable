@@ -47,6 +47,8 @@ typedef GroupPost = ({
   String author,
   String body,
   bool joined,
+  int revision,
+  bool encrypted,
   String? photoId,
   ChatFile? file,
   String? linkId,
@@ -301,6 +303,9 @@ class FirebaseGroups implements GroupStore {
       voiceSeconds: data['voiceSeconds'] as int?,
       replyTo: data['replyTo'] as String?,
       joined: data['kind'] == 'memberJoined',
+      revision: data['revision'] as int? ?? 0,
+      encrypted: data.containsKey('cipher') ||
+          (data['linkId'] != null && data['linkEncrypted'] != false),
       sentAt: data['sentAt'] as Timestamp?,
     );
   }

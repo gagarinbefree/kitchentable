@@ -26,6 +26,8 @@ class Message implements ChatEntry {
     this.voiceSeconds,
     this.replyTo,
     this.documentId,
+    this.revision = 0,
+    this.encrypted = false,
   });
   factory Message.fromJson(Map<String, dynamic> json) => Message(
     json['id'] as int,
@@ -44,6 +46,8 @@ class Message implements ChatEntry {
   final int? voiceSeconds;
   final String? replyTo;
   final String? documentId;
+  final int revision;
+  final bool encrypted;
   String get messageKey => documentId ?? '$id';
   final int recipient;
   final int id;
@@ -87,13 +91,16 @@ class MessageRemovals {
     this.direct = const {},
     this.photos = const {},
     this.groups = const {},
+    this.edits = const {},
   });
   final Set<int> direct;
   final Set<String> photos;
   final Map<String, Object> groups;
+  final Map<int, int> edits;
 }
 
 abstract interface class DirectTransport {
+  Future<Message?> reread(String documentId);
   Stream<MessageRemovals> watchRemovals(int owner);
   Future<void> deleteMessage(String id, {String? group});
   Stream<ReceiptProgress> watchReceipts(int owner, int peer);

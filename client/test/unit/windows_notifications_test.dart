@@ -14,6 +14,9 @@ import 'package:material_ui/material_ui.dart';
 import '../support/direct_fake.dart';
 
 class _Peer extends DirectFake implements VideoWire {
+  final edits = StreamController<MessageRemovals>.broadcast();
+  @override
+  Stream<MessageRemovals> watchRemovals(int owner) => edits.stream;
   @override
   void Function(Map<String, dynamic>)? onVideo;
   @override
@@ -57,6 +60,8 @@ void main() {
         sender: mine ? 100001 : 100002,
         author: 'Автор',
         body: 'Группа $id',
+        revision: 0,
+        encrypted: false,
         joined: false,
         photoId: null,
         file: null,
@@ -100,6 +105,18 @@ void main() {
         peer.changed();
         await tester.pump();
         expect(toasts.shown, [('chat:100002', 'Анна', 'Текст 2 <&>')]);
+        peer.rows.last = Message(
+          2,
+          100002,
+          'Исправлено',
+          DateTime(2026),
+          recipient: 100001,
+          revision: 1,
+        );
+        peer.edits.add(const MessageRemovals(edits: {2: 1}));
+        await tester.pump();
+        await tester.pump();
+        expect(toasts.shown, hasLength(1));
         posts.add([post(3)]);
         await tester.pump();
         expect(toasts.shown.last, ('group:test', 'Друзья · Анна', 'Группа 3'));
@@ -149,6 +166,7 @@ void main() {
         state(AppLifecycleState.resumed);
         await tester.pumpWidget(const SizedBox.shrink());
         await posts.close();
+        await peer.edits.close();
         debugDefaultTargetPlatformOverride = null;
       }
     },

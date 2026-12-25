@@ -7,6 +7,7 @@ class MessageComposer extends StatelessWidget {
     this.attachment,
     this.reply,
     this.onCancelReply,
+    this.editing = false,
     this.focusNode,
     required this.controller,
     required this.sending,
@@ -18,6 +19,7 @@ class MessageComposer extends StatelessWidget {
   final Widget? attachment;
   final Widget? reply;
   final VoidCallback? onCancelReply;
+  final bool editing;
   final FocusNode? focusNode;
   final TextEditingController controller;
   final bool sending;
@@ -38,7 +40,9 @@ class MessageComposer extends StatelessWidget {
                 children: [
                   Expanded(child: reply!),
                   IconButton(
-                    tooltip: 'Отменить ответ',
+                    tooltip: editing
+                        ? 'Отменить редактирование'
+                        : 'Отменить ответ',
                     onPressed: onCancelReply,
                     icon: const Icon(Icons.close),
                   ),
@@ -48,6 +52,7 @@ class MessageComposer extends StatelessWidget {
           if (controller case final LinkDraft draft)
             DraftPreview(draft, sending: sending),
           TextField(
+            readOnly: editing && sending,
             controller: controller,
             focusNode: focusNode,
             decoration: const InputDecoration(
@@ -79,6 +84,13 @@ class MessageComposer extends StatelessWidget {
                     final send = value.text.trim().isEmpty || sending
                         ? null
                         : onSend;
+                    if (editing) {
+                      return IconButton.filled(
+                        tooltip: 'Сохранить изменения',
+                        onPressed: send,
+                        icon: const Icon(Icons.check),
+                      );
+                    }
                     return LayoutBuilder(
                       builder: (context, constraints) {
                         if (constraints.maxWidth < 144) {

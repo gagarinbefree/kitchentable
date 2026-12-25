@@ -13,6 +13,9 @@ import 'device_setup.dart';
 import 'inbox.dart';
 import 'inbox_list.dart';
 import 'link_draft.dart';
+import 'edit_composer.dart';
+import 'message_edit.dart';
+import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'photo_widgets.dart';
 import 'message_composer.dart';
@@ -96,6 +99,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   String? _token;
   (String, String?)? _lastDraft;
   String? _replyTo;
+  EditTarget? _edit;
   final _focus = FocusNode();
 
   late final UnreadLedger _unread;
@@ -227,6 +231,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       if (m == null) return const ReplyQuote();
       return ReplyQuote(
         author: m.sender == owner ? (names[null] ?? 'Вы') : peerName,
+        linkId: m.linkId,
         body:
             m.file?.name ??
             (m.voiceSeconds != null
@@ -363,7 +368,26 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               quote: message.replyTo == null
                                   ? null
                                   : quote(message.replyTo!),
-                              onReply: !mine && !_sending && message.id > 0
+                              edited: message.revision > 0,
+                              onEdit:
+                                  mine &&
+                                      message.photoId == null &&
+                                      message.id > 0 &&
+                                      sources.containsKey(message.messageKey) &&
+                                      _edit == null &&
+                                      !_sending &&
+                                      !(message.encrypted &&
+                                          message.text == unreadableMessage)
+                                  ? () => setState(() {
+                                      _sendFailure = null;
+                                      _edit = EditTarget.direct(message);
+                                    })
+                                  : null,
+                              onReply:
+                                  !mine &&
+                                      !_sending &&
+                                      _edit == null &&
+                                      message.id > 0
                                   ? () {
                                       setState(
                                         () => _replyTo = message.messageKey,
@@ -401,19 +425,22 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     padding: const EdgeInsets.only(top: 8),
                     child: Text(failure, style: TextStyle(color: colors.error)),
                   ),
-                MessageComposer(
-                  attachment: AttachPhoto(peer: peer),
-                  controller: _draft,
-                  focusNode: _focus,
-                  reply: _replyTo == null ? null : quote(_replyTo!),
-                  onCancelReply: _sending
-                      ? null
-                      : () => setState(() => _replyTo = null),
-                  sending:
-                      _sending ||
-                      (_replyTo != null && !sources.containsKey(_replyTo)),
-                  onSend: _send,
-                ),
+                if (_edit case final edit?)
+                  EditComposer(edit, () => setState(() => _edit = null))
+                else
+                  MessageComposer(
+                    attachment: AttachPhoto(peer: peer),
+                    controller: _draft,
+                    focusNode: _focus,
+                    reply: _replyTo == null ? null : quote(_replyTo!),
+                    onCancelReply: _sending
+                        ? null
+                        : () => setState(() => _replyTo = null),
+                    sending:
+                        _sending ||
+                        (_replyTo != null && !sources.containsKey(_replyTo)),
+                    onSend: _send,
+                  ),
               ],
             ),
           ),

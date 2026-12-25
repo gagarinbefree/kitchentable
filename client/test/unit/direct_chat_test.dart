@@ -8,7 +8,58 @@ import 'package:kitchentable/room_transport.dart';
 
 import '../support/direct_fake.dart';
 
+class _DelayedHistory extends DirectFake {
+  final started = Completer<void>();
+  final release = Completer<void>();
+  bool delayNext = false;
+
+  @override
+  Future<List<Message>> history(int after) async {
+    final snapshot = await super.history(after);
+    if (delayNext) {
+      delayNext = false;
+      started.complete();
+      await release.future;
+    }
+    return snapshot;
+  }
+}
+
 void main() {
+  test(
+    'overlapping refreshes wait for the pending page and its follow-up',
+    () async {
+      final api = _DelayedHistory();
+      final scope = ProviderContainer(
+        overrides: [directTransportProvider.overrideWithValue(api)],
+      );
+      addTearDown(scope.dispose);
+      final online = Completer<void>();
+      scope.listen(directChatProvider, (_, state) {
+        if (state.connection == Connection.online && !online.isCompleted) {
+          online.complete();
+        }
+      });
+      await online.future;
+      final chat = scope.read(directChatProvider.notifier);
+      api.delayNext = true;
+      final first = chat.refreshInbox();
+      await api.started.future;
+      api.rows.add(
+        Message(22, 100002, 'new', DateTime(2026), recipient: 100001),
+      );
+      var returned = false;
+      final second = chat.refreshInbox().then((_) => returned = true);
+      await Future<void>.delayed(Duration.zero);
+      final early = returned;
+      api.release.complete();
+      await first;
+      await second;
+      expect(early, isFalse);
+      expect(scope.read(directChatProvider).messages.single.id, 22);
+    },
+  );
+
   test(
     'refresh includes missed messages once and keeps the subscriber number',
     () async {

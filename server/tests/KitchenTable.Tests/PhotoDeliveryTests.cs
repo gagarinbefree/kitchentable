@@ -158,6 +158,25 @@ public class PhotoDeliveryTests
             (await to.PostAsync(transfer + "/read", null)).EnsureSuccessStatusCode();
             Assert.False(File.Exists(disk.Ready(sender, linkId)));
 
+            // Replace an already-read link, then remove the URL before the new preview is read.
+            var replacement = Guid.NewGuid();
+            var edit = new { id = "3", revision = 0, linkId = replacement, link = packet };
+            var foreign = edit with { link = new { audience = new[] { sender }, data = "e30=" } };
+            Assert.Equal(HttpStatusCode.Forbidden, (await to.PostAsJsonAsync("/messages/edit", foreign)).StatusCode);
+            Assert.False(File.Exists(disk.Ready(recipient, replacement)));
+            (await author.PostAsJsonAsync("/messages/edit", edit)).EnsureSuccessStatusCode();
+            Assert.True(File.Exists(disk.Ready(sender, replacement)));
+            var edited = await link.Reference.GetSnapshotAsync();
+            Assert.Equal(replacement.ToString("D"), edited.GetValue<string>("linkId"));
+            Assert.Equal(link.GetValue<Timestamp>("sentAt"), edited.GetValue<Timestamp>("sentAt"));
+            Assert.Equal(HttpStatusCode.Conflict, (await author.PostAsJsonAsync("/messages/edit", edit)).StatusCode);
+            Assert.NotEmpty(await to.GetByteArrayAsync($"/photos/{replacement:D}?offset=0&link=true"));
+            (await author.PostAsJsonAsync("/messages/edit", new { id="3", revision=1, body="Только текст" })).EnsureSuccessStatusCode();
+            Assert.False(File.Exists(disk.Ready(sender, replacement)));
+            Assert.False((await link.Reference.GetSnapshotAsync()).ContainsField("linkId"));
+            Assert.False((await db.Document($"subscribers/{recipient}/photoInbox/{replacement:D}").GetSnapshotAsync()).Exists);
+            Assert.True((await db.Document($"subscribers/{recipient}/removals/p{replacement:D}").GetSnapshotAsync()).Exists);
+
             const string group = "linksGroup0123456789";
             var header = db.Document($"groups/{group}");
             await header.SetAsync(new { owner = sender });

@@ -64,7 +64,7 @@ class DirectChat extends Notifier<ChatState> {
   int _lastFetched = 0;
   int _session = 0;
   bool _ready = false;
-  bool _reading = false;
+  Completer<void>? _reading;
   bool _dirty = false;
 
   @override
@@ -120,7 +120,7 @@ class DirectChat extends Notifier<ChatState> {
     if (!_current(session)) return;
     _session++;
     _ready = false;
-    _reading = false;
+    _reading = null;
     _dirty = false;
     state = ChatState(
       state.messages,
@@ -139,8 +139,12 @@ class DirectChat extends Notifier<ChatState> {
   Future<void> _refresh(int session) async {
     if (!_current(session)) return;
     _dirty = true;
-    if (!_ready || _reading) return;
-    _reading = true;
+    if (!_ready) return;
+    // A caller waiting for a refresh must also see the follow-up page when
+    // another notification arrives while history or edits are being read.
+    final pending = _reading;
+    if (pending != null) return pending.future;
+    final cycle = _reading = Completer<void>();
     try {
       do {
         _dirty = false;
@@ -177,6 +181,8 @@ class DirectChat extends Notifier<ChatState> {
         if (page.length == 200) {
           _dirty = true;
         } else {
+          if (state.removals.edits.isNotEmpty) await _syncEdits(session);
+          if (!_current(session)) return;
           ref
               .read(unreadProvider)
               .receive(state.messages, state.number!, contacts.toSet());
@@ -185,11 +191,37 @@ class DirectChat extends Notifier<ChatState> {
     } on Exception {
       _disconnect(session);
     } finally {
-      if (_current(session)) _reading = false;
+      if (identical(_reading, cycle)) _reading = null;
+      cycle.complete();
     }
   }
 
+  Future<void> _syncEdits(int session) async {
+    final changes = state.removals.edits;
+    if (changes.isEmpty) return;
+    final updates = <int, Message>{};
+    for (final m in state.messages) {
+      if ((changes[m.id] ?? 0) <= m.revision) continue;
+      final fresh = await _transport.reread(m.messageKey);
+      if (!_current(session)) return;
+      if (fresh != null && fresh.id == m.id && fresh.revision > m.revision) {
+        updates[m.id] = fresh;
+      }
+    }
+    if (updates.isEmpty) return;
+    state = ChatState(
+      [for (final m in state.messages) updates[m.id] ?? m],
+      state.connection,
+      state.number,
+      state.contacts,
+      state.outbox,
+      state.groupNames,
+      state.removals,
+    );
+  }
+
   void _applyRemovals(MessageRemovals changes) {
+    final editsChanged = !mapEquals(changes.edits, state.removals.edits);
     final removed = changes.direct;
     state = ChatState(
       state.messages.where((m) => !removed.contains(m.id)).toList(),
@@ -200,11 +232,12 @@ class DirectChat extends Notifier<ChatState> {
       state.groupNames,
       changes,
     );
-    if (!_reading && state.connection == Connection.online) {
+    if (_reading == null && state.connection == Connection.online) {
       ref
           .read(unreadProvider)
           .receive(state.messages, state.number!, state.contacts.toSet());
     }
+    if (editsChanged && changes.edits.isNotEmpty) unawaited(refreshInbox());
   }
 
   Future<void> deleteMessage(String id, {String? group}) async {
@@ -217,6 +250,7 @@ class DirectChat extends Notifier<ChatState> {
         direct: {...previous.direct, int.parse(id)},
         photos: previous.photos,
         groups: previous.groups,
+        edits: previous.edits,
       ),
     );
   }

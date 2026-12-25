@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/message_cipher.dart';
+import 'package:kitchentable/message_edit.dart';
+import 'package:kitchentable/room_transport.dart';
 import 'package:kitchentable/links.dart';
 import 'package:kitchentable/secure_messages.dart';
 
@@ -62,6 +64,41 @@ void main() {
     alice = await installation(1);
     bob = await installation(2);
     carol = await installation(3);
+  });
+
+  test('encrypted reply edits retain the header and never downgrade, even for a URL', () async {
+    final target = EditTarget.direct(
+      Message(
+        42,
+        1,
+        'original',
+        DateTime(2026),
+        recipient: 2,
+        replyTo: '11',
+        encrypted: true,
+        revision: 3,
+      ),
+    );
+    final encoded = await target.encode(alice, {2}, text, null, null);
+    expect(encoded['revision'], 3);
+    expect(encoded.containsKey('body'), isFalse);
+    expect(await bob.display(direct, encoded), text);
+    final link = LinkContent('https://example.org', title: 'Preview');
+    final next = await target.encode(alice, {2}, link.text, link, 'new');
+    final reopened = await openLink(
+      next['link'],
+      bob,
+      target.header('link/new'),
+    );
+    expect(reopened.title, 'Preview');
+    await expectLater(
+      target.encode(null, {2}, text, null, null),
+      throwsA(isA<MissingMessagingKey>()),
+    );
+    await expectLater(
+      target.encode(null, {2}, link.text, link, 'new'),
+      throwsA(isA<MissingMessagingKey>()),
+    );
   });
 
   test(
