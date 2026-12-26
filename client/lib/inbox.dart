@@ -73,11 +73,17 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     }
     if (call != null && _callRoute == null) {
       _androidVideo('keepScreenOn', true);
-      final name =
-          ref.read(displayNamesProvider)[call.peer] ?? 'Абонент ${call.peer}';
       final navigator = Navigator.of(context);
       final route = MaterialPageRoute<void>(
-        builder: (_) => VideoPage(controller: _video, call: call, name: name),
+        builder: (_) => Consumer(
+          builder: (_, ref, _) => VideoPage(
+            controller: _video,
+            call: call,
+            name:
+                ref.watch(displayNamesProvider)[call.peer] ??
+                'Абонент ${call.peer}',
+          ),
+        ),
       );
       _callRoute = route;
       navigator.push(route).then((_) {
@@ -213,6 +219,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final narrow = size.width < 300;
     final short = size.height < 300;
     ref.watch(photoSyncProvider);
+    ref.watch(contactProfileSyncProvider);
+    if (isAndroidDevice) ref.watch(androidContactNamesProvider);
     final inbox = ref.watch(directChatProvider);
     final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
@@ -303,7 +311,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        if (inbox.number != null)
+                        if (inbox.number != null && names[null] == null)
                           SelectableText('Мой номер: ${inbox.number}'),
                       ],
                     ),
@@ -404,7 +412,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                             },
                           ),
                           IconButton(
-                            tooltip: 'Редактировать имя абонента $peer',
+                            tooltip:
+                                'Редактировать имя абонента ${names[peer] ?? peer}',
                             icon: const Icon(Icons.more_vert),
                             onPressed: () => _edit(ProfileEditor(number: peer)),
                           ),

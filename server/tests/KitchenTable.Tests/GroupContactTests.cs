@@ -48,6 +48,7 @@ public class GroupContactTests
         var older = Timestamp.FromDateTime(DateTime.UnixEpoch.AddDays(4));
         var batch = db.StartBatch();
         batch.Set(group, new { owner = 901L });
+        batch.Set(db.Document("contactProfiles/902"), new { name = "Current profile" });
         foreach (var n in new long[] { 901, 902, 903 })
             batch.Set(members.Document(n.ToString()), new { number = n, state = "active", displayName = $"Name {n}", joinedAt = n == 903 ? joined : older });
         batch.Set(members.Document("904"), new { number = 904L, state = "invited" });
@@ -57,7 +58,7 @@ public class GroupContactTests
         await GroupContactWorker.LinkAdmission(admission, default);
         await GroupContactWorker.LinkAdmission(admission, default);
         async Task<DocumentSnapshot> Contact(int a, int b) => await db.Document($"subscribers/{a}/contacts/{b}").GetSnapshotAsync();
-        Assert.Equal("Name 902", (await Contact(903, 902)).GetValue<string>("groupName"));
+        Assert.Equal("Current profile", (await Contact(903, 902)).GetValue<string>("groupName"));
         Assert.Equal("Name 903", (await Contact(902, 903)).GetValue<string>("groupName"));
         Assert.False((await Contact(903, 901)).GetValue<bool>("hidden"));
         Assert.True((await Contact(901, 903)).GetValue<bool>("hidden"));

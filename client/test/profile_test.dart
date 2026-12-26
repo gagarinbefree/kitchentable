@@ -81,14 +81,21 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    const peerEdit = 'Редактировать имя абонента 100002';
+    const peerEdit = 'Редактировать имя абонента Миша';
     await launch(device);
     await edit('Мой профиль', 'Саша');
-    await edit(peerEdit, '  Миша  ');
+    await edit('Редактировать имя абонента 100002', '  Миша  ');
     await edit(peerEdit, 'Ошибка', cancel: true);
     await launch(device);
     expect(find.text('Саша'), findsOneWidget);
-    expect(find.text('Мой номер: 100001'), findsOneWidget);
+    expect(find.textContaining('100001'), findsNothing);
+    expect(find.textContaining('100002'), findsNothing);
+    await tester.tap(find.byTooltip(peerEdit));
+    await tester.pumpAndSettle();
+    expect(find.text('Миша'), findsOneWidget);
+    expect(find.text('Номер абонента: 100002'), findsOneWidget);
+    await tester.tap(find.text('Отмена'));
+    await tester.pumpAndSettle();
     expect(find.text('Абонент 100003'), findsOneWidget);
     await tester.tap(find.text('Миша'));
     await tester.pumpAndSettle();

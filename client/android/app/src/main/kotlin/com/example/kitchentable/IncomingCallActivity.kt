@@ -51,7 +51,7 @@ class IncomingCallActivity : Activity() {
             gravity = Gravity.CENTER
         })
         layout.addView(TextView(this).apply {
-            text = "Абонент ${CallNotifications.caller(this@IncomingCallActivity)}"
+            text = CallNotifications.callerName(this@IncomingCallActivity)
             typeface = regular
             textSize = 20f
             gravity = Gravity.CENTER

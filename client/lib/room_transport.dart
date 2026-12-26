@@ -115,6 +115,8 @@ abstract interface class DirectTransport {
   Future<ContactDirectory> contacts();
   Future<String> createInvite();
   Future<ContactApproval> requestApproval(String token);
+  Future<ContactApproval> requestNumberApproval(int peer);
+  Future<void> shareContactProfile(String name);
   Stream<ContactApproval?> watchApproval(int owner);
   Future<void> hideContact(int peer);
   Future<int> sendTo(int number, String token, String text, {String? replyTo});

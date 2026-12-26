@@ -138,8 +138,8 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
       _error = invite == null ? 'Это не приглашение KitchenTable.' : null;
     });
     if (invite == null) return;
-    final token = invite.token;
-    try {
+    await _submit(() async {
+      final token = invite.token;
       final name = invite.name;
       if (name != null) {
         final bytes = [
@@ -150,16 +150,43 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
             .read(profilePreferencesProvider)
             .setString('approvalName.${sha256.convert(bytes)}', name);
       }
-      if (!mounted) return;
-      final a = await ref
-          .read(directChatProvider.notifier)
-          .requestApproval(token);
+      if (!mounted) throw const FormatException('Экран закрыт');
+      return ref.read(directChatProvider.notifier).requestApproval(token);
+    }, name: invite.name);
+  }
+
+  Future<void> _byNumber() async {
+    if (_busy) return;
+    final peer = await showDialog<int>(
+      context: context,
+      builder: (_) => const _NumberDialog(),
+    );
+    if (!mounted || peer == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    await _submit(
+      () => ref.read(directTransportProvider).requestNumberApproval(peer),
+    );
+  }
+
+  Future<void> _submit(
+    Future<ContactApproval> Function() send, {
+    String? name,
+  }) async {
+    try {
+      final a = await send();
       if (!mounted) return;
       setState(() {
         _submitted = a;
         _scannedName = name;
       });
-      if (a.status == 'approved') Navigator.of(context).pop();
+      final latest = ref.read(currentApprovalProvider).value;
+      if (a.status == 'approved' ||
+          (latest?.id == a.id && latest?.status == 'approved')) {
+        Navigator.of(context).pop();
+      }
     } on FormatException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } on Exception {
@@ -175,16 +202,14 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(directChatProvider.select((state) => state.contacts), (
-      previous,
-      next,
-    ) {
+    ref.listen(directChatProvider, (previous, next) {
       if (!_busy &&
           !_scanning &&
           _submitted == null &&
           _ownToken != null &&
           previous != null &&
-          next.any((peer) => !previous.contains(peer)) &&
+          previous.connection == Connection.online &&
+          next.contacts.any((peer) => !previous.contacts.contains(peer)) &&
           ModalRoute.of(context)?.isCurrent == true) {
         Navigator.of(context).pop();
       }
@@ -209,7 +234,11 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text(_scannedName ?? 'Абонент ${approval.peer}'),
+              Text(
+                ref.watch(displayNamesProvider)[approval.peer] ??
+                    _scannedName ??
+                    'Абонент ${approval.peer}',
+              ),
               ApprovalNotice(approval),
               if (approval.status != 'pending')
                 OutlinedButton(
@@ -231,6 +260,14 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
         child: ListView(
           padding: const EdgeInsets.all(20),
           children: [
+            if (!_scanning) ...[
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _byNumber,
+                icon: const Icon(Icons.dialpad),
+                label: const Text('Добавить по номеру'),
+              ),
+              const SizedBox(height: 12),
+            ],
             if (_scanning && isWindowsDesktop)
               DesktopQr(onCode: _detected)
             else if (_scanning)
@@ -302,4 +339,70 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
       ),
     );
   }
+}
+
+class _NumberDialog extends ConsumerStatefulWidget {
+  const _NumberDialog();
+  @override
+  ConsumerState<_NumberDialog> createState() => _NumberDialogState();
+}
+
+class _NumberDialogState extends ConsumerState<_NumberDialog> {
+  final _form = GlobalKey<FormState>();
+  int? _number;
+
+  void _send() {
+    if (!_form.currentState!.validate()) return;
+    _form.currentState!.save();
+    Navigator.pop(context, _number);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('Добавить по номеру'),
+    content: Form(
+      key: _form,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextFormField(
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textInputAction: TextInputAction.done,
+            decoration: const InputDecoration(
+              labelText: 'Номер абонента',
+              errorMaxLines: 3,
+            ),
+            validator: (input) {
+              final text = input?.trim() ?? '';
+              final n = int.tryParse(text);
+              if (!RegExp(r'^[1-9][0-9]{0,15}$').hasMatch(text) ||
+                  n == null ||
+                  n > 9007199254740991) {
+                return 'Проверьте номер абонента';
+              }
+              final chat = ref.read(directChatProvider);
+              if (n == chat.number) return 'Это ваш номер';
+              if (chat.contacts.contains(n)) return 'Абонент уже в списке';
+              return null;
+            },
+            onSaved: (text) => _number = int.parse(text!.trim()),
+            onFieldSubmitted: (_) => _send(),
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'После подтверждения администратором вы появитесь друг у друга в контактах с именами из профилей.',
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Отмена'),
+      ),
+      FilledButton(onPressed: _send, child: const Text('Отправить заявку')),
+    ],
+  );
 }

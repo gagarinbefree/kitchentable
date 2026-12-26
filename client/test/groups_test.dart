@@ -314,7 +314,7 @@ void main() {
       tester.getCenter(find.byIcon(Icons.settings_outlined)).dx,
       lessThan(profileX),
     );
-    for (final peer in [100002, 100003]) {
+    for (final peer in ['Миша', '100003']) {
       final menu = dots('Редактировать имя абонента $peer');
       expect(tester.getCenter(menu).dx, profileX);
     }

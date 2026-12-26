@@ -402,18 +402,41 @@ class FirebaseDirect implements DirectTransport, VideoWire {
   }
 
   @override
-  Future<ContactApproval> requestApproval(String token) async {
+  Future<void> shareContactProfile(String name) async {
+    final response = await http
+        .post(
+          Uri.parse('$chatServer/contacts/profile'),
+          headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
+          body: jsonEncode({'name': name}),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 204) {
+      throw const FormatException('Contact profile unavailable');
+    }
+  }
+
+  @override
+  Future<ContactApproval> requestApproval(String token) =>
+      _requestApproval({'token': token});
+
+  @override
+  Future<ContactApproval> requestNumberApproval(int peer) =>
+      _requestApproval({'number': peer});
+
+  Future<ContactApproval> _requestApproval(Map<String, Object> input) async {
     final response = await http
         .post(
           Uri.parse('$chatServer/contacts/requests'),
           headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
-          body: jsonEncode({'token': token}),
+          body: jsonEncode(input),
         )
         .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       throw FormatException(switch (response.statusCode) {
         410 => 'Срок действия QR-кода истёк. Попросите новый код.',
         429 => 'Слишком много заявок. Повторите позже.',
+        409 when input.containsKey('number') =>
+          'Абонент уже в списке или есть другая заявка.',
         409 => 'Этот код уже использован или есть другая заявка.',
         _ => 'Не удалось отправить заявку. Проверьте соединение и повторите.',
       });

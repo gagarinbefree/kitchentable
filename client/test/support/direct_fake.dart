@@ -48,6 +48,24 @@ class DirectFake implements DirectTransport {
   final groupNames = <int, String>{};
   @override
   Future<String> createInvite() async => 'a' * 64;
+  final numberRequests = <int>[];
+  final sharedProfiles = <String>[];
+  @override
+  Future<void> shareContactProfile(String name) async {
+    sharedProfiles.add(name);
+  }
+
+  @override
+  Future<ContactApproval> requestNumberApproval(int peer) async {
+    numberRequests.add(peer);
+    return ContactApproval(
+      'b' * 64,
+      peer,
+      'pending',
+      DateTime.now().add(const Duration(minutes: 10)),
+    );
+  }
+
   @override
   Future<ContactApproval> requestApproval(String token) async =>
       ContactApproval(

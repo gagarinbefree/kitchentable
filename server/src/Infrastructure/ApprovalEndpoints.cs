@@ -8,7 +8,11 @@ namespace KitchenTable.Infrastructure;
 
 public static class ApprovalEndpoints
 {
-    public record Scan(string Token);
+    public record Scan(string? Token = null, long? Number = null)
+    {
+        public bool Valid => Number == null ? HexKey(Token) : Token == null && Number is > 0 and <= 9007199254740991;
+    }
+    public record Profile(string? Name);
     public record Decision(string Id, string Secret, string Action, string Credential, bool Device = false);
     private static bool HexKey(string? value) => value?.Length == 64 && value.All(char.IsAsciiHexDigit);
 
@@ -22,6 +26,7 @@ public static class ApprovalEndpoints
         services.AddSingleton(sp => sp.GetRequiredService<TurnAccess>().Database);
         services.AddTransient<ISender>(sp => new Mediator(sp));
         services.AddTransient<IRequestHandler<SubmitApproval, ApprovalView>, FirestoreApprovals>();
+        services.AddTransient<IRequestHandler<SaveContactProfile>, FirestoreApprovals>();
         services.AddTransient<IRequestHandler<DecideApproval, string>, FirestoreApprovals>();
         if (options.Ready) services.AddHostedService<ApprovalMail>();
     }
@@ -33,13 +38,26 @@ public static class ApprovalEndpoints
             if (!config.Ready) return Results.StatusCode(503);
             var key = TurnAccess.KeyDigest(http.Request.Headers.Authorization.ToString());
             if (key is null) return Results.Unauthorized();
-            if (!HexKey(body.Token)) return Results.BadRequest();
+            if (!body.Valid) return Results.BadRequest();
             var device = await db.Document($"deviceCredentials/{key}").GetSnapshotAsync(ct);
             if (!device.Exists) return Results.Unauthorized();
-            var digest = Convert.ToHexStringLower(SHA256.HashData(Convert.FromHexString(body.Token)));
-            try { return Results.Ok(await sender.Send(new SubmitApproval(device.GetValue<long>("number"), digest), ct)); }
+            var digest = Convert.ToHexStringLower(body.Token == null
+                ? RandomNumberGenerator.GetBytes(32) : SHA256.HashData(Convert.FromHexString(body.Token)));
+            try { return Results.Ok(await sender.Send(new SubmitApproval(device.GetValue<long>("number"), digest, body.Number), ct)); }
             catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
         }).AddEndpointFilter<AppCheckFilter>().RequireRateLimiting("turn");
+
+        app.MapPost("/contacts/profile", async (Profile body, HttpContext http, FirestoreDb db, ISender sender, CancellationToken ct) =>
+        {
+            var key = TurnAccess.KeyDigest(http.Request.Headers.Authorization.ToString());
+            if (key is null) return Results.Unauthorized();
+            if (body.Name == null || body.Name.Length > 256 || body.Name.Any(char.IsControl)) return Results.BadRequest();
+            var device = await db.Document($"deviceCredentials/{key}").GetSnapshotAsync(ct);
+            if (!device.Exists) return Results.Unauthorized();
+            try { await sender.Send(new SaveContactProfile(device.GetValue<long>("number"), body.Name), ct); }
+            catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
+            return Results.NoContent();
+        }).RequireCors("pages").AddEndpointFilter<AppCheckFilter>().RequireRateLimiting("turn");
 
         app.MapGet("/contacts/review", (HttpContext http, ApprovalOptions config, IWebHostEnvironment env) =>
         {

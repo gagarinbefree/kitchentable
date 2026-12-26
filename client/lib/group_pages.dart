@@ -507,11 +507,11 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                               pending ? Icons.schedule : Icons.person_outline,
                             ),
                             title: Text(label),
-                            subtitle: Text(
-                              pending
-                                  ? 'Приглашение отправлено'
-                                  : 'Абонент ${person.key}',
-                            ),
+                            subtitle: Text([
+                              if (label != 'Абонент ${person.key}')
+                                'Абонент ${person.key}',
+                              if (pending) 'Приглашение отправлено',
+                            ].join(' · ')),
                             trailing: owner && person.key != number
                                 ? IconButton(
                                     tooltip: pending

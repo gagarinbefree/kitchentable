@@ -74,12 +74,18 @@ public sealed class GroupContactWorker(FirestoreDb db, ILogger<GroupContactWorke
                 if (candidates.Count > 0)
                 {
                     var contacts = await tx.GetAllSnapshotsAsync(candidates.Keys, cancellationToken: ct);
-                    foreach (var contact in contacts.Where(c => !c.Exists))
+                    var missing = contacts.Where(c => !c.Exists).ToArray();
+                    if (missing.Length == 0) return page.Count == 50 ? page.Documents[^1] : null;
+                    var profiles = await tx.GetAllSnapshotsAsync(missing.Select(c => candidates[c.Reference].Peer)
+                        .Distinct().Select(n => group.Database.Document($"contactProfiles/{n}")), cancellationToken: ct);
+                    var names = profiles.Where(p => p.Exists).ToDictionary(p => p.Id, p => p.GetValue<string>("name"));
+                    foreach (var contact in missing)
                     {
                         var peer = candidates[contact.Reference];
+                        var name = names.GetValueOrDefault(peer.Peer.ToString());
                         tx.Create(contact.Reference, new Dictionary<string, object>
                         {
-                            ["peer"] = peer.Peer, ["hidden"] = false, ["groupName"] = peer.Name
+                            ["peer"] = peer.Peer, ["hidden"] = false, ["groupName"] = string.IsNullOrEmpty(name) ? peer.Name : name
                         });
                     }
                 }

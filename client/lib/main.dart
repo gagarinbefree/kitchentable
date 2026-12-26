@@ -35,7 +35,8 @@ Future<void> main() async {
   final setup = await prefs.getString(setupKey);
   final appearance = await readAppearance(prefs);
   final profilePrefs = openProfilePreferences();
-  final names = await readProfileNames(profilePrefs);
+  final qrNames = <int, String>{};
+  final names = await readProfileNames(profilePrefs, qrNames: qrNames);
   final order = await readInboxOrder(profilePrefs);
   final unread = await loadUnread(prefs);
   runApp(
@@ -47,6 +48,7 @@ Future<void> main() async {
         initialAppearanceProvider.overrideWithValue(appearance),
         profilePreferencesProvider.overrideWithValue(profilePrefs),
         initialProfileNamesProvider.overrideWithValue(names),
+        initialQrNamesProvider.overrideWithValue(qrNames),
         initialInboxOrderProvider.overrideWithValue(order),
       ],
       child: MyApp(home: startupHome(setup)),

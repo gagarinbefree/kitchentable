@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,15 +28,91 @@ final profileNamesProvider = NotifierProvider<ProfileNames, Map<int?, String>>(
 
 final displayNamesProvider = Provider<Map<int?, String>>(
   (ref) => {
+    ...ref.watch(qrNamesProvider),
     ...ref.watch(directChatProvider.select((s) => s.groupNames)),
     ...ref.watch(profileNamesProvider),
   },
 );
 
+// QR names are hints from another device, not manually edited labels.
+final initialQrNamesProvider = Provider((ref) => const <int, String>{});
+final qrNamesProvider = NotifierProvider<QrNames, Map<int, String>>(
+  QrNames.new,
+);
+
+class QrNames extends Notifier<Map<int, String>> {
+  @override
+  Map<int, String> build() => ref.watch(initialQrNamesProvider);
+
+  Future<void> remember(int peer, String name) async {
+    await ref.read(profilePreferencesProvider).setString('qrName.$peer', name);
+    if (ref.mounted) state = {...state, peer: name};
+  }
+}
+
+// The Android notification may be posted before Flutter starts.
+final androidContactNamesProvider = FutureProvider<void>((ref) async {
+  final names = ref.watch(
+    directChatProvider.select(
+      (s) => s.connection == Connection.online ? s.groupNames : null,
+    ),
+  );
+  if (names == null) return;
+  final prefs = ref.watch(profilePreferencesProvider);
+  final encoded = jsonEncode({
+    for (final e in names.entries) e.key.toString(): e.value,
+  });
+  if (await prefs.getString('contactNames') != encoded && ref.mounted) {
+    await prefs.setString('contactNames', encoded);
+  }
+});
+
+// Serialize profile edits so that a slow initial upload cannot undo a later edit.
+final _profileUploads = Provider((ref) => _ProfileUploads());
+
+class _ProfileUploads {
+  Future<void> _tail = Future.value();
+  Future<void> enqueue(Future<void> Function() job) {
+    final request = _tail.then((_) => job());
+    _tail = request.catchError((Object _) {});
+    return request;
+  }
+}
+
+// Keep device-specific contact labels private. A linked device without a name
+// must not clear a name already supplied by another device.
+final contactProfileSyncProvider = FutureProvider<void>((ref) async {
+  final owner = ref.watch(
+    directChatProvider.select(
+      (s) => s.connection == Connection.online ? s.number : null,
+    ),
+  );
+  final name =
+      ref.watch(profileNamesProvider.select((names) => names[null])) ?? '';
+  if (owner == null) return;
+  final prefs = ref.watch(profilePreferencesProvider);
+  final transport = ref.watch(directTransportProvider);
+  final key = 'sharedName.$owner';
+  await ref.watch(_profileUploads).enqueue(() async {
+    final previous = await prefs.getString(key);
+    if (!ref.mounted || (previous ?? '') == name) return;
+    await transport.shareContactProfile(name);
+    await prefs.setString(key, name);
+  });
+});
+
 // A null key identifies the device owner's profile, even before connecting.
-Future<Map<int?, String>> readProfileNames(SharedPreferencesAsync prefs) async {
+Future<Map<int?, String>> readProfileNames(
+  SharedPreferencesAsync prefs, {
+  Map<int, String>? qrNames,
+}) async {
   final names = <int?, String>{};
   for (final entry in (await prefs.getAll()).entries) {
+    if (entry.key.startsWith('qrName.') && entry.value is String) {
+      final peer = int.tryParse(entry.key.substring(7));
+      if (peer != null) qrNames?[peer] = entry.value as String;
+      continue;
+    }
     final id = int.tryParse(entry.key);
     if (entry.key != 'self' && id == null) continue;
     if (entry.value case final String name) names[id] = name;
@@ -85,6 +163,10 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
 
   Future<void> _save() async {
     if (_saving) return;
+    if (widget.isMine && _name.text.trim().length > 256) {
+      setState(() => _error = 'Сократите имя до 256 символов.');
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -173,8 +255,9 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
             decoration: InputDecoration(
               labelText: 'Имя',
               helperText: widget.isMine
-                  ? 'Имя будет показано при сканировании вашего QR-кода.'
+                  ? 'Имя видно вашим контактам и при сканировании QR-кода.'
                   : 'Имя видно только на этом устройстве.',
+              helperMaxLines: 4,
               errorText: _error,
               border: const OutlineInputBorder(),
             ),

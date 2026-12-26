@@ -100,7 +100,10 @@ public sealed class ApprovalMail(FirestoreDb db, ApprovalOptions options, TimePr
         using var message = new MailMessage(options.From, options.AdminEmail)
         {
             Subject = "KitchenTable — заявка на добавление абонента",
-            Body = !job.ContainsField("scanner") ? "" : $"Абонент {job.GetValue<long>("scanner")} отсканировал QR абонента {job.GetValue<long>("owner")}.\n" +
+            Body = !job.ContainsField("scanner") ? "" :
+                (job.TryGetValue<bool>("byNumber", out var byNumber) && byNumber
+                    ? $"Абонент {job.GetValue<long>("scanner")} просит добавить абонента {job.GetValue<long>("owner")} по номеру без QR-кода.\n"
+                    : $"Абонент {job.GetValue<long>("scanner")} отсканировал QR абонента {job.GetValue<long>("owner")}.\n") +
                 $"Решение доступно до {job.GetValue<Timestamp>("expiresAt").ToDateTime():HH:mm:ss} UTC.\n\n" +
                 $"Подтвердить: {link}approve\n\nОтклонить: {link}reject"
         };

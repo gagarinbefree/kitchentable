@@ -21,11 +21,9 @@ final currentApprovalProvider = StreamProvider<ContactApproval?>((ref) {
         final key = 'approvalName.${approval!.id}';
         final name = await prefs.getString(key);
         if (name != null && ref.mounted) {
-          if (ref.read(profileNamesProvider)[approval.peer] == null) {
-            await ref
-                .read(profileNamesProvider.notifier)
-                .save(approval.peer, name);
-          }
+          await ref
+              .read(qrNamesProvider.notifier)
+              .remember(approval.peer, name);
           await prefs.remove(key);
         }
       }
@@ -88,7 +86,7 @@ class ApprovalNotice extends StatelessWidget {
       ],
     ),
     'expired' => const Text(
-      'Время подтверждения истекло. Попросите абонента показать новый QR-код.',
+      'Время подтверждения истекло. Отправьте заявку заново.',
     ),
     _ => const SizedBox.shrink(),
   };

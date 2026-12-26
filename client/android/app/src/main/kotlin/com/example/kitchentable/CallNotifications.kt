@@ -130,11 +130,12 @@ object CallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = activity(false, id.hashCode())
         val accept = activity(true, id.hashCode() + 1)
-        val person = Person.Builder().setName("Абонент $caller").setImportant(true).build()
+        val name = callerName(context)
+        val person = Person.Builder().setName(name).setImportant(true).build()
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_message_notification)
             .setContentTitle(title(context))
-            .setContentText("Абонент $caller")
+            .setContentText(name)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -150,7 +151,17 @@ object CallNotifications {
     fun title(context: Context): String = if (prefs(context).getBoolean("voice", false))
         "Входящий голосовой звонок" else "Входящий видеозвонок"
 
-    fun caller(context: Context): String = prefs(context).getString("caller", "") ?: ""
+    fun callerName(context: Context): String {
+        val caller = prefs(context).getString("caller", "") ?: ""
+        val names = context.getSharedPreferences("local_profile_names", Context.MODE_PRIVATE)
+        val local = names.getString(caller, null)
+        if (!local.isNullOrBlank()) return local
+        val shared = runCatching {
+            org.json.JSONObject(names.getString("contactNames", "{}") ?: "{}").optString(caller)
+        }.getOrNull()
+        if (!shared.isNullOrBlank()) return shared
+        return names.getString("qrName.$caller", null)?.takeIf { it.isNotBlank() } ?: "Абонент $caller"
+    }
     fun expiry(context: Context): Long = prefs(context).getLong("expiresAt", 0)
 
     fun authorized(context: Context, intent: Intent): Boolean {
