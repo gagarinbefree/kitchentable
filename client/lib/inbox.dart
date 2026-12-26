@@ -262,6 +262,11 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       );
     }
     final names = ref.watch(displayNamesProvider);
+    final adminShield = Icon(
+      Icons.admin_panel_settings_outlined,
+      semanticLabel: 'Администратор',
+      color: Theme.of(context).colorScheme.primary,
+    );
     final size = MediaQuery.sizeOf(context);
     final narrow = size.width < 300;
     final short = size.height < 300;
@@ -351,6 +356,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               ),
               Row(
                 children: [
+                  if (inbox.number == administratorNumber) ...[
+                    adminShield,
+                    const SizedBox(width: 8),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -442,11 +451,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       horizontalTitleGap: narrow ? 6 : null,
                       minLeadingWidth: narrow ? 24 : null,
                       leading: admin
-                          ? Icon(
-                              Icons.admin_panel_settings_outlined,
-                              semanticLabel: 'Администратор',
-                              color: Theme.of(context).colorScheme.primary,
-                            )
+                          ? adminShield
                           : const Icon(Icons.person_outline),
                       title: Text(
                         names[peer] ?? 'Абонент $peer',

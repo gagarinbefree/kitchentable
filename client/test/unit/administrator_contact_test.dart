@@ -38,6 +38,47 @@ class _Admin extends DirectFake implements AdministratorAccess {
 }
 
 void main() {
+  testWidgets('only 100001 has a shield left of the own profile name', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final direct in [_Admin(), _Subscriber()]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directTransportProvider.overrideWithValue(direct),
+            profilePreferencesProvider.overrideWithValue(DevicePreferences()),
+            initialProfileNamesProvider.overrideWithValue({null: 'Юра Админ'}),
+          ],
+          child: const MyApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final name = find.text('Юра Админ');
+      final shield = find.byIcon(Icons.admin_panel_settings_outlined);
+      expect(name, findsOneWidget);
+      if (direct is _Admin) {
+        expect(shield, findsOneWidget);
+        expect(
+          tester.getRect(shield).right,
+          lessThan(tester.getRect(name).left),
+        );
+        expect(
+          tester.getCenter(shield).dy,
+          closeTo(tester.getCenter(name).dy, 1),
+        );
+        expect(
+          tester.widget<Icon>(shield).color,
+          Theme.of(tester.element(name)).colorScheme.primary,
+        );
+      } else {
+        expect(shield, findsNothing);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets('only the administrator confirms blocking and unblocking', (
     tester,
   ) async {
