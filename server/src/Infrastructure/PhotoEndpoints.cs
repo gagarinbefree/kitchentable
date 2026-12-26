@@ -19,6 +19,7 @@ public static class PhotoEndpoints
             var db = http.RequestServices.GetRequiredService<FirestoreDb>();
             var device = await db.Document($"deviceCredentials/{digest}").GetSnapshotAsync(http.RequestAborted);
             if (!device.Exists) return Results.Unauthorized();
+            if (SubscriberModeration.Banned(device)) return Results.StatusCode(403);
             http.Items["photoOwner"] = device.GetValue<long>("number");
             http.Items["photoDevice"] = DeviceAccess.DeviceId(digest);
             try { return await next(ctx); }

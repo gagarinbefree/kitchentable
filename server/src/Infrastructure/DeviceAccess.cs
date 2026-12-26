@@ -47,7 +47,8 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
                 ["device"] = digest, ["recovery"] = number, ["state"] = "pending", ["expiresAt"] = until
             };
             // Same reply for missing numbers and repeated requests. Never send more than one email per window.
-            if (number is long owner && (await tx.GetSnapshotAsync(Devices(owner).Limit(1),ct)).Count != 0)
+            if (number is long owner && (await tx.GetSnapshotAsync(Devices(owner).Limit(1),ct)).Documents
+                    .Any(device => !SubscriberModeration.Banned(device)))
             {
                 var limit = db.Document($"recoveryLimits/{owner}");
                 var previous = await tx.GetSnapshotAsync(limit,ct);
@@ -72,9 +73,12 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
         var state = doc.GetValue<string>("state");
         if (state != "complete" && Deadline(doc) <= Now) state = "expired";
         if (state != "approved") return new(state,Deadline(doc));
+        var number = doc.GetValue<long>("number");
+        if (SubscriberModeration.Banned(await db.Document($"accountResets/{number}").GetSnapshotAsync(ct)))
+            throw new ApprovalFailure(403, "Subscriber banned");
         doc.TryGetValue<string>("packet",out var packet);
         doc.TryGetValue<string>("key",out var key);
-        return new(state,Deadline(doc),doc.GetValue<long>("number"),packet,key);
+        return new(state,Deadline(doc),number,packet,key);
     }
 
     public Task Link(string source, string id, string key, string packet, CancellationToken ct) =>
@@ -84,7 +88,7 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
             Check(request,state:"pending");
             if (request.GetValue<long?>("recovery") != null) throw Closed();
             var device = await tx.GetSnapshotAsync(Device(source),ct);
-            if (!device.Exists) throw Closed();
+            if (!device.Exists || SubscriberModeration.Banned(device)) throw Closed();
             var number = device.GetValue<long>("number");
             var current = await tx.GetSnapshotAsync(db.Document($"messagingKeys/{number}"),ct);
             if (!current.Exists || current.GetValue<string>("key") != key) throw Conflict();
@@ -144,6 +148,8 @@ public sealed class DeviceAccess(FirestoreDb db, TimeProvider clock, ApprovalMai
             Check(doc,digest,"approved");
             if ((await tx.GetSnapshotAsync(Device(digest),ct)).Exists) throw Conflict();
             var number = doc.GetValue<long>("number");
+            if (SubscriberModeration.Banned(await tx.GetSnapshotAsync(db.Document($"accountResets/{number}"), ct)))
+                throw new ApprovalFailure(403, "Subscriber banned");
             var publicKey = db.Document($"messagingKeys/{number}");
             var roster = db.Document($"deviceSets/{number}");
             var target = DeviceId(digest);

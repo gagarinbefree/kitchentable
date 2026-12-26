@@ -1,4 +1,5 @@
 using KitchenTable.Infrastructure;
+using KitchenTable.Application;
 using KitchenTable.Domain;
 using System.Net;
 using Microsoft.AspNetCore.RateLimiting;
@@ -69,6 +70,7 @@ turnApp.MapPost("/turn/credentials", async (HttpContext context, TurnAccess acce
     if (digest is null) return Results.Unauthorized();
     RegistrationResult device;
     try { device = await access.Identify(digest, ClientAddress.Get(context, trustedGateway), context.RequestAborted); }
+    catch (SubscriberBannedException) { return Results.Json(new { error = "subscriber_banned" }, statusCode: 403); }
     catch (RegistrationLimitException) { return Results.StatusCode(StatusCodes.Status429TooManyRequests); }
     var number = device.Number;
     var token = tokens.ForSubscriber(number, device.Session,

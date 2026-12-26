@@ -25,7 +25,7 @@ final messageReceiptsProvider = StreamProvider.autoDispose
       return ref.watch(directTransportProvider).watchReceipts(owner, peer);
     });
 
-enum Connection { connecting, online, offline, unconfigured }
+enum Connection { connecting, online, offline, unconfigured, banned }
 
 class ChatState {
   const ChatState(
@@ -111,29 +111,43 @@ class DirectChat extends Notifier<ChatState> {
       }, onError: (Object _) => _disconnect(session));
       _ready = true;
       await _refresh(session);
+    } on SubscriberBanned {
+      _disconnect(session, banned: true);
     } on Exception {
       _disconnect(session);
     }
   }
 
-  void _disconnect(int session) {
+  void retryAccess() {
+    if (state.connection != Connection.banned || _retry?.isActive != true) {
+      return;
+    }
+    _retry?.cancel();
+    unawaited(_connect());
+  }
+
+  void _disconnect(int session, {bool banned = false}) {
     if (!_current(session)) return;
     _session++;
     _ready = false;
     _reading = null;
     _dirty = false;
-    state = ChatState(
-      state.messages,
-      Connection.offline,
-      state.number,
-      state.contacts,
-      state.outbox,
-      state.groupNames,
-      state.removals,
-    );
+    banned = banned || state.connection == Connection.banned;
+    if (banned) _lastFetched = 0;
+    state = banned
+        ? const ChatState([], Connection.banned)
+        : ChatState(
+            state.messages,
+            Connection.offline,
+            state.number,
+            state.contacts,
+            state.outbox,
+            state.groupNames,
+            state.removals,
+          );
     _removals?.cancel();
     unawaited(_transport.close());
-    _retry = Timer(const Duration(seconds: 2), _connect);
+    _retry = Timer(Duration(seconds: banned ? 60 : 2), _connect);
   }
 
   Future<void> _refresh(int session) async {
@@ -262,6 +276,7 @@ class DirectChat extends Notifier<ChatState> {
       _transport.requestApproval(token);
 
   Future<void> hideContact(int peer) async {
+    if (peer == administratorNumber) return;
     if (!_ready) throw const FormatException('Disconnected');
     await _transport.hideContact(peer);
     await refreshInbox();

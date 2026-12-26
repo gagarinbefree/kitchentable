@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using Google.Cloud.Firestore;
+using KitchenTable.Application;
 using KitchenTable.Domain;
 
 namespace KitchenTable.Infrastructure;
@@ -24,6 +25,7 @@ public static class FirebaseRegistrations
             if (!existing.TryGetValue(number,out var ids)) existing[number] = ids = [];
             ids.Add(DeviceAccess.DeviceId(doc.Id));
         }
+        await AdministratorContacts.Backfill(database, existing.Keys, ct);
         // Pairs made before 2.0 have no roster. Both installations may have local-only files.
         foreach (var (number,ids) in existing.Where(entry=>entry.Value.Count>1))
         {
@@ -63,6 +65,7 @@ public static class FirebaseRegistrations
         return await database.RunTransactionAsync(async transaction =>
         {
             var existing = await transaction.GetSnapshotAsync(reference, ct);
+            if (SubscriberModeration.Banned(existing)) throw new SubscriberBannedException();
             if (existing.Exists) return new RegistrationResult(existing.GetValue<long>("number"),
                 Session: existing.TryGetValue<string>("session", out var session) ? session : "");
             var state = await transaction.GetSnapshotAsync(counter, ct);
@@ -83,13 +86,20 @@ public static class FirebaseRegistrations
                 throw new RegistrationLimitException(true, total.start.AddDays(1));
             if (!RegistrationLimit.Allowed(false, local.count, local.start, now))
                 throw new RegistrationLimitException(false, local.start.AddHours(1));
+            var number = checked(state.GetValue<long>("lastNumber") + 1);
+            if (number != AdministratorContacts.Number)
+                await AdministratorContacts.Link(database, transaction, [number], ct);
+            else
+            {
+                transaction.Set(database.Document($"contactProfiles/{number}"), new { name = AdministratorContacts.InitialName });
+                transaction.Set(database.Document("system/administratorContactsV1"), new { completedAt = FieldValue.ServerTimestamp });
+            }
             transaction.Set(perAddress, new Dictionary<string, object> {
                 ["start"] = Timestamp.FromDateTimeOffset(local.start), ["count"] = local.count + 1
             });
             transaction.Set(global, new Dictionary<string, object> {
                 ["start"] = Timestamp.FromDateTimeOffset(total.start), ["count"] = total.count + 1
             });
-            var number = checked(state.GetValue<long>("lastNumber") + 1);
             transaction.Update(counter, new Dictionary<string, object> { ["lastNumber"] = number });
             transaction.Create(reference, new Dictionary<string, object> { ["number"] = number });
             return new RegistrationResult(number,

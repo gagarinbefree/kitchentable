@@ -77,6 +77,24 @@ function post(client, sender, authorName, body) {
   return setDoc(ref, { sender, authorName, ...(body.trim() ? sealed(sender) : {body}), sentAt: serverTimestamp() }).then(() => ref.id);
 }
 
+test('a suspended member cannot access a group and keeps membership after unblocking', async () => {
+  const owner = db(alice), guest = db(bob);
+  await create(owner);
+  await invite(owner);
+  const joined = await accept(guest);
+  const reset = 'accountResets/' + bob;
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), reset), {
+    session: 'unissued', banned: true
+  }));
+  await assertFails(getDoc(doc(guest, group)));
+  await assertFails(getDoc(doc(guest, messages, joined)));
+  await assertFails(post(guest, bob, 'Боб', 'new'));
+  await assertSucceeds(getDoc(doc(owner, group)));
+  await env.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), reset)));
+  await assertSucceeds(getDoc(doc(guest, group)));
+  await assertSucceeds(post(guest, bob, 'Боб', 'back'));
+});
+
 test('replies only reference visible posts by another member of this group', async () => {
   const owner = db(alice), guest = db(bob);
   await create(owner);

@@ -9,6 +9,7 @@ import 'link_widgets.dart' show openSite;
 import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
+import 'room_transport.dart' show administratorNumber;
 import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
@@ -142,6 +143,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         }
       },
       onResume: () {
+        if (ref.read(directChatProvider).connection == Connection.banned) {
+          ref.read(directChatProvider.notifier).retryAccess();
+          return;
+        }
         ref.read(directChatProvider.notifier).refreshInbox();
         ref.read(photoSyncProvider)?.run();
         if (kIsWeb &&
@@ -166,6 +171,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
 
   void _openNotification(String target) {
     if (!mounted || _video.current != null) return;
+    if (ref.read(directChatProvider).connection == Connection.banned) return;
     if (target.startsWith('chat:')) {
       final peer = int.tryParse(target.substring(5));
       if (peer != null &&
@@ -215,6 +221,46 @@ class _InboxPageState extends ConsumerState<InboxPage> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(directChatProvider.select((s) => s.connection), (_, next) {
+      if (next != Connection.banned) return;
+      _video.hangUp();
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    });
+    final inbox = ref.watch(directChatProvider);
+    if (inbox.connection == Connection.banned) {
+      return Scaffold(
+        body: SafeArea(
+          child: Center(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.block,
+                    color: Theme.of(context).colorScheme.error,
+                    size: 48,
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Доступ заблокирован администратором',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: ref
+                        .read(directChatProvider.notifier)
+                        .retryAccess,
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Проверить доступ'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final names = ref.watch(displayNamesProvider);
     final size = MediaQuery.sizeOf(context);
     final narrow = size.width < 300;
@@ -222,7 +268,6 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     ref.watch(photoSyncProvider);
     ref.watch(contactProfileSyncProvider);
     if (isAndroidDevice) ref.watch(androidContactNamesProvider);
-    final inbox = ref.watch(directChatProvider);
     final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
     final memberships = ref.watch(groupEntriesProvider);
@@ -338,6 +383,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   'Веб-приложение ещё не подключено к серверу',
                 Connection.connecting => 'Подключение…',
                 Connection.online => 'На связи',
+                Connection.banned => 'Доступ заблокирован администратором',
                 Connection.offline => 'Соединение потеряно · повторяем',
               }, style: Theme.of(context).textTheme.bodySmall),
               if (!short) const SizedBox(height: 16),
@@ -387,6 +433,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       );
                     }
                     final peer = inbox.contacts[index - groups.length];
+                    final admin = peer == administratorNumber;
                     final preview = previews[peer];
                     return ListTile(
                       contentPadding: EdgeInsetsDirectional.only(
@@ -394,9 +441,18 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       ),
                       horizontalTitleGap: narrow ? 6 : null,
                       minLeadingWidth: narrow ? 24 : null,
-                      leading: const Icon(Icons.person_outline),
+                      leading: admin
+                          ? Icon(
+                              Icons.admin_panel_settings_outlined,
+                              semanticLabel: 'Администратор',
+                              color: Theme.of(context).colorScheme.primary,
+                            )
+                          : const Icon(Icons.person_outline),
                       title: Text(
                         names[peer] ?? 'Абонент $peer',
+                        style: admin
+                            ? const TextStyle(fontWeight: FontWeight.bold)
+                            : null,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -417,8 +473,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                             },
                           ),
                           IconButton(
-                            tooltip:
-                                'Редактировать имя абонента ${names[peer] ?? peer}',
+                            tooltip: admin
+                                ? 'Профиль администратора'
+                                : 'Редактировать имя абонента ${names[peer] ?? peer}',
                             icon: const Icon(Icons.more_vert),
                             onPressed: () => _edit(ProfileEditor(number: peer)),
                           ),

@@ -23,7 +23,8 @@ import 'android_calls.dart';
 import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 import 'room_transport.dart';
 
-class FirebaseDirect implements DirectTransport, VideoWire {
+class FirebaseDirect
+    implements DirectTransport, VideoWire, AdministratorAccess {
   FirebaseDirect(this.credential);
   static const webSiteKey = String.fromEnvironment('KT_WEB_APPCHECK_SITE_KEY');
   static const webAppId = String.fromEnvironment('KT_FIREBASE_APP');
@@ -111,6 +112,10 @@ class FirebaseDirect implements DirectTransport, VideoWire {
           headers: await apiHeaders(),
         )
         .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 403 &&
+        response.body.contains('"subscriber_banned"')) {
+      throw const SubscriberBanned();
+    }
     if (response.statusCode != 200) {
       throw const FormatException('TURN access unavailable');
     }
@@ -171,17 +176,22 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     if (generation != _generation) return;
     _number = ownNumber;
     _database = FirebaseFirestore.instanceFor(app: app);
-    // Start ringing as soon as authenticated, even on a slow inbox sync.
+    final subscriber = database.collection('subscribers').doc('$number');
+    try {
+      await subscriber
+          .collection('contacts')
+          .limit(1)
+          .get(const GetOptions(source: Source.server))
+          .timeout(const Duration(seconds: 15));
+    } on FirebaseException catch (error) {
+      // A cached Firebase login can outlive an account suspension.
+      if (error.code == 'permission-denied') await turnAccess();
+      rethrow;
+    }
+    if (generation != _generation) return;
     _calls = FirebaseCalls(database, number, turnAccess, deviceId)
       ..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();
-    final subscriber = database.collection('subscribers').doc('$number');
-    await subscriber
-        .collection('contacts')
-        .limit(1)
-        .get(const GetOptions(source: Source.server))
-        .timeout(const Duration(seconds: 15));
-    if (generation != _generation) return;
     _encryption?.close();
     _encryption = FirebaseEncryption(database, number, credential);
     await encryption.forSending();
@@ -401,6 +411,35 @@ class FirebaseDirect implements DirectTransport, VideoWire {
     return token;
   }
 
+  Future<Map<String, dynamic>> _adminRequest(
+    String path,
+    Map<String, Object?> data,
+  ) async {
+    final response = await http
+        .post(
+          Uri.parse('$chatServer/contacts/$path'),
+          headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
+          body: jsonEncode(data),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode != 200) {
+      throw const FormatException('Administrator request failed');
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  @override
+  Future<String> administratorName() async =>
+      (await _adminRequest('profile', {'name': null}))['name'] as String;
+
+  @override
+  Future<bool> moderation(int number, {bool? banned}) async =>
+      (await _adminRequest('moderation', {
+            'number': number,
+            'banned': banned,
+          }))['banned']
+          as bool;
+
   @override
   Future<void> shareContactProfile(String name) async {
     final response = await http
@@ -468,6 +507,7 @@ class FirebaseDirect implements DirectTransport, VideoWire {
 
   @override
   Future<void> hideContact(int peer) async {
+    if (peer == administratorNumber) return;
     await database.runTransaction((transaction) async {
       final reference = _contact(number, peer);
       final snapshot = await transaction.get(reference);

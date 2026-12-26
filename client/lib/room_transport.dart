@@ -2,6 +2,18 @@ import 'package:flutter/foundation.dart';
 
 import 'chat_file.dart';
 
+const administratorNumber = 100001;
+const initialAdministratorName = 'Юра Админ';
+
+class SubscriberBanned implements Exception {
+  const SubscriberBanned();
+}
+
+abstract interface class AdministratorAccess {
+  Future<String> administratorName();
+  Future<bool> moderation(int number, {bool? banned});
+}
+
 const chatServer = String.fromEnvironment(
   'CHAT_SERVER',
   defaultValue: kIsWeb ? '' : 'http://192.168.31.84:8787',

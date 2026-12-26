@@ -9,7 +9,7 @@ ContactDirectory visibleFirebaseContacts(Iterable<Map<String, dynamic>> rows) {
     if (peer is! int || peer <= 0 || hidden is! bool) {
       throw const FormatException('Invalid Firebase contact');
     }
-    if (!hidden) contacts.add(peer);
+    if (!hidden || peer == administratorNumber) contacts.add(peer);
     if (row['groupName'] case final String name) {
       if (name.trim().isNotEmpty && name != 'Абонент $peer') {
         groupNames[peer] = name;

@@ -155,11 +155,12 @@ object CallNotifications {
         val caller = prefs(context).getString("caller", "") ?: ""
         val names = context.getSharedPreferences("local_profile_names", Context.MODE_PRIVATE)
         val local = names.getString(caller, null)
-        if (!local.isNullOrBlank()) return local
+        if (caller != "100001" && !local.isNullOrBlank()) return local
         val shared = runCatching {
             org.json.JSONObject(names.getString("contactNames", "{}") ?: "{}").optString(caller)
         }.getOrNull()
         if (!shared.isNullOrBlank()) return shared
+        if (caller == "100001") return "Юра Админ"
         return names.getString("qrName.$caller", null)?.takeIf { it.isNotBlank() } ?: "Абонент $caller"
     }
     fun expiry(context: Context): Long = prefs(context).getLong("expiresAt", 0)

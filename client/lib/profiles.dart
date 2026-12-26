@@ -7,6 +7,7 @@ import 'package:shared_preferences_android/shared_preferences_android.dart';
 
 import 'chat.dart';
 import 'client_platform.dart';
+import 'room_transport.dart';
 
 SharedPreferencesAsync openProfilePreferences() => !isAndroidDevice
     ? SharedPreferencesAsync()
@@ -26,13 +27,20 @@ final profileNamesProvider = NotifierProvider<ProfileNames, Map<int?, String>>(
   ProfileNames.new,
 );
 
-final displayNamesProvider = Provider<Map<int?, String>>(
-  (ref) => {
+final displayNamesProvider = Provider<Map<int?, String>>((ref) {
+  final shared = ref.watch(directChatProvider.select((s) => s.groupNames));
+  final hasAdmin = ref.watch(
+    directChatProvider.select((s) => s.contacts.contains(administratorNumber)),
+  );
+  return {
     ...ref.watch(qrNamesProvider),
-    ...ref.watch(directChatProvider.select((s) => s.groupNames)),
+    ...shared,
     ...ref.watch(profileNamesProvider),
-  },
-);
+    if (hasAdmin)
+      administratorNumber:
+          shared[administratorNumber] ?? initialAdministratorName,
+  };
+});
 
 // QR names are hints from another device, not manually edited labels.
 final initialQrNamesProvider = Provider((ref) => const <int, String>{});
@@ -92,9 +100,23 @@ final contactProfileSyncProvider = FutureProvider<void>((ref) async {
   if (owner == null) return;
   final prefs = ref.watch(profilePreferencesProvider);
   final transport = ref.watch(directTransportProvider);
-  final key = 'sharedName.$owner';
+  final admin =
+      owner == administratorNumber && transport is AdministratorAccess;
+  final key = admin ? 'sharedName.$owner.admin.v1' : 'sharedName.$owner';
   await ref.watch(_profileUploads).enqueue(() async {
     final previous = await prefs.getString(key);
+    // Never republish an old local name when opening a linked admin device.
+    if (admin && ref.mounted && (previous == null || previous == name)) {
+      final remote = await (transport as AdministratorAccess)
+          .administratorName();
+      if (!ref.mounted) return;
+      final current = remote.isEmpty ? initialAdministratorName : remote;
+      await prefs.setString(key, current);
+      if (ref.mounted && name != current) {
+        await ref.read(profileNamesProvider.notifier).save(null, current);
+      }
+      return;
+    }
     if (!ref.mounted || (previous ?? '') == name) return;
     await transport.shareContactProfile(name);
     await prefs.setString(key, name);
@@ -149,9 +171,14 @@ class ProfileEditor extends ConsumerStatefulWidget {
 
 class _ProfileEditorState extends ConsumerState<ProfileEditor> {
   int? get _key => widget.isMine ? null : widget.number;
-  late final _name = TextEditingController(
-    text: ref.read(displayNamesProvider)[_key],
-  );
+  final _name = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _name.text = ref.read(displayNamesProvider)[_key] ?? '';
+  }
+
   bool _saving = false;
   String? _error;
 
@@ -234,63 +261,172 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.isMine ? 'Мой профиль' : 'Профиль абонента'),
-    ),
-    body: SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          if (widget.number != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 16),
-              child: SelectableText('Номер абонента: ${widget.number}'),
-            ),
-          TextField(
-            controller: _name,
-            enabled: !_saving,
-            textCapitalization: TextCapitalization.words,
-            onSubmitted: (_) => _save(),
-            decoration: InputDecoration(
-              labelText: 'Имя',
-              helperText: widget.isMine
-                  ? 'Имя видно вашим контактам и при сканировании QR-кода.'
-                  : 'Имя видно только на этом устройстве.',
-              helperMaxLines: 4,
-              errorText: _error,
-              border: const OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+  Widget build(BuildContext context) {
+    final peer = widget.number;
+    if (!widget.isMine && peer == administratorNumber) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Профиль администратора')),
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
             children: [
-              TextButton(
-                onPressed: _saving ? null : () => Navigator.pop(context),
-                child: const Text('Отмена'),
+              Text(
+                ref.watch(displayNamesProvider)[peer] ??
+                    initialAdministratorName,
+                style: Theme.of(context).textTheme.titleLarge
+                    ?.copyWith(fontWeight: FontWeight.bold),
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _saving ? null : _save,
-                child: const Text('Сохранить'),
-              ),
+              const SizedBox(height: 16),
+              SelectableText('Номер абонента: $peer'),
             ],
           ),
-          if (!widget.isMine && widget.number != null)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(
-                  foregroundColor: Theme.of(context).colorScheme.error,
-                ),
-                onPressed: _saving ? null : _hideContact,
-                icon: const Icon(Icons.person_remove_outlined),
-                label: const Text('Скрыть из списка'),
+        ),
+      );
+    }
+    final owner = ref.watch(directChatProvider.select((s) => s.number));
+    final transport = ref.watch(directTransportProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.isMine ? 'Мой профиль' : 'Профиль абонента'),
+      ),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (widget.number != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: SelectableText('Номер абонента: ${widget.number}'),
+              ),
+            TextField(
+              controller: _name,
+              enabled: !_saving,
+              textCapitalization: TextCapitalization.words,
+              onSubmitted: (_) => _save(),
+              decoration: InputDecoration(
+                labelText: 'Имя',
+                helperText: widget.isMine
+                    ? 'Имя видно вашим контактам и при сканировании QR-кода.'
+                    : 'Имя видно только на этом устройстве.',
+                helperMaxLines: 4,
+                errorText: _error,
+                border: const OutlineInputBorder(),
               ),
             ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.pop(context),
+                  child: const Text('Отмена'),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: const Text('Сохранить'),
+                ),
+              ],
+            ),
+            if (!widget.isMine &&
+                peer != null &&
+                owner == administratorNumber &&
+                transport is AdministratorAccess)
+              _Moderation(peer: peer, access: transport as AdministratorAccess)
+            else if (!widget.isMine && widget.number != null)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: Theme.of(context).colorScheme.error,
+                  ),
+                  onPressed: _saving ? null : _hideContact,
+                  icon: const Icon(Icons.person_remove_outlined),
+                  label: const Text('Скрыть из списка'),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Moderation extends StatefulWidget {
+  const _Moderation({required this.peer, required this.access});
+  final int peer;
+  final AdministratorAccess access;
+
+  @override
+  State<_Moderation> createState() => _ModerationState();
+}
+
+class _ModerationState extends State<_Moderation> {
+  late Future<bool> _status = widget.access.moderation(widget.peer);
+
+  void _update({bool? banned}) {
+    final request = widget.access.moderation(widget.peer, banned: banned);
+    setState(() {
+      _status = request;
+    });
+  }
+
+  Future<void> _confirm(bool block, String action) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('$action абонента ${widget.peer}?'),
+        content: Text(
+          block
+              ? 'На всех устройствах этого номера будет закрыт доступ к мессенджеру до разблокировки. Переписка сохранится.'
+              : 'На всех устройствах этого номера снова будут доступны чаты и звонки.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, true),
+            child: Text(action),
+          ),
         ],
       ),
-    ),
+    );
+    if (mounted && confirmed == true) {
+      _update(banned: block);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _status,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      if (snapshot.hasError) {
+        return TextButton.icon(
+          onPressed: () => _update(),
+          icon: const Icon(Icons.refresh),
+          label: const Text('Не удалось проверить блокировку. Повторить'),
+        );
+      }
+      final blocked = snapshot.requireData;
+      final action = blocked ? 'Разблокировать' : 'Заблокировать';
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          style: blocked
+              ? null
+              : TextButton.styleFrom(
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
+          onPressed: () => _confirm(!blocked, action),
+          icon: Icon(blocked ? Icons.lock_open : Icons.block),
+          label: Text(action),
+        ),
+      );
+    },
   );
 }

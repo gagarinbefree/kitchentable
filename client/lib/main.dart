@@ -284,6 +284,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
       Connection.connecting => 'Подключение…',
       Connection.online => 'На связи',
+      Connection.banned => 'Доступ заблокирован администратором',
       Connection.offline => 'Соединение потеряно · повторяем',
     };
     return Scaffold(

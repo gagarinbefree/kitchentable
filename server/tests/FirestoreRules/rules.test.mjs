@@ -32,6 +32,57 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('a suspended number loses contacts, messages and calls on every device until restored', async () => {
+  const reset = 'accountResets/' + b;
+  const phone = client(b);
+  const desktop = environment.authenticatedContext(String(b), {device:'desktop',session:''}).firestore();
+  const path = ownContact(b, a);
+  await environment.withSecurityRulesDisabled(async ctx => {
+    const db = ctx.firestore();
+    await updateDoc(doc(db, path), {hidden: false});
+    await setDoc(doc(db, reset), {session:'private-unissued-generation',banned:true});
+  });
+  for (const device of [phone, desktop]) {
+    await assertFails(getDoc(doc(device, path)));
+    await assertFails(send(device, b, a));
+    await assertFails(startCall(device, b, a, callId, device === desktop ? {callerDevice:'desktop'} : {}));
+    await assertFails(getDoc(doc(device, reset)));
+    await assertFails(deleteDoc(doc(device, reset)));
+  }
+  await assertSucceeds(getDoc(doc(client(a), ownContact(a, b))));
+  await environment.withSecurityRulesDisabled(ctx => deleteDoc(doc(ctx.firestore(), reset)));
+  await assertSucceeds(getDoc(doc(desktop, path)));
+  await assertSucceeds(send(phone, b, a));
+  await assertSucceeds(startCall(desktop, b, a, callId, {callerDevice:'desktop'}));
+});
+
+test('suspending a number disconnects an already open inbox', async () => {
+  const inbox = collection(client(b), 'subscribers/' + b + '/contacts');
+  await environment.withSecurityRulesDisabled(ctx => updateDoc(doc(ctx.firestore(), ownContact(b, a)), {hidden:false}));
+  let stop;
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Inbox still open')), 8000);
+      let blocked = false;
+      stop = onSnapshot(inbox, {includeMetadataChanges:true}, snapshot => {
+        if (snapshot.metadata.fromCache || blocked) return;
+        blocked = true;
+        environment.withSecurityRulesDisabled(ctx => {
+          const db = ctx.firestore();
+          const batch = writeBatch(db);
+          batch.set(doc(db, 'accountResets/' + b), {session:'private-generation', banned:true});
+          batch.update(doc(db, ownContact(b, a)), {hidden:true});
+          return batch.commit();
+        }).catch(reject);
+      }, error => {
+        clearTimeout(timer);
+        if (blocked && error.code === 'permission-denied') resolve();
+        else reject(error);
+      });
+    });
+  } finally { stop?.(); }
+});
+
 test('only the current session generation can access a recovered account', async () => {
   const reset = 'accountResets/' + a;
   const path = ownContact(a, b);
