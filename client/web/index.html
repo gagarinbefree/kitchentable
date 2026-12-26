@@ -27,6 +27,12 @@
   <meta name="description" content="Личная переписка с вашими QR-контактами в KitchenTable.">
   <meta name="theme-color" content="#000000">
   <script>
+    // Same local dates as isWinterSeason in lib/winter.dart, before Flutter starts.
+    const today = new Date();
+    if ((today.getMonth() === 11 && today.getDate() >= 20) ||
+        (today.getMonth() === 0 && today.getDate() <= 14)) {
+      document.documentElement.classList.add('startup-winter');
+    }
     // Match the saved appearance before the first paint, including on a fresh installation.
     try {
       const saved = JSON.parse(localStorage.getItem('appearance.spectrumTheme'));
@@ -74,7 +80,16 @@
     }
     #startup.awaiting-font :is(#startup-label, #startup-track) { visibility: hidden; }
     #startup p { margin: 0; }
-    #startup img { image-rendering: pixelated; }
+    .startup-logo { position: relative; display: flex; image-rendering: pixelated; }
+    .startup-winter .startup-logo::after {
+      content: "";
+      position: absolute;
+      left: 12px;
+      top: -6px;
+      width: 52px;
+      height: 32px;
+      background: url(winter-hat.png) center / contain no-repeat;
+    }
     #startup-track {
       position: relative;
       overflow: hidden;
@@ -119,7 +134,7 @@
 </head>
 <body>
   <div id="startup" class="awaiting-font">
-    <img src="icons/Icon-192.png" width="64" height="64" alt="">
+    <span class="startup-logo"><img src="icons/Icon-192.png" width="64" height="64" alt=""></span>
     <p id="startup-label">0%</p>
     <div id="startup-track">
       <progress id="startup-progress" max="100" value="0" aria-label="Загрузка KitchenTable"></progress>
@@ -139,7 +154,7 @@
     }
     window.addEventListener('error', onScriptError, true);
     window.addEventListener('flutter-first-frame', () => {
-      document.documentElement.classList.remove('starting', 'startup-light');
+      document.documentElement.classList.remove('starting', 'startup-light', 'startup-winter');
       document.getElementById('startup')?.remove();
       window.removeEventListener('error', onScriptError, true);
     }, {once: true});

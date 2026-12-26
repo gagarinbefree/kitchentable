@@ -27,6 +27,7 @@ import 'appearance.dart';
 import 'spectrum_theme.dart';
 import 'unread.dart';
 import 'video_calls.dart';
+import 'winter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -286,7 +287,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       Connection.offline => 'Соединение потеряно · повторяем',
     };
     return Scaffold(
-      body: SafeArea(
+      body: SeasonalBody(
         child: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(

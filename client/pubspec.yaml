@@ -84,6 +84,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
+    - web/winter-hat.png
     - assets/fonts/readme.txt
     - assets/fonts/jetbrainsmono/OFL.txt
     - assets/fonts/firacode/OFL.txt

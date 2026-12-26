@@ -20,6 +20,7 @@ import 'unread.dart';
 import 'video_calls.dart';
 import 'video_page.dart';
 import 'windows_notifications.dart';
+import 'winter.dart';
 import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 
@@ -235,7 +236,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     }
     return Scaffold(
       resizeToAvoidBottomInset: false,
-      body: SafeArea(
+      body: SeasonalBody(
         child: Padding(
           padding: EdgeInsets.symmetric(
             horizontal: narrow ? 6 : 16,
@@ -247,13 +248,16 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               Row(
                 children: [
                   Expanded(
-                    child: Text(
-                      'Абоненты',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: narrow
-                          ? Theme.of(context).textTheme.titleMedium
-                          : Theme.of(context).textTheme.headlineSmall,
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Абоненты',
+                        maxLines: 1,
+                        style: narrow
+                            ? Theme.of(context).textTheme.titleMedium
+                            : Theme.of(context).textTheme.headlineSmall,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -265,10 +269,11 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       ),
                     ),
                   ),
-                  if (!narrow) ...[
-                    const SpectrumStripes(),
-                    const SizedBox(width: 12),
-                  ],
+                  if (!narrow)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: SpectrumStripes(),
+                    ),
                   PopupMenuButton<String>(
                     tooltip: 'Меню',
                     icon: const Icon(Icons.more_vert),

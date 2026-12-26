@@ -16,6 +16,7 @@ import 'message_composer.dart';
 import 'photo_widgets.dart';
 import 'room_transport.dart';
 import 'profiles.dart';
+import 'winter.dart';
 import 'chat.dart';
 
 class GroupConversation extends ConsumerStatefulWidget {
@@ -215,7 +216,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       ),
       body: !active
           ? const Center(child: Text('Группа недоступна'))
-          : SafeArea(
+          : SeasonalBody(
               child: Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(

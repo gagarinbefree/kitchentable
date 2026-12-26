@@ -8,30 +8,47 @@ import 'client_platform.dart';
 import 'firebase_transport.dart';
 import 'device_setup.dart';
 import 'scheme_editor.dart';
+import 'winter.dart';
 
 import 'update_page.dart' if (dart.library.js_interop) 'web_update_page.dart';
 import 'android_calls.dart';
 import 'web_push_stub.dart' if (dart.library.js_interop) 'web_push.dart';
 
-class SpectrumStripes extends StatelessWidget {
+class SpectrumStripes extends ConsumerWidget {
   const SpectrumStripes({super.key});
 
   @override
-  Widget build(BuildContext context) => Transform(
-    transform: Matrix4.skewX(-0.35),
-    alignment: Alignment.center,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final color in const [
-          Color(0xFFFF0000),
-          Color(0xFFFFFF00),
-          Color(0xFF00CD00),
-          Color(0xFF00FFFF),
-        ])
-          SizedBox(width: 7, height: 12, child: ColoredBox(color: color)),
-      ],
-    ),
+  Widget build(BuildContext context, WidgetRef ref) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Transform(
+        transform: Matrix4.skewX(-0.35),
+        alignment: Alignment.center,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final color in const [
+              Color(0xFFFF0000),
+              Color(0xFFFFFF00),
+              Color(0xFF00CD00),
+              Color(0xFF00FFFF),
+            ])
+              SizedBox(width: 7, height: 12, child: ColoredBox(color: color)),
+          ],
+        ),
+      ),
+      if (ref.watch(winterSeasonProvider))
+        Positioned(
+          left: 1,
+          top: -15,
+          child: Image.asset(
+            'web/winter-hat.png',
+            width: 29,
+            filterQuality: FilterQuality.none,
+            excludeFromSemantics: true,
+          ),
+        ),
+    ],
   );
 }
 
@@ -72,7 +89,7 @@ class SettingsPage extends ConsumerWidget {
           ),
         ),
       ),
-      body: SafeArea(
+      body: SeasonalBody(
         child: ListView(
           padding: EdgeInsets.all(narrow ? 4 : 16),
           children: [
