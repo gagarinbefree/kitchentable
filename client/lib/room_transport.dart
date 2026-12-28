@@ -73,7 +73,7 @@ class Message implements ChatEntry {
 
 enum ReceiptKind { delivered, read }
 
-enum MessageStatus { sending, sent, delivered, read }
+enum MessageStatus { sending, sent, delivered, read, failed }
 
 class ReceiptProgress {
   const ReceiptProgress({this.delivered = 0, this.read = 0});

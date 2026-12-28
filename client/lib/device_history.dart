@@ -110,7 +110,9 @@ extension DeviceHistory on PhotoSync {
           continue;
         }
         final id = key.substring(key.indexOf('-') + 1);
-        if (_revoked.contains(id) || pending.contains('out-$owner-$id')) {
+        if (_revoked.contains(id) ||
+            pending.contains('out-$owner-$id') ||
+            keys.contains('queue-$owner-$id')) {
           continue;
         }
         final bytes = await disk.read(key);

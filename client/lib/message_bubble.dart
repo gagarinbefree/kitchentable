@@ -19,6 +19,7 @@ class _StatusIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, label) = switch (status) {
+      MessageStatus.failed => (Icons.error_outline, 'Не отправлено'),
       MessageStatus.sending => (Icons.schedule, 'Отправляется'),
       MessageStatus.sent => (Icons.done, 'Отправлено'),
       MessageStatus.delivered => (Icons.done_all, 'Доставлено'),
@@ -31,7 +32,9 @@ class _StatusIcon extends StatelessWidget {
       icon,
       semanticLabel: label,
       size: 16,
-      color: status == MessageStatus.read
+      color: status == MessageStatus.failed
+          ? Theme.of(context).colorScheme.error
+          : status == MessageStatus.read
           ? readColor
           : ink.withValues(alpha: .65),
     );
@@ -125,12 +128,16 @@ class MessageBubble extends StatelessWidget {
   final Widget? quote;
 
   Future<void> confirmDeletion(BuildContext context) async {
+    final queued =
+        status == MessageStatus.sending || status == MessageStatus.failed;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Удалить у всех?'),
+        title: Text(queued ? 'Удалить из очереди?' : 'Удалить у всех?'),
         content: Text(
-          file != null
+          queued
+              ? 'Сообщение исчезнет из очереди на этом устройстве.'
+              : file != null
               ? 'Файл исчезнет из чата у всех участников.'
               : voiceSeconds != null
               ? 'Голосовое сообщение исчезнет у всех участников чата.'
@@ -147,7 +154,7 @@ class MessageBubble extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Удалить у всех'),
+            child: Text(queued ? 'Отменить отправку' : 'Удалить у всех'),
           ),
         ],
       ),

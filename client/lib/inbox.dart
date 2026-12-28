@@ -14,6 +14,7 @@ import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
 import 'inbox_list.dart';
+import 'outbox.dart';
 import 'menu_label.dart';
 import 'group_pages.dart';
 import 'settings.dart';
@@ -143,6 +144,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         }
       },
       onResume: () {
+        final owner = ref.read(directChatProvider).number;
+        if (owner != null) ref.read(outboxProvider(owner).notifier).resume();
         if (ref.read(directChatProvider).connection == Connection.banned) {
           ref.read(directChatProvider.notifier).retryAccess();
           return;
@@ -227,6 +230,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       Navigator.of(context).popUntil((route) => route.isFirst);
     });
     final inbox = ref.watch(directChatProvider);
+    if (inbox.number case final owner?) {
+      ref.watch(outboxProvider(owner).notifier);
+    }
     if (inbox.connection == Connection.banned) {
       return Scaffold(
         body: SafeArea(

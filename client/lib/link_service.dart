@@ -5,7 +5,6 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'firebase_transport.dart';
@@ -78,11 +77,22 @@ class LinkService {
 
   Future<PreparedLink> prepare(
     LinkContent content, {
+    required String id,
+    Uint8List? packetBytes,
     int? peer,
     String? group,
     String? replyTo,
   }) async {
-    final id = const Uuid().v4();
+    final path = Uri.parse('$chatServer/links/$id').replace(
+      queryParameters: {
+        if (peer != null) 'peer': '$peer',
+        'group': ?group,
+        'replyTo': ?replyTo,
+      },
+    );
+    if (packetBytes != null) {
+      return PreparedLink(id, path, packetBytes, content);
+    }
     final sender = api.number;
     final peers = <int>{};
     if (group == null) {
@@ -103,13 +113,6 @@ class LinkService {
       _header(id, sender, peer, group, replyTo),
       peers,
     );
-    final path = Uri.parse('$chatServer/links/$id').replace(
-      queryParameters: {
-        if (peer != null) 'peer': '$peer',
-        'group': ?group,
-        'replyTo': ?replyTo,
-      },
-    );
     return PreparedLink(id, path, utf8.encode(jsonEncode(packet)), content);
   }
 
@@ -126,11 +129,10 @@ class LinkService {
         )
         .timeout(const Duration(seconds: 35));
     if (response.statusCode != 204) {
-      if (response.statusCode == 409 || response.statusCode == 403) {
-        await disk.remove('link-${link.id}');
+      if (const {400, 403, 409, 413}.contains(response.statusCode)) {
         throw const LinkConflict();
       }
-      throw const FormatException('Не удалось отправить ссылку');
+      throw http.ClientException('Link upload failed');
     }
   }
 }

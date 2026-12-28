@@ -119,11 +119,9 @@ void main() {
       await tester.pump();
       await tester.tap(send);
       await tester.pumpAndSettle();
-      expect(
-        find.text('Не удалось отправить. Попробуйте ещё раз.'),
-        findsOneWidget,
-      );
-      await tester.tap(send);
+      expect(tester.widget<TextField>(composer).controller!.text, isEmpty);
+      expect(find.byIcon(Icons.schedule), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       expect(direct.tokens, hasLength(2));
       expect(direct.tokens.first, direct.tokens.last);
@@ -136,6 +134,43 @@ void main() {
       await tester.pumpAndSettle();
       expect(direct.connections, greaterThan(1));
       expect(find.text('До встречи'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'offline drafts stay visible, can be cancelled and drain in order',
+    (tester) async {
+      final direct = RetryTransport()..tokens.add('ready');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [directTransportProvider.overrideWithValue(direct)],
+          child: const MyApp(home: ChatPage(peer: 100002)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pumpAndSettle();
+      direct.drop();
+      await tester.pump();
+      for (final body in ['первое', 'лишнее', 'третье']) {
+        await tester.enterText(find.byType(TextField), body);
+        await tester.pump();
+        await tester.tap(find.text('Отправить'));
+        await tester.pump();
+      }
+      expect(find.byIcon(Icons.schedule), findsNWidgets(3));
+      expect(direct.rows, isEmpty);
+      await tester.tap(find.byTooltip('Действия с сообщением').at(1));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Удалить'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отменить отправку'));
+      await tester.pumpAndSettle();
+      expect(find.text('лишнее'), findsNothing);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(direct.rows.map((m) => m.text), ['первое', 'третье']);
+      expect(find.byIcon(Icons.schedule), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

@@ -33,24 +33,13 @@ class ChatState {
     this.connection, [
     this.number,
     this.contacts = const [],
-    this.outbox = const [],
     this.groupNames = const {},
     this.removals = const MessageRemovals(),
   ]);
   final MessageRemovals removals;
-  final List<Message> outbox;
   final List<int> contacts;
   final Map<int, String> groupNames;
 
-  ChatState withOutbox(List<Message> items) => ChatState(
-    messages,
-    connection,
-    number,
-    contacts,
-    items,
-    groupNames,
-    removals,
-  );
   final int? number;
   final List<Message> messages;
   final Connection connection;
@@ -102,7 +91,6 @@ class DirectChat extends Notifier<ChatState> {
         state.connection,
         number,
         state.contacts,
-        state.outbox,
         state.groupNames,
         state.removals,
       );
@@ -141,7 +129,6 @@ class DirectChat extends Notifier<ChatState> {
             Connection.offline,
             state.number,
             state.contacts,
-            state.outbox,
             state.groupNames,
             state.removals,
           );
@@ -173,10 +160,6 @@ class DirectChat extends Notifier<ChatState> {
             state.connection != Connection.online ||
             !listEquals(state.contacts, contacts) ||
             !mapEquals(state.groupNames, directory.groupNames)) {
-          final saved = {
-            for (final m in page)
-              if (m.sender == state.number) m.token,
-          };
           for (final m in page) {
             if (m.review == null &&
                 !removed.contains(m.id) &&
@@ -189,7 +172,6 @@ class DirectChat extends Notifier<ChatState> {
             Connection.online,
             state.number,
             contacts,
-            state.outbox.where((m) => !saved.contains(m.token)).toList(),
             directory.groupNames,
             state.removals,
           );
@@ -230,7 +212,6 @@ class DirectChat extends Notifier<ChatState> {
       state.connection,
       state.number,
       state.contacts,
-      state.outbox,
       state.groupNames,
       state.removals,
     );
@@ -244,7 +225,6 @@ class DirectChat extends Notifier<ChatState> {
       state.connection,
       state.number,
       state.contacts,
-      state.outbox.where((m) => !removed.contains(m.id)).toList(),
       state.groupNames,
       changes,
     );
@@ -287,61 +267,6 @@ class DirectChat extends Notifier<ChatState> {
   void markRead(Message message) {
     if (message.recipient == state.number) {
       _receipts.advance(message, ReceiptKind.read);
-    }
-  }
-
-  Future<void> sendTo(
-    int number,
-    String text,
-    String token, {
-    String? replyTo,
-  }) async {
-    if (!_ready) throw const FormatException('Disconnected');
-    final session = _session;
-    final owner = state.number!;
-    if (!state.messages.any((m) => m.sender == owner && m.token == token) &&
-        !state.outbox.any((m) => m.token == token)) {
-      state = state.withOutbox([
-        ...state.outbox,
-        Message(
-          0,
-          owner,
-          text,
-          DateTime.now(),
-          recipient: number,
-          token: token,
-          replyTo: replyTo,
-        ),
-      ]);
-    }
-    try {
-      final id = await _transport.sendTo(number, token, text, replyTo: replyTo);
-      if (!ref.mounted) return;
-      if (state.outbox.any((m) => m.token == token)) {
-        state = state.withOutbox([
-          for (final m in state.outbox)
-            if (m.token == token)
-              Message(
-                id,
-                owner,
-                text,
-                m.time,
-                recipient: number,
-                token: token,
-                replyTo: replyTo,
-              )
-            else
-              m,
-        ]);
-      }
-      unawaited(_refresh(session));
-    } on Exception {
-      if (ref.mounted) {
-        state = state.withOutbox(
-          state.outbox.where((m) => m.token != token).toList(),
-        );
-      }
-      rethrow;
     }
   }
 }

@@ -8,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'chat.dart';
+import 'outbox.dart';
 import 'chat_file.dart';
 import 'firebase_transport.dart';
 import 'firebase_encryption.dart';
@@ -60,14 +61,41 @@ typedef GroupPost = ({
 });
 typedef GroupHistory = ({GroupSession session, int limit});
 
+// Keep only this account's latest snapshots during a transient disconnect.
+class _GroupCache {
+  List<GroupEntry> entries = const [];
+  final details = <String, GroupDetails?>{};
+  final history = <GroupHistory, List<GroupPost>>{};
+}
+
+final _groupCache = Provider((ref) {
+  ref.watch(directChatProvider.select((s) => s.number));
+  return _GroupCache();
+});
+
 final groupHistoryProvider = StreamProvider.autoDispose
-    .family<List<GroupPost>, GroupHistory>(
-      (ref, request) =>
+    .family<List<GroupPost>, GroupHistory>((ref, request) {
+      final cache = ref.watch(_groupCache);
+      final store = ref.watch(groupStoreProvider);
+      if (store == null) {
+        return Stream.value(cache.history[request] ?? const []);
+      }
+      return store.history(request.session, request.limit).map((page) {
+        if (request.limit > 1) {
+          cache.history.removeWhere(
+            (key, _) => key.session == request.session && key.limit > 1,
+          );
+        }
+        cache.history[request] = page;
+        final number = ref.read(directChatProvider).number;
+        if (number != null) {
           ref
-              .watch(groupStoreProvider)
-              ?.history(request.session, request.limit) ??
-          const Stream.empty(),
-    );
+              .read(outboxProvider(number).notifier)
+              .receivedGroup(request.session.id, page);
+        }
+        return page;
+      });
+    });
 
 // Used only for an original outside the loaded history page.
 final groupSourceProvider = StreamProvider.autoDispose
@@ -132,15 +160,32 @@ final groupStoreProvider = Provider<GroupStore?>((ref) {
       ? FirebaseGroups(transport.database, number, transport.encryption)
       : null;
 });
-final groupEntriesProvider = StreamProvider.autoDispose<List<GroupEntry>>(
-  (ref) => ref.watch(groupStoreProvider)?.entries() ?? Stream.value(const []),
-);
+final groupEntriesProvider = StreamProvider.autoDispose<List<GroupEntry>>((
+  ref,
+) {
+  final cache = ref.watch(_groupCache);
+  final store = ref.watch(groupStoreProvider);
+  if (store == null) return Stream.value(cache.entries);
+  return store.entries().map((entries) {
+    final active = entries.map((entry) => entry.session).toSet();
+    cache.history.removeWhere(
+      (request, _) => !active.contains(request.session),
+    );
+    cache.details.removeWhere(
+      (id, _) => !entries.any((entry) => entry.id == id),
+    );
+    return cache.entries = entries;
+  });
+});
 typedef GroupDetails = ({String title, int owner});
 final groupDetailsProvider = StreamProvider.autoDispose
-    .family<GroupDetails?, String>(
-      (ref, id) =>
-          ref.watch(groupStoreProvider)?.details(id) ?? const Stream.empty(),
-    );
+    .family<GroupDetails?, String>((ref, id) {
+      final cache = ref.watch(_groupCache);
+      final store = ref.watch(groupStoreProvider);
+      return store == null
+          ? Stream.value(cache.details[id])
+          : store.details(id).map((value) => cache.details[id] = value);
+    });
 final groupRosterProvider = StreamProvider.autoDispose
     .family<Map<int, String?>, ({String id, bool owner})>(
       (ref, key) =>
@@ -274,7 +319,7 @@ class FirebaseGroups implements GroupStore {
       _timeline(session)
           .limit(limit)
           .snapshots(includeMetadataChanges: true)
-          .where((s) => !s.metadata.isFromCache)
+          .where((s) => !s.metadata.isFromCache && !s.metadata.hasPendingWrites)
           .asyncMap(
             (s) => Future.wait(s.docs.map((doc) => _post(session.id, doc))),
           );

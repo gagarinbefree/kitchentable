@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'outbox.dart';
+import 'queued_bubble.dart';
 import 'chat_history_list.dart';
 import 'conversation_header.dart';
 import 'link_draft.dart';
@@ -36,8 +38,6 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
   int limit = 40;
   bool saving = false;
   String? failure;
-  String? pendingId;
-  (String, String?)? pendingDraft;
   String? replyTo;
   EditTarget? editing;
   final focus = FocusNode();
@@ -73,28 +73,16 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
   }
 
   Future<void> submit() async {
-    final store = ref.read(groupStoreProvider);
     final body = text.text.trim();
-    if (saving || store == null || body.isEmpty) return;
-    final draft = (body, replyTo);
-    if (pendingDraft != draft) {
-      pendingId = store.newId();
-      pendingDraft = draft;
-    }
+    if (saving || body.isEmpty) return;
     setState(() {
       saving = true;
       failure = null;
     });
     try {
-      if (text.url != null) {
-        await text.send(ref, group: widget.session.id, replyTo: replyTo);
-      } else {
-        await store.send(widget.session, pendingId!, body, replyTo: replyTo);
-      }
+      await text.send(ref, session: widget.session, replyTo: replyTo);
       if (!mounted) return;
       if (text.text.trim() == body) text.clear();
-      pendingId = null;
-      pendingDraft = null;
       replyTo = null;
       if (scroll.hasClients) scroll.jumpTo(0);
     } catch (_) {
@@ -166,6 +154,17 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         !header.hasError;
     final names = ref.watch(displayNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
+    final pending = number == null
+        ? const <QueuedMessage>[]
+        : ref
+              .watch(outboxProvider(number))
+              .reversed
+              .where(
+                (job) =>
+                    job.group == widget.session.id &&
+                    job.session.joinedAt == widget.session.joinedAt,
+              )
+              .toList();
     final history = active
         ? ref.watch(
             groupHistoryProvider((session: widget.session, limit: limit)),
@@ -242,16 +241,18 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                             ),
                           ),
                           data: (posts) {
-                            if (posts.isEmpty) {
+                            if (posts.isEmpty && pending.isEmpty) {
                               return const Center(
                                 child: Text('Пока нет сообщений'),
                               );
                             }
-                            observe(entry, posts.first);
+                            if (posts.isNotEmpty) observe(entry, posts.first);
                             return ChatHistoryList(
                               controller: scroll,
-                              itemCount: posts.length,
-                              timeAt: (i) => posts[i].sentAt?.toDate(),
+                              itemCount: posts.length + pending.length,
+                              timeAt: (i) => i < pending.length
+                                  ? pending[i].time
+                                  : posts[i - pending.length].sentAt?.toDate(),
                               earlier: posts.length == limit
                                   ? TextButton(
                                       onPressed: () =>
@@ -260,7 +261,22 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                     )
                                   : null,
                               itemBuilder: (_, i) {
-                                final post = posts[i];
+                                if (i < pending.length) {
+                                  final job = pending[i];
+                                  return QueuedBubble(
+                                    job,
+                                    number!,
+                                    names[null] ?? widget.session.name,
+                                    job.reply == null
+                                        ? null
+                                        : Consumer(
+                                            builder: (_, scope, _) =>
+                                                quote(scope, job.reply!),
+                                          ),
+                                    key: ValueKey(job.id),
+                                  );
+                                }
+                                final post = posts[i - pending.length];
                                 final mine = post.sender == number;
                                 final author =
                                     names[mine ? null : post.sender] ??
@@ -347,7 +363,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                   time: at,
                                   author: author,
                                   mine: mine,
-                                  status: mine && post.photoId == null
+                                  status: mine
                                       ? status
                                       : null,
                                 );

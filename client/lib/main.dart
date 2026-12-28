@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'client_platform.dart';
@@ -22,6 +21,9 @@ import 'message_reactions.dart';
 import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'photo_widgets.dart';
+import 'photo_transfer.dart';
+import 'outbox.dart';
+import 'queued_bubble.dart';
 import 'message_composer.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
@@ -45,6 +47,9 @@ Future<void> main() async {
   runApp(
     ProviderScope(
       overrides: [
+        outboxDiskProvider.overrideWith(
+          (ref) => ref.watch(photoStorageProvider),
+        ),
         unreadProvider.overrideWithValue(unread),
         credentialProvider.overrideWithValue(credential),
         themePreferencesProvider.overrideWithValue(prefs),
@@ -105,8 +110,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   late final _draft = chatDraft(ref);
   bool _sending = false;
   String? _sendFailure;
-  String? _token;
-  (String, String?)? _lastDraft;
   String? _replyTo;
   EditTarget? _edit;
   final _focus = FocusNode();
@@ -192,24 +195,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Future<void> _send() async {
     final text = _draft.text.trim();
     if (_sending || text.isEmpty) return;
-    final draft = (text, _replyTo);
-    if (_lastDraft != draft) _token = const Uuid().v4();
-    _lastDraft = draft;
     setState(() {
       _sending = true;
       _sendFailure = null;
     });
     try {
-      if (_draft.url != null) {
-        await _draft.send(ref, peer: widget.peer, replyTo: _replyTo);
-      } else {
-        await ref
-            .read(directChatProvider.notifier)
-            .sendTo(widget.peer, text, _token!, replyTo: _replyTo);
-      }
+      await _draft.send(ref, peer: widget.peer, replyTo: _replyTo);
       if (!mounted) return;
       if (_draft.text.trim() == text) _draft.clear();
-      _lastDraft = null;
+      if (_scroll.hasClients) _scroll.jumpTo(0);
       _replyTo = null;
     } on Exception {
       if (mounted) {
@@ -270,9 +264,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
           ...chat.messages.where(
             (row) => row.sender == peer || row.recipient == peer,
           ),
-          ...chat.outbox.where((m) => m.recipient == peer),
+          if (owner != null)
+            ...ref
+                .watch(outboxProvider(owner))
+                .where((job) => job.peer == peer),
           for (final history in directions) ...?history.value,
         ]..sort((a, b) {
+          // A server timestamp can be later than the next local draft.
+          if (a is QueuedMessage && b is! QueuedMessage) return 1;
+          if (b is QueuedMessage && a is! QueuedMessage) return -1;
           final byTime = a.time.compareTo(b.time);
           if (byTime == 0 && a is Message && b is Message) {
             return a.id.compareTo(b.id);
@@ -336,6 +336,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                             if (entry is CallEntry) {
                               return _CallBubble(call: entry);
                             }
+                            if (entry is QueuedMessage) {
+                              return QueuedBubble(
+                                entry,
+                                owner!,
+                                names[null] ?? 'Вы',
+                                entry.reply == null
+                                    ? null
+                                    : quote(entry.reply!),
+                                key: ValueKey(entry.id),
+                              );
+                            }
                             final message = entry as Message;
                             if (message.review case final review?) {
                               if (owner != administratorNumber) {
@@ -364,9 +375,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                       votes: {message.recipient: ?vote},
                                     )
                                   : null,
-                              status: mine && message.photoId == null
-                                  ? progress.status(message.id)
-                                  : null,
+                              status: mine ? progress.status(message.id) : null,
                               photoId: message.photoId,
                               file: message.file,
                               linkId: message.linkId,

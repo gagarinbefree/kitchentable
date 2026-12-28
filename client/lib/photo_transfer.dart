@@ -13,6 +13,8 @@ import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
 import 'chat_file.dart';
+import 'outbox.dart';
+import 'groups.dart';
 import 'firebase_transport.dart';
 import 'links.dart';
 import 'link_service.dart';
@@ -24,7 +26,7 @@ import 'voice_audio.dart';
 
 part 'device_history.dart';
 
-String _mediaKey(
+String mediaKey(
   String id, {
   int? roundSeconds,
   int? voiceSeconds,
@@ -42,10 +44,9 @@ const documentQuotaError = 'Лимит файлов 200 МБ';
 final photoStorageProvider = Provider((ref) => PhotoStorage());
 final photoSyncProvider = Provider<PhotoSync?>((ref) {
   final api = ref.watch(directTransportProvider);
-  final owner = ref.watch(
-    directChatProvider.select(
-      (s) => s.connection == Connection.online ? s.number : null,
-    ),
+  final owner = ref.watch(directChatProvider.select((s) => s.number));
+  final online = ref.watch(
+    directChatProvider.select((s) => s.connection == Connection.online),
   );
   if (api is! FirebaseDirect || owner == null) return null;
   final sync = PhotoSync(
@@ -73,9 +74,32 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
       ref.invalidate(linkContentProvider(id));
       ref.invalidate(savedPhotosProvider);
     },
+    queue: (id, job) async {
+      final group = job['group'] as String?;
+      final session = group == null
+          ? null
+          : ref
+                .read(groupEntriesProvider)
+                .value
+                ?.where((e) => e.id == group)
+                .firstOrNull
+                ?.session;
+      if (group != null && session == null) {
+        throw const FormatException('Группа недоступна');
+      }
+      await ref
+          .read(outboxProvider(owner).notifier)
+          .enqueue(
+            peer: job['peer'] as int?,
+            session: session,
+            mediaId: id,
+            media: job,
+          );
+    },
     decodeLink: ref.watch(linkServiceProvider)?.receive,
   );
   ref.onDispose(sync.dispose);
+  if (!online) return sync;
   ref.listen(
     directChatProvider.select((s) => s.removals.photos),
     (_, photos) => sync.revoke(photos),
@@ -155,6 +179,7 @@ class PhotoSync extends ChangeNotifier {
     this.stored, {
     http.Client? client,
     this.decodeLink,
+    this.queue,
   }) : _client = client ?? http.Client();
   final Future<Map<String, String>> Function() headers;
   final Stream<Map<String, Map<String, dynamic>>> Function() inbox;
@@ -163,6 +188,7 @@ class PhotoSync extends ChangeNotifier {
   final PhotoStorage disk;
   final Future<LinkContent> Function(String, Uint8List, Map<String, dynamic>)?
   decodeLink;
+  final Future<void> Function(String, Map<String, dynamic>)? queue;
   final http.Client _client;
   final _inbox = <String, Map<String, dynamic>>{};
   bool _hasInbox = false;
@@ -260,14 +286,14 @@ class PhotoSync extends ChangeNotifier {
       throw const FormatException('Прикрепите файл размером до 10 МБ');
     }
     final id = const Uuid().v4();
-    final key = _mediaKey(
+    final key = mediaKey(
       id,
       roundSeconds: roundSeconds,
       voiceSeconds: voiceSeconds,
       fileName: fileName,
     );
     await disk.write(key, bytes);
-    final job = {
+    final job = <String, dynamic>{
       'size': bytes.length,
       'sha256': sha256.convert(bytes).toString(),
       'peer': ?peer,
@@ -277,6 +303,10 @@ class PhotoSync extends ChangeNotifier {
       'fileName': ?fileName,
     };
     try {
+      if (queue != null) {
+        await queue!(id, job);
+        return id;
+      }
       await disk.write(
         'out-$owner-$id',
         Uint8List.fromList(utf8.encode(jsonEncode(job))),
@@ -318,8 +348,24 @@ class PhotoSync extends ChangeNotifier {
     final raw = await disk.read(key);
     if (raw == null) return;
     final job = jsonDecode(utf8.decode(raw)) as Map<String, dynamic>;
+    await _upload(id, job);
+    await disk.remove(key);
+  }
+
+  Future<void> publishQueued(String id, Map<String, dynamic> job) async {
+    try {
+      progress[id] = 0;
+      _update();
+      await _upload(id, job);
+    } finally {
+      progress.remove(id);
+      _update();
+    }
+  }
+
+  Future<void> _upload(String id, Map<String, dynamic> job) async {
     final bytes = await disk.read(
-      _mediaKey(
+      mediaKey(
         id,
         roundSeconds: job['roundSeconds'] as int?,
         voiceSeconds: job['voiceSeconds'] as int?,
@@ -361,7 +407,6 @@ class PhotoSync extends ChangeNotifier {
       if (job['roundSeconds'] != null) 'roundSeconds': '${job['roundSeconds']}',
       if (job['voiceSeconds'] != null) 'voiceSeconds': '${job['voiceSeconds']}',
     }, bytes: fileName == null ? null : utf8.encode(fileName));
-    await disk.remove(key);
   }
 
   Future<void> markLinkRead(String id) async {
@@ -454,7 +499,7 @@ class PhotoSync extends ChangeNotifier {
       throw const FormatException('Invalid size');
     }
     final voice = meta['voiceSeconds'] as int?;
-    final key = _mediaKey(
+    final key = mediaKey(
       id,
       roundSeconds: meta['roundSeconds'] as int?,
       voiceSeconds: voice,

@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'link_service.dart';
 import 'links.dart';
-import 'photo_transfer.dart';
+import 'chat.dart';
+import 'groups.dart';
+import 'outbox.dart';
 
 class LinkDraft extends TextEditingController {
   LinkDraft(this.lookup) {
@@ -18,8 +20,6 @@ class LinkDraft extends TextEditingController {
   int _revision = 0;
   Map<String, dynamic> _fields = {};
   Future<void>? _pending;
-  PreparedLink? _retry;
-  String? _retryReply;
 
   void _changed() {
     final current = linksIn(text).firstOrNull?.uri;
@@ -81,34 +81,21 @@ class LinkDraft extends TextEditingController {
   Future<void> send(
     WidgetRef ref, {
     int? peer,
-    String? group,
+    GroupSession? session,
     String? replyTo,
   }) async {
-    final service = ref.read(linkServiceProvider);
-    if (service == null) throw const FormatException('Нет подключения');
-    final disk = ref.read(photoStorageProvider);
-    final original = (await resolve()).text;
-    var link = _retry;
-    if (link == null ||
-        link.content.text != original ||
-        _retryReply != replyTo ||
-        link.content.preview == dismissed) {
-      link = await service.prepare(
-        content,
-        peer: peer,
-        group: group,
-        replyTo: replyTo,
-      );
-      _retry = link;
-      _retryReply = replyTo;
-    }
-    try {
-      await service.publish(link, disk);
-      _retry = null;
-    } on LinkConflict {
-      _retry = null;
-      rethrow;
-    }
+    final owner = ref.read(directChatProvider).number;
+    if (owner == null) throw const FormatException('Нет номера абонента');
+    await ref
+        .read(outboxProvider(owner).notifier)
+        .enqueue(
+          peer: peer,
+          session: session,
+          replyTo: replyTo,
+          body: text.trim(),
+          link: url == null ? null : content,
+          needsPreview: loading && !dismissed,
+        );
   }
 
   @override
