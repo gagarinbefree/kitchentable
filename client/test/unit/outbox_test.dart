@@ -91,6 +91,86 @@ class _UnstableDisk extends MemoryPhotos {
 void main() {
   const owner = 100001;
   final queue = outboxProvider(owner);
+  Future<void> startEdit(WidgetTester tester, String body) async {
+    final menu = find.byTooltip('Действия с сообщением');
+    await tester.tap(menu.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Редактировать'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      body,
+    );
+  }
+
+  testWidgets(
+    'a queued edit holds the chat across reconnect and replaces the text in place',
+    (tester) async {
+      final api = RetryTransport()..tokens.add('ready');
+      final disk = MemoryPhotos();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directTransportProvider.overrideWithValue(api),
+            outboxDiskProvider.overrideWithValue(disk),
+          ],
+          child: const MyApp(home: ChatPage(peer: 100002)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pumpAndSettle();
+      api.drop();
+      await tester.pump();
+      for (final body in ['первое', 'следующее']) {
+        await tester.enterText(find.byType(TextField), body);
+        await tester.pump();
+        await tester.tap(find.text('Отправить'));
+        await tester.pump();
+      }
+      await tester.enterText(find.byType(TextField), 'черновик');
+      await tester.pump();
+      await startEdit(tester, 'первое');
+      await tester.enterText(find.byType(TextField), 'исправлено');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(api.rows, isEmpty);
+      await tester.tap(find.text('Отправить'));
+      await tester.pumpAndSettle();
+      expect(api.rows.map((m) => m.text), ['исправлено', 'следующее']);
+      expect(disk.files, isEmpty);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'черновик',
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets('cancel after reconnect sends only the original', (tester) async {
+    final api = RetryTransport()..tokens.add('ready');
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [directTransportProvider.overrideWithValue(api)],
+        child: const MyApp(home: ChatPage(peer: 100002)),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.pumpAndSettle();
+    api.drop();
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), 'original');
+    await tester.pump();
+    await tester.tap(find.text('Отправить'));
+    await tester.pump();
+    await startEdit(tester, 'original');
+    await tester.enterText(find.byType(TextField), 'discard');
+    await tester.pump(const Duration(seconds: 3));
+    expect(api.rows, isEmpty);
+    await tester.tap(find.byTooltip('Отменить редактирование'));
+    await tester.pumpAndSettle();
+    expect(api.rows.single.text, 'original');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
   testWidgets(
     'a failed local write leaves the draft intact and sends nothing',
     (tester) async {
@@ -187,6 +267,9 @@ void main() {
       await out.enqueue(peer: 100002, body: 'already delivered');
       await out.enqueue(peer: 100002, body: 'reply', replyTo: '42');
       final original = first.read(queue);
+      expect(out.beginEdit(original.last), isTrue);
+      await out.edit(original.last, 'updated reply');
+      expect(first.read(queue).last.time, original.last.time);
       expect(disk.files, hasLength(2));
       first.dispose();
       api.rows.add(
@@ -206,7 +289,10 @@ void main() {
       expect(api.rows, hasLength(1));
       next.read(queue);
       await tester.pump();
-      expect(api.rows.map((m) => m.text), ['already delivered', 'reply']);
+      expect(api.rows.map((m) => m.text), [
+        'already delivered',
+        'updated reply',
+      ]);
       expect(api.rows.last.replyTo, '42');
       expect(api.rows.last.token, original.last.id);
       expect(next.read(queue), isEmpty);
@@ -325,14 +411,73 @@ void main() {
       expect(find.byIcon(Icons.schedule), findsNWidgets(2));
       expect(groups.posts, isEmpty);
       expect(disk.files, hasLength(2));
+      await startEdit(tester, 'первое');
+      await tester.enterText(find.byType(TextField), 'правка');
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
-      expect(groups.posts.map((m) => m.body), ['второе', 'первое']);
+      expect(groups.posts, isEmpty);
+      await tester.tap(find.text('Отправить'));
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(groups.posts.map((m) => m.body), ['второе', 'правка']);
       expect(groups.posts.map((p) => p.id).toSet(), hasLength(2));
-      expect(find.text('первое'), findsOneWidget);
+      expect(find.text('правка'), findsOneWidget);
+      expect(find.text('первое'), findsNothing);
       expect(find.byIcon(Icons.schedule), findsNothing);
       expect(disk.files, isEmpty);
       await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'a failed queued edit can be retried, links and text share a durable slot',
+    (tester) async {
+      final api = RetryTransport();
+      final disk = _UnstableDisk()
+        ..unavailable = false
+        ..full = false;
+      final scope = ProviderContainer(
+        overrides: [
+          directTransportProvider.overrideWithValue(api),
+          outboxDiskProvider.overrideWithValue(disk),
+          photoStorageProvider.overrideWithValue(disk),
+        ],
+      );
+      addTearDown(scope.dispose);
+      scope.read(directChatProvider);
+      await tester.pump(const Duration(milliseconds: 10));
+      api.drop();
+      final groups = MemoryGroups();
+      addTearDown(groups.changed.close);
+      final out = scope.read(queue.notifier);
+      await out.enqueue(
+        session: groups.session('g'),
+        body: 'draft',
+        replyTo: 'post',
+      );
+      final job = scope.read(queue).single;
+      final key = disk.files.keys.single;
+      final before = disk.files[key]!;
+      expect(out.beginEdit(job), isTrue);
+      disk.full = true;
+      await expectLater(out.edit(job, 'other'), throwsException);
+      expect(disk.files[key], orderedEquals(before));
+      expect(scope.read(queue).single.body, 'draft');
+      disk.full = false;
+      const url = 'https://example.org/a';
+      await out.edit(job, url, link: LinkContent(url, preview: false));
+      final link = scope.read(queue).single;
+      expect(link.id, hasLength(36));
+      expect(link.reply, 'post');
+      expect(disk.files.keys, unorderedEquals([key, link.localFile]));
+      expect(LinkContent.decode(disk.files[link.localFile]!).text, url);
+      expect(out.beginEdit(link), isTrue);
+      await out.edit(link, 'text');
+      final text = scope.read(queue).single;
+      expect(text.id, hasLength(20));
+      expect(text.body, 'text');
+      expect(text.link, isFalse);
+      expect(disk.files.keys.single, key);
     },
   );
 }

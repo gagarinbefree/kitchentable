@@ -21,8 +21,11 @@ final outboxProvider =
     NotifierProvider.family<Outbox, List<QueuedMessage>, int>(Outbox.new);
 
 class QueuedMessage implements ChatEntry {
-  QueuedMessage(this.id, this.data);
-  final String id;
+  QueuedMessage(this.recordId, this.data);
+  final String recordId;
+  // Group text uses a 20-character Firestore ID, links require a UUID.
+  String get id => data['wireId'] as String? ?? recordId;
+  String get localId => data['draftId'] as String? ?? id;
   final Map<String, dynamic> data;
   @override
   DateTime get time => DateTime.fromMicrosecondsSinceEpoch(data['time'] as int);
@@ -39,7 +42,7 @@ class QueuedMessage implements ChatEntry {
       ? null
       : ChatFile(data['fileName'] as String, data['size'] as int);
   String get localFile => link
-      ? 'link-$id'
+      ? 'link-$localId'
       : mediaKey(
           id,
           roundSeconds: round,
@@ -49,6 +52,9 @@ class QueuedMessage implements ChatEntry {
   String? get failure => data['failure'] as String?;
   bool sending = false;
   bool sent = false;
+  bool editing = false;
+  bool get editable =>
+      !media && !sending && !sent && !editing && failure == null;
   GroupSession get session => (
     id: group!,
     name: data['author'] as String,
@@ -131,7 +137,10 @@ class Outbox extends Notifier<List<QueuedMessage>> {
   }
 
   Future<void> _save(QueuedMessage job) async {
-    await _disk?.write('$_prefix${job.id}', utf8.encode(jsonEncode(job.data)));
+    await _disk?.write(
+      '$_prefix${job.recordId}',
+      utf8.encode(jsonEncode(job.data)),
+    );
   }
 
   Future<void> enqueue({
@@ -218,8 +227,94 @@ class Outbox extends Notifier<List<QueuedMessage>> {
   }
 
   Future<void> _clear(QueuedMessage job) async {
-    await _disk?.remove('$_prefix${job.id}');
-    if (job.link) await _disk?.remove('packet-$owner-${job.id}');
+    await _disk?.remove('$_prefix${job.recordId}');
+    if (job.link) {
+      await _disk?.remove('packet-$owner-${job.localId}');
+      if (job.localId != job.id) await _disk?.remove(job.localFile);
+    }
+  }
+
+  bool beginEdit(QueuedMessage job) {
+    if (!ref.mounted || !job.editable || !state.contains(job)) return false;
+    job.editing = true;
+    state = [...state];
+    return true;
+  }
+
+  void endEdit(QueuedMessage job) {
+    if (!job.editing) return;
+    job.editing = false;
+    // Closing a route can release the edit while Flutter disposes widgets.
+    scheduleMicrotask(() {
+      if (!ref.mounted || !state.contains(job)) return;
+      state = [...state];
+      _pump();
+    });
+  }
+
+  Future<void> edit(
+    QueuedMessage job,
+    String text, {
+    LinkContent? link,
+    bool needsPreview = false,
+  }) async {
+    final body = text.trim();
+    if (!ref.mounted ||
+        !job.editing ||
+        job.sending ||
+        !state.contains(job) ||
+        ref.read(directChatProvider).number != owner ||
+        body.isEmpty ||
+        (link != null && link.text != body)) {
+      throw const FormatException('Сообщение недоступно');
+    }
+    final disk = ref.read(photoStorageProvider);
+    final data = Map.of(job.data)
+      ..remove('link')
+      ..remove('preview')
+      ..remove('draftId')
+      ..['body'] = body;
+    if (job.group != null && job.link != (link != null)) {
+      final uuid = const Uuid().v4();
+      data['wireId'] = link == null
+          ? uuid.replaceAll('-', '').substring(0, 20)
+          : uuid;
+    }
+    if (link != null) {
+      data['link'] = true;
+      data['draftId'] = 'draft-${const Uuid().v4()}';
+      if (needsPreview) data['preview'] = true;
+    }
+    final updated = QueuedMessage(job.recordId, data);
+    job.sending = true;
+    try {
+      // Commit the new payload before switching the durable queue record.
+      // A retry must never reuse the previous link's encrypted packet.
+      if (link != null) await disk.write(updated.localFile, link.encode());
+      try {
+        if (!ref.mounted || !state.contains(job)) throw const FormatException();
+        await _save(updated);
+      } catch (_) {
+        if (link != null) await disk.remove(updated.localFile);
+        rethrow;
+      }
+      if (!ref.mounted) return;
+      if (!state.contains(job)) {
+        await _clear(updated);
+        throw const FormatException('Сообщение уже отправлено');
+      }
+      state = [for (final item in state) identical(item, job) ? updated : item];
+      _reset(job.target);
+      if (job.link) {
+        await disk.remove(job.localFile).catchError((Object _) {});
+        await disk
+            .remove('packet-$owner-${job.localId}')
+            .catchError((Object _) {});
+      }
+    } finally {
+      job.sending = false;
+      _pump();
+    }
   }
 
   void _forget(QueuedMessage job, {bool cleared = false}) {
@@ -232,7 +327,7 @@ class Outbox extends Notifier<List<QueuedMessage>> {
   }
 
   Future<void> cancel(QueuedMessage job) async {
-    if (job.sending || job.sent || !state.contains(job)) return;
+    if (job.editing || job.sending || job.sent || !state.contains(job)) return;
     job.sending = true;
     try {
       await _clear(job);
@@ -271,7 +366,8 @@ class Outbox extends Notifier<List<QueuedMessage>> {
     final seen = <String>{};
     for (final job in state) {
       if (job.sent || job.failure != null || !seen.add(job.target)) continue;
-      if (job.sending ||
+      if (job.editing ||
+          job.sending ||
           _retry.containsKey(job.target) ||
           !_busy.add(job.target)) {
         continue;
@@ -354,7 +450,7 @@ class Outbox extends Notifier<List<QueuedMessage>> {
     final bytes = await disk.read(job.localFile);
     if (bytes == null) throw const FormatException('Missing link');
     var content = LinkContent.decode(bytes);
-    final key = 'packet-$owner-${job.id}';
+    final key = 'packet-$owner-${job.localId}';
     final packet = await disk.read(key);
     if (packet == null && job.data['preview'] == true) {
       try {
@@ -363,7 +459,7 @@ class Outbox extends Notifier<List<QueuedMessage>> {
           await service.preview(content.first),
         );
         await disk.write(job.localFile, content.encode());
-        if (ref.mounted) ref.invalidate(linkContentProvider(job.id));
+        if (ref.mounted) ref.invalidate(linkContentProvider(job.localId));
       } on Exception {
         // Preview is optional.
       }
@@ -380,5 +476,6 @@ class Outbox extends Notifier<List<QueuedMessage>> {
     if (packet == null) await disk.write(key, link.bytes);
     if (!_online) throw const FormatException('Disconnected');
     await service.publish(link, disk);
+    if (ref.mounted) ref.invalidate(linkContentProvider(job.id));
   }
 }

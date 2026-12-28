@@ -10,12 +10,31 @@ import 'firebase_transport.dart';
 import 'groups.dart';
 import 'links.dart';
 import 'message_cipher.dart';
+import 'outbox.dart';
 import 'photo_storage.dart';
 import 'photo_transfer.dart';
 import 'room_transport.dart';
 import 'secure_messages.dart';
 
-class EditTarget {
+sealed class ComposerTarget {
+  String get text;
+  String? get linkId;
+  void close() {}
+}
+
+class QueuedEdit extends ComposerTarget {
+  QueuedEdit(this.queue, this.job);
+  final Outbox queue;
+  final QueuedMessage job;
+  @override
+  String get text => job.body;
+  @override
+  String? get linkId => job.link ? job.localId : null;
+  @override
+  void close() => queue.endEdit(job);
+}
+
+class EditTarget extends ComposerTarget {
   EditTarget.direct(Message message)
     : id = message.messageKey,
       peer = message.recipient,
@@ -40,10 +59,14 @@ class EditTarget {
       linkId = post.linkId,
       text = post.body;
 
-  final String id, text;
+  final String id;
+  @override
+  final String text;
   final int sender, revision;
   final int? peer;
-  final String? group, replyTo, linkId;
+  final String? group, replyTo;
+  @override
+  final String? linkId;
   final Timestamp? sentAt;
   final bool encrypted;
 

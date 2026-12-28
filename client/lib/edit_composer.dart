@@ -9,7 +9,7 @@ import 'secure_messages.dart';
 
 class EditComposer extends ConsumerStatefulWidget {
   const EditComposer(this.target, this.close, {super.key});
-  final EditTarget target;
+  final ComposerTarget target;
   final VoidCallback close;
 
   @override
@@ -70,10 +70,20 @@ class _EditComposerState extends ConsumerState<EditComposer> {
       error = null;
     });
     try {
-      final submit = ref.read(saveEditProvider);
-      final link = draft.url == null ? null : await draft.resolve();
-      if (!mounted) return;
-      await submit(widget.target, value, link);
+      switch (widget.target) {
+        case QueuedEdit(:final queue, :final job):
+          await queue.edit(
+            job,
+            value,
+            link: draft.url == null ? null : draft.content,
+            needsPreview: draft.loading && !draft.dismissed,
+          );
+        case EditTarget target:
+          final submit = ref.read(saveEditProvider);
+          final link = draft.url == null ? null : await draft.resolve();
+          if (!mounted) return;
+          await submit(target, value, link);
+      }
       if (mounted) widget.close();
     } catch (e) {
       if (!mounted) return;

@@ -111,7 +111,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   bool _sending = false;
   String? _sendFailure;
   String? _replyTo;
-  EditTarget? _edit;
+  ComposerTarget? _edit;
   final _focus = FocusNode();
 
   late final UnreadLedger _unread;
@@ -184,6 +184,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
 
   @override
   void dispose() {
+    _edit?.close();
     _lifecycle.dispose();
     _unread.hideConversation(widget.peer);
     _scroll.dispose();
@@ -344,6 +345,12 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                 entry.reply == null
                                     ? null
                                     : quote(entry.reply!),
+                                onEdit: _sending || _edit != null
+                                    ? null
+                                    : (target) => setState(() {
+                                        _sendFailure = null;
+                                        _edit = target;
+                                      }),
                                 key: ValueKey(entry.id),
                               );
                             }
@@ -442,7 +449,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                     child: Text(failure, style: TextStyle(color: colors.error)),
                   ),
                 if (_edit case final edit?)
-                  EditComposer(edit, () => setState(() => _edit = null))
+                  EditComposer(edit, () {
+                    edit.close();
+                    setState(() => _edit = null);
+                  })
                 else
                   MessageComposer(
                     attachment: AttachPhoto(peer: peer),

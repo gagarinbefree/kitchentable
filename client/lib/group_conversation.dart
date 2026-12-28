@@ -39,7 +39,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
   bool saving = false;
   String? failure;
   String? replyTo;
-  EditTarget? editing;
+  ComposerTarget? editing;
   final focus = FocusNode();
   String? marking;
   Timer? _readRetry;
@@ -64,6 +64,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
 
   @override
   void dispose() {
+    editing?.close();
     _readRetry?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     scroll.dispose();
@@ -273,6 +274,12 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                             builder: (_, scope, _) =>
                                                 quote(scope, job.reply!),
                                           ),
+                                    onEdit: saving || editing != null
+                                        ? null
+                                        : (target) => setState(() {
+                                            failure = null;
+                                            editing = target;
+                                          }),
                                     key: ValueKey(job.id),
                                   );
                                 }
@@ -384,7 +391,10 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                           ),
                         ),
                       if (editing case final edit?)
-                        EditComposer(edit, () => setState(() => editing = null))
+                        EditComposer(edit, () {
+                          edit.close();
+                          setState(() => editing = null);
+                        })
                       else
                         MessageComposer(
                           attachment: AttachPhoto(group: widget.session.id),
