@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 import 'chat.dart';
+import 'deferred.dart';
 import 'profiles.dart';
+import 'offline.dart';
 
 class MessageReactions extends ConsumerStatefulWidget {
   const MessageReactions({
@@ -32,6 +34,13 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     if (pending != null || widget.mine) return;
     setState(() => pending = vote);
     try {
+      if (ref.read(offlineProvider) != null &&
+          ref.read(directChatProvider).connection != Connection.online) {
+        await ref
+            .read(deferredProvider(widget.viewer).notifier)
+            .react(widget.id, vote, group: widget.group);
+        return;
+      }
       await ref
           .read(directTransportProvider)
           .react(widget.id, vote, group: widget.group);
@@ -53,7 +62,13 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     final appearance = ref.watch(appearanceProvider);
     final palette = appearance.current?.palette ?? SchemePalette.zxSpectrum;
     final colors = palette.reactionColors(light: appearance.isLight);
-    final current = pending ?? widget.votes[widget.viewer] ?? 0;
+    final local = ref.watch(offlineProvider) == null
+        ? null
+        : ref
+              .watch(deferredProvider(widget.viewer))
+              .lookup('vote', widget.id, widget.group);
+    final current =
+        pending ?? local?['vote'] as int? ?? widget.votes[widget.viewer] ?? 0;
     final people = <int, List<int>>{1: [], -1: []};
     people[current]?.add(widget.viewer);
     for (final entry in widget.votes.entries) {

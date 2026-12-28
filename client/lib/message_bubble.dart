@@ -110,6 +110,7 @@ class MessageBubble extends StatelessWidget {
     this.voiceSeconds,
     this.onDelete,
     this.onEdit,
+    this.queued = false,
     this.edited = false,
     this.reactions,
     this.onReply,
@@ -122,14 +123,13 @@ class MessageBubble extends StatelessWidget {
   final int? voiceSeconds;
   final Future<void> Function()? onDelete;
   final VoidCallback? onEdit;
+  final bool queued;
   final bool edited;
   final Widget? reactions;
   final VoidCallback? onReply;
   final Widget? quote;
 
   Future<void> confirmDeletion(BuildContext context) async {
-    final queued =
-        status == MessageStatus.sending || status == MessageStatus.failed;
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(

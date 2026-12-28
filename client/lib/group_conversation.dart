@@ -21,6 +21,8 @@ import 'room_transport.dart';
 import 'profiles.dart';
 import 'winter.dart';
 import 'chat.dart';
+import 'deferred.dart';
+import 'offline.dart';
 
 class GroupConversation extends ConsumerStatefulWidget {
   const GroupConversation(this.session, this.title, this.roster, {super.key});
@@ -35,7 +37,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     with WidgetsBindingObserver {
   late final text = chatDraft(ref);
   final scroll = ScrollController();
-  int limit = 40;
+  int limit = historyPageSize;
   bool saving = false;
   String? failure;
   String? replyTo;
@@ -115,7 +117,15 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         return;
       }
       try {
-        await ref.read(groupStoreProvider)?.markRead(widget.session, latest);
+        final store = ref.read(groupStoreProvider);
+        final owner = ref.read(directChatProvider).number;
+        if (store == null && owner != null) {
+          await ref
+              .read(deferredProvider(owner).notifier)
+              .groupRead(widget.session, latest);
+        } else {
+          await store?.markRead(widget.session, latest);
+        }
         if (mounted && marking == latest.id) _retrySeconds = 1;
       } on FirebaseException catch (error) {
         if (!mounted || marking != latest.id) return;
@@ -143,6 +153,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
 
   @override
   Widget build(BuildContext context) {
+    final online = ref.watch(
+      directChatProvider.select((s) => s.connection == Connection.online),
+    );
     final entries = ref.watch(groupEntriesProvider);
     final entry = entries.value
         ?.where((e) => e.session == widget.session)
@@ -171,7 +184,13 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
             groupHistoryProvider((session: widget.session, limit: limit)),
           )
         : null;
-    final posts = history?.value ?? const <GroupPost>[];
+    final changes = number == null
+        ? const <Json>[]
+        : ref.watch(deferredProvider(number));
+    final posts = (history?.value ?? const <GroupPost>[])
+        .map((post) => changes.applyPost(post, widget.session.id))
+        .whereType<GroupPost>()
+        .toList();
     final sources = {for (final post in posts) post.id: post};
     ReplyQuote quote(WidgetRef scope, String id) {
       var source = sources[id];
@@ -204,9 +223,10 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     return Scaffold(
       appBar: ConversationHeader(
         title: header.value?.title ?? widget.title,
+        subtitle: online ? 'На связи' : 'Идёт подключение...',
         icon: Icons.groups_outlined,
         actions: [
-          if (active)
+          if (active && online)
             IconButton(
               tooltip: 'Участники',
               icon: const Icon(Icons.group_outlined),
@@ -241,7 +261,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                               child: const Text('Повторить загрузку'),
                             ),
                           ),
-                          data: (posts) {
+                          data: (raw) {
                             if (posts.isEmpty && pending.isEmpty) {
                               return const Center(
                                 child: Text('Пока нет сообщений'),
@@ -254,10 +274,21 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                               timeAt: (i) => i < pending.length
                                   ? pending[i].time
                                   : posts[i - pending.length].sentAt?.toDate(),
-                              earlier: posts.length == limit
+                              earlier:
+                                  raw.length == limit &&
+                                      (online ||
+                                          (ref
+                                                      .watch(
+                                                        groupArchiveProvider,
+                                                      )
+                                                      .posts[widget.session]
+                                                      ?.length ??
+                                                  0) >
+                                              limit)
                                   ? TextButton(
-                                      onPressed: () =>
-                                          setState(() => limit += 40),
+                                      onPressed: () => setState(
+                                        () => limit += historyPageSize,
+                                      ),
                                       child: const Text('Ранние сообщения'),
                                     )
                                   : null,
@@ -304,11 +335,19 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                   );
                                 }
                                 final at = post.sentAt?.toDate().toLocal();
-                                final status = at == null
+                                final status =
+                                    at == null ||
+                                        changes.lookup(
+                                              'edit',
+                                              post.id,
+                                              widget.session.id,
+                                            ) !=
+                                            null
                                     ? MessageStatus.sending
                                     : MessageStatus.sent;
                                 return MessageBubble(
-                                  reactions: at != null &&
+                                  reactions:
+                                      at != null &&
                                           number != null &&
                                           (!mine || post.reactions.isNotEmpty)
                                       ? MessageReactions(
@@ -360,19 +399,29 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                         }
                                       : null,
                                   onDelete: mine && at != null
-                                      ? () => ref
-                                            .read(directChatProvider.notifier)
-                                            .deleteMessage(
-                                              post.id,
-                                              group: widget.session.id,
-                                            )
+                                      ? () => online
+                                            ? ref
+                                                  .read(
+                                                    directChatProvider.notifier,
+                                                  )
+                                                  .deleteMessage(
+                                                    post.id,
+                                                    group: widget.session.id,
+                                                  )
+                                            : ref
+                                                  .read(
+                                                    deferredProvider(number!)
+                                                        .notifier,
+                                                  )
+                                                  .delete(
+                                                    post.id,
+                                                    group: widget.session.id,
+                                                  )
                                       : null,
                                   time: at,
                                   author: author,
                                   mine: mine,
-                                  status: mine
-                                      ? status
-                                      : null,
+                                  status: mine ? status : null,
                                 );
                               },
                             );

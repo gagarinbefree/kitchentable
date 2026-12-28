@@ -204,11 +204,21 @@ class FirebaseDirect
       if (generation == _generation) onClose();
     }
 
+    // A listener can fall back to local snapshots without an error when the
+    // socket drops. Require a server snapshot before treating this as a drop.
+    var confirmed = false;
     _subscriptions.add(
       subscriber
           .collection('contacts')
-          .snapshots()
-          .listen(changed, onError: failed),
+          .snapshots(includeMetadataChanges: true)
+          .listen((snapshot) {
+            if (snapshot.metadata.isFromCache) {
+              if (confirmed && generation == _generation) onClose();
+              return;
+            }
+            confirmed = true;
+            changed(snapshot);
+          }, onError: failed),
     );
     _subscriptions.add(
       subscriber
@@ -229,7 +239,7 @@ class FirebaseDirect
   Stream<MessageRemovals> watchRemovals(int owner) => database
       .collection('subscribers/$owner/removals')
       .snapshots(includeMetadataChanges: true)
-      .where((s) => !s.metadata.isFromCache || s.docs.isNotEmpty)
+      .where((s) => !s.metadata.isFromCache)
       .map((snapshot) {
         final direct = <int>{};
         final edits = <int, int>{};
@@ -273,6 +283,9 @@ class FirebaseDirect
         )
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 204) {
+      if (const {400, 403, 404, 409, 422}.contains(response.statusCode)) {
+        throw const ChangeRejected();
+      }
       throw const FormatException('Reaction failed');
     }
   }
@@ -287,6 +300,9 @@ class FirebaseDirect
         )
         .timeout(const Duration(seconds: 30));
     if (response.statusCode != 204) {
+      if (const {400, 403, 404, 409, 422}.contains(response.statusCode)) {
+        throw const ChangeRejected();
+      }
       throw const FormatException('Message deletion failed');
     }
   }
@@ -351,15 +367,18 @@ class FirebaseDirect
 
   @override
   Stream<ReceiptProgress> watchReceipts(int owner, int peer) =>
-      _progress(owner, peer).snapshots().map((snapshot) {
-        final ids = {
-          for (final doc in snapshot.docs) doc.id: doc.data()['id'] as int,
-        };
-        return ReceiptProgress(
-          delivered: ids['delivered'] ?? 0,
-          read: ids['read'] ?? 0,
-        );
-      });
+      _progress(owner, peer)
+          .snapshots(includeMetadataChanges: true)
+          .where((s) => !s.metadata.isFromCache)
+          .map((snapshot) {
+            final ids = {
+              for (final doc in snapshot.docs) doc.id: doc.data()['id'] as int,
+            };
+            return ReceiptProgress(
+              delivered: ids['delivered'] ?? 0,
+              read: ids['read'] ?? 0,
+            );
+          });
 
   @override
   Future<void> acknowledge(Message message, ReceiptKind kind) async {

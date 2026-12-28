@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'deferred.dart';
+import 'offline.dart';
 import 'groups.dart';
 import 'group_conversation.dart';
 import 'menu_label.dart';
@@ -152,7 +154,11 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
 }
 
 Widget groupConversation(GroupSession session, String title) =>
-    GroupConversation(session, title, (_) => _GroupMembersPage(session.id, title));
+    GroupConversation(
+      session,
+      title,
+      (_) => _GroupMembersPage(session.id, title),
+    );
 
 class GroupTile extends ConsumerStatefulWidget {
   const GroupTile(this.entry, {required this.onOpen, super.key});
@@ -191,6 +197,7 @@ class _GroupTileState extends ConsumerState<GroupTile> {
   @override
   Widget build(BuildContext context) {
     final entry = widget.entry;
+    final offline = ref.watch(groupStoreProvider) == null;
     final title = ref.watch(groupDetailsProvider(entry.id));
     final inviter = entry.inviter;
     final names = ref.watch(displayNamesProvider);
@@ -212,7 +219,7 @@ class _GroupTileState extends ConsumerState<GroupTile> {
           : const EdgeInsetsDirectional.only(start: 16),
       leading: const Icon(Icons.groups_outlined),
       title: Text(label ?? 'Загрузка группы…'),
-      trailing: entry.session == null || label == null
+      trailing: offline || entry.session == null || label == null
           ? null
           : IconButton(
               tooltip: 'Участники группы $label',
@@ -236,13 +243,13 @@ class _GroupTileState extends ConsumerState<GroupTile> {
                   spacing: 8,
                   children: [
                     FilledButton(
-                      onPressed: _saving || label == null
+                      onPressed: offline || _saving || label == null
                           ? null
                           : () => _respond(true),
                       child: const Text('Принять'),
                     ),
                     TextButton(
-                      onPressed: _saving || label == null
+                      onPressed: offline || _saving || label == null
                           ? null
                           : () => _respond(false),
                       child: const Text('Отклонить'),
@@ -264,19 +271,27 @@ class _GroupPreview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final session = entry.session!;
+    final owner = ref.watch(directChatProvider.select((s) => s.number));
+    final changes = owner == null
+        ? const <Json>[]
+        : ref.watch(deferredProvider(owner));
     final post = ref
-        .watch(groupHistoryProvider((session: session, limit: 1)))
+        .watch(groupHistoryProvider((session: session, limit: historyPageSize)))
         .value
-        ?.firstOrNull;
+        ?.map((p) => changes.applyPost(p, session.id))
+        .whereType<GroupPost>()
+        .firstOrNull;
     if (post == null) return const SizedBox.shrink();
-    final number = ref.watch(directChatProvider.select((s) => s.number));
+    final number = owner;
     final author =
         ref.watch(displayNamesProvider)[post.sender == number
             ? null
             : post.sender] ??
         post.author;
     final at = post.sentAt;
-    final unread = at != null && !entry.hasRead(post)
+    final marker = changes.lookup('groupRead', session.id, session.id);
+    final unread =
+        at != null && !entry.hasRead(post) && marker?['post']['id'] != post.id
         ? ref
                   .watch(
                     groupUnreadProvider((
@@ -423,7 +438,10 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
             for (final n in contacts)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, n),
-                child: MenuLabel(Icons.person_outline, names[n] ?? 'Абонент $n'),
+                child: MenuLabel(
+                  Icons.person_outline,
+                  names[n] ?? 'Абонент $n',
+                ),
               ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx),
@@ -466,7 +484,10 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
               itemBuilder: (_) => const [
                 PopupMenuItem(
                   value: 'invite',
-                  child: MenuLabel(Icons.person_add_outlined, 'Пригласить абонента'),
+                  child: MenuLabel(
+                    Icons.person_add_outlined,
+                    'Пригласить абонента',
+                  ),
                 ),
                 PopupMenuItem(
                   value: 'rename',
@@ -507,11 +528,13 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                               pending ? Icons.schedule : Icons.person_outline,
                             ),
                             title: Text(label),
-                            subtitle: Text([
-                              if (label != 'Абонент ${person.key}')
-                                'Абонент ${person.key}',
-                              if (pending) 'Приглашение отправлено',
-                            ].join(' · ')),
+                            subtitle: Text(
+                              [
+                                if (label != 'Абонент ${person.key}')
+                                  'Абонент ${person.key}',
+                                if (pending) 'Приглашение отправлено',
+                              ].join(' · '),
+                            ),
                             trailing: owner && person.key != number
                                 ? IconButton(
                                     tooltip: pending

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'room_transport.dart';
 import 'firebase_transport.dart';
 import 'unread.dart';
+import 'offline.dart';
 import 'message_receipts.dart';
 
 final credentialProvider = Provider<String>(
@@ -20,9 +21,26 @@ final directChatProvider = NotifierProvider<DirectChat, ChatState>(
 
 final messageReceiptsProvider = StreamProvider.autoDispose
     .family<ReceiptProgress, int>((ref, peer) {
-      final owner = ref.watch(directChatProvider.select((s) => s.number));
+      final (owner, online) = ref.watch(
+        directChatProvider.select(
+          (s) => (s.number, s.connection == Connection.online),
+        ),
+      );
       if (owner == null) return const Stream.empty();
-      return ref.watch(directTransportProvider).watchReceipts(owner, peer);
+      final store = ref.watch(offlineProvider);
+      final key = 'delivery-$peer';
+      if (!online) {
+        final row = store?.extra[key] as List?;
+        return Stream.value(
+          ReceiptProgress(delivered: row?[0] ?? 0, read: row?[1] ?? 0),
+        );
+      }
+      return ref.watch(directTransportProvider).watchReceipts(owner, peer).map((
+        value,
+      ) {
+        store?.remember(owner, key, [value.delivered, value.read]);
+        return value;
+      });
     });
 
 enum Connection { connecting, online, offline, unconfigured, banned }
@@ -64,6 +82,10 @@ class DirectChat extends Notifier<ChatState> {
     if (_transport is FirebaseDirect && !FirebaseDirect.configured) {
       return const ChatState([], Connection.unconfigured);
     }
+    final archive = ref.watch(offlineProvider);
+    final cached = archive?.initial;
+    _lastFetched = cached?.messages.lastOrNull?.id ?? 0;
+    if (archive != null) listenSelf((_, next) => archive.capture(next));
     _retry = Timer(Duration.zero, _connect);
     ref.onDispose(() {
       _session++;
@@ -71,7 +93,7 @@ class DirectChat extends Notifier<ChatState> {
       _removals?.cancel();
       unawaited(_transport.close());
     });
-    return const ChatState([], Connection.connecting);
+    return cached ?? const ChatState([], Connection.connecting);
   }
 
   bool _current(int session) => ref.mounted && session == _session;
@@ -79,13 +101,16 @@ class DirectChat extends Notifier<ChatState> {
   Future<void> _connect() async {
     final session = ++_session;
     try {
-      await _transport.connect(
-        () => _refresh(session),
-        () => _disconnect(session),
-      );
+      await _transport
+          .connect(() => _refresh(session), () => _disconnect(session))
+          .timeout(const Duration(seconds: 45));
       if (!_current(session)) return;
       final number = await _transport.myNumber();
       if (!_current(session)) return;
+      if (state.number != null && state.number != number) {
+        _lastFetched = 0;
+        state = const ChatState([], Connection.connecting);
+      }
       state = ChatState(
         state.messages,
         state.connection,
@@ -94,9 +119,24 @@ class DirectChat extends Notifier<ChatState> {
         state.groupNames,
         state.removals,
       );
-      _removals = _transport.watchRemovals(number).listen((changes) {
-        if (_current(session)) _applyRemovals(changes);
-      }, onError: (Object _) => _disconnect(session));
+      final initialChanges = Completer<void>();
+      _removals = _transport
+          .watchRemovals(number)
+          .listen(
+            (changes) {
+              if (_current(session)) _applyRemovals(changes);
+              if (!initialChanges.isCompleted) initialChanges.complete();
+            },
+            onError: (Object _) {
+              _disconnect(session);
+              if (!initialChanges.isCompleted) initialChanges.complete();
+            },
+          );
+      // Reconcile deletions and permissions before replaying local operations.
+      if (_transport is FirebaseDirect) {
+        await initialChanges.future.timeout(const Duration(seconds: 20));
+        if (!_current(session)) return;
+      }
       _ready = true;
       await _refresh(session);
     } on SubscriberBanned {
@@ -149,9 +189,13 @@ class DirectChat extends Notifier<ChatState> {
     try {
       do {
         _dirty = false;
-        final page = await _transport.history(_lastFetched);
+        final page = await _transport
+            .history(_lastFetched)
+            .timeout(const Duration(seconds: 25));
         if (!_current(session)) return;
-        final directory = await _transport.contacts();
+        final directory = await _transport.contacts().timeout(
+          const Duration(seconds: 20),
+        );
         final contacts = directory.peers;
         if (!_current(session)) return;
         if (page.isNotEmpty) _lastFetched = page.last.id;
@@ -169,7 +213,7 @@ class DirectChat extends Notifier<ChatState> {
           }
           state = ChatState(
             [...state.messages, ...page.where((m) => !removed.contains(m.id))],
-            Connection.online,
+            state.connection,
             state.number,
             contacts,
             directory.groupNames,
@@ -181,6 +225,16 @@ class DirectChat extends Notifier<ChatState> {
         } else {
           if (state.removals.edits.isNotEmpty) await _syncEdits(session);
           if (!_current(session)) return;
+          if (state.connection != Connection.online) {
+            state = ChatState(
+              state.messages,
+              Connection.online,
+              state.number,
+              state.contacts,
+              state.groupNames,
+              state.removals,
+            );
+          }
           ref
               .read(unreadProvider)
               .receive(state.messages, state.number!, contacts.toSet());
@@ -200,7 +254,9 @@ class DirectChat extends Notifier<ChatState> {
     final updates = <int, Message>{};
     for (final m in state.messages) {
       if ((changes[m.id] ?? 0) <= m.revision) continue;
-      final fresh = await _transport.reread(m.messageKey);
+      final fresh = await _transport
+          .reread(m.messageKey)
+          .timeout(const Duration(seconds: 20));
       if (!_current(session)) return;
       if (fresh != null && fresh.id == m.id && fresh.revision > m.revision) {
         updates[m.id] = fresh;

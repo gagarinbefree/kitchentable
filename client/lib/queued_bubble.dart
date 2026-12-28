@@ -25,6 +25,7 @@ class QueuedBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final error = job.failure;
     return MessageBubble(
+      queued: true,
       author: author,
       mine: true,
       text: job.body,

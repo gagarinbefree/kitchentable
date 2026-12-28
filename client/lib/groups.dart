@@ -8,6 +8,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'chat.dart';
+import 'offline.dart';
 import 'outbox.dart';
 import 'chat_file.dart';
 import 'firebase_transport.dart';
@@ -61,39 +62,45 @@ typedef GroupPost = ({
 });
 typedef GroupHistory = ({GroupSession session, int limit});
 
-// Keep only this account's latest snapshots during a transient disconnect.
-class _GroupCache {
-  List<GroupEntry> entries = const [];
-  final details = <String, GroupDetails?>{};
-  final history = <GroupHistory, List<GroupPost>>{};
-}
-
-final _groupCache = Provider((ref) {
-  ref.watch(directChatProvider.select((s) => s.number));
-  return _GroupCache();
+final groupArchiveProvider = Provider((ref) {
+  final owner = ref.watch(directChatProvider.select((s) => s.number));
+  final local = ref.watch(offlineProvider);
+  return owner == null || local == null
+      ? GroupArchive(() {})
+      : local.groups(owner);
 });
+
+AsyncValue<List<GroupPost>> _firstPage(Ref ref, GroupSession session) =>
+    ref.watch(groupHistoryProvider((session: session, limit: historyPageSize)));
 
 final groupHistoryProvider = StreamProvider.autoDispose
     .family<List<GroupPost>, GroupHistory>((ref, request) {
-      final cache = ref.watch(_groupCache);
-      final store = ref.watch(groupStoreProvider);
-      if (store == null) {
-        return Stream.value(cache.history[request] ?? const []);
+      if (request.limit == 1) {
+        final full = _firstPage(ref, request.session);
+        if (full.hasError) return Stream.error(full.error!, full.stackTrace);
+        return Stream.value(full.value?.take(1).toList() ?? []);
       }
-      return store.history(request.session, request.limit).map((page) {
-        if (request.limit > 1) {
-          cache.history.removeWhere(
-            (key, _) => key.session == request.session && key.limit > 1,
-          );
-        }
-        cache.history[request] = page;
+      final cache = ref.watch(groupArchiveProvider);
+      final store = ref.watch(groupStoreProvider);
+      final session = request.session;
+      final cached = cache.posts[session] ?? const <GroupPost>[];
+      if (store == null) {
+        return Stream.value(cached.take(request.limit).toList());
+      }
+      // Reconcile previously downloaded pages when reconnecting. A removed
+      // post may have been outside the first page when the device went offline.
+      final fetched = cached.length > request.limit
+          ? cached.length
+          : request.limit;
+      return store.history(session, fetched).map((page) {
+        cache.update(session, page, fetched);
         final number = ref.read(directChatProvider).number;
         if (number != null) {
           ref
               .read(outboxProvider(number).notifier)
-              .receivedGroup(request.session.id, page);
+              .receivedGroup(session.id, page);
         }
-        return page;
+        return page.take(request.limit).toList();
       });
     });
 
@@ -102,7 +109,13 @@ final groupSourceProvider = StreamProvider.autoDispose
     .family<GroupPost?, ({GroupSession session, String id})>(
       (ref, request) =>
           ref.watch(groupStoreProvider)?.source(request.session, request.id) ??
-          Stream.value(null),
+          Stream.value(
+            ref
+                .watch(groupArchiveProvider)
+                .posts[request.session]
+                ?.where((p) => p.id == request.id)
+                .firstOrNull,
+          ),
     );
 
 typedef UnreadRange = ({
@@ -117,7 +130,17 @@ final groupUnreadProvider = FutureProvider.autoDispose.family<int, UnreadRange>(
     ref.watch(
       directChatProvider.select((s) => s.removals.groups[range.session.id]),
     );
-    return ref.watch(groupStoreProvider)?.unread(range) ?? Future.value(0);
+    final cache = ref.watch(groupArchiveProvider);
+    final id = range.session.id;
+    final store = ref.watch(groupStoreProvider);
+    if (store == null) return cache.unread[id] ?? 0;
+    return store.unread(range).then((total) {
+      if (ref.mounted) {
+        cache.unread[id] = total;
+        cache.changed();
+      }
+      return total;
+    });
   },
 );
 
@@ -163,28 +186,26 @@ final groupStoreProvider = Provider<GroupStore?>((ref) {
 final groupEntriesProvider = StreamProvider.autoDispose<List<GroupEntry>>((
   ref,
 ) {
-  final cache = ref.watch(_groupCache);
+  final cache = ref.watch(groupArchiveProvider);
   final store = ref.watch(groupStoreProvider);
   if (store == null) return Stream.value(cache.entries);
   return store.entries().map((entries) {
-    final active = entries.map((entry) => entry.session).toSet();
-    cache.history.removeWhere(
-      (request, _) => !active.contains(request.session),
-    );
-    cache.details.removeWhere(
-      (id, _) => !entries.any((entry) => entry.id == id),
-    );
-    return cache.entries = entries;
+    cache.retain(entries);
+    return entries;
   });
 });
 typedef GroupDetails = ({String title, int owner});
 final groupDetailsProvider = StreamProvider.autoDispose
     .family<GroupDetails?, String>((ref, id) {
-      final cache = ref.watch(_groupCache);
+      final cache = ref.watch(groupArchiveProvider);
       final store = ref.watch(groupStoreProvider);
       return store == null
           ? Stream.value(cache.details[id])
-          : store.details(id).map((value) => cache.details[id] = value);
+          : store.details(id).map((value) {
+              cache.details[id] = value;
+              cache.changed();
+              return value;
+            });
     });
 final groupRosterProvider = StreamProvider.autoDispose
     .family<Map<int, String?>, ({String id, bool owner})>(
@@ -208,7 +229,7 @@ class FirebaseGroups implements GroupStore {
       .collectionGroup('groupMembers')
       .where('number', isEqualTo: number)
       .snapshots(includeMetadataChanges: true)
-      .where((s) => !s.metadata.hasPendingWrites)
+      .where((s) => !s.metadata.isFromCache && !s.metadata.hasPendingWrites)
       .map((s) {
         final entries = [
           for (final d in s.docs)
@@ -249,15 +270,19 @@ class FirebaseGroups implements GroupStore {
   }
 
   @override
-  Stream<GroupDetails?> details(String id) => _groups.doc(id).snapshots().map((
-    s,
-  ) {
-    final data = s.data();
-    if (data == null || data['deleting'] == true || data['deleted'] == true) {
-      return null;
-    }
-    return (title: data['title'] as String, owner: data['owner'] as int);
-  });
+  Stream<GroupDetails?> details(String id) => _groups
+      .doc(id)
+      .snapshots(includeMetadataChanges: true)
+      .where((s) => !s.metadata.isFromCache)
+      .map((s) {
+        final data = s.data();
+        if (data == null ||
+            data['deleting'] == true ||
+            data['deleted'] == true) {
+          return null;
+        }
+        return (title: data['title'] as String, owner: data['owner'] as int);
+      });
   @override
   Stream<Map<int, String?>> roster(String id, {required bool owner}) {
     final members = _groups.doc(id).collection('groupMembers');
@@ -354,7 +379,8 @@ class FirebaseGroups implements GroupStore {
           int.parse(entry.key as String): entry.value as int,
       },
       revision: data['revision'] as int? ?? 0,
-      encrypted: data.containsKey('cipher') ||
+      encrypted:
+          data.containsKey('cipher') ||
           (data['linkId'] != null && data['linkEncrypted'] != false),
       sentAt: data['sentAt'] as Timestamp?,
     );

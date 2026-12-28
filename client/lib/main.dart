@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat.dart';
+import 'deferred.dart';
+import 'offline.dart';
 import 'client_platform.dart';
 import 'firebase_transport.dart';
 import 'chat_history_list.dart';
@@ -22,6 +24,7 @@ import 'secure_messages.dart';
 import 'message_bubble.dart';
 import 'photo_widgets.dart';
 import 'photo_transfer.dart';
+import 'photo_storage.dart';
 import 'outbox.dart';
 import 'queued_bubble.dart';
 import 'message_composer.dart';
@@ -44,9 +47,13 @@ Future<void> main() async {
   final names = await readProfileNames(profilePrefs, qrNames: qrNames);
   final order = await readInboxOrder(profilePrefs);
   final unread = await loadUnread(prefs);
+  final disk = PhotoStorage();
+  final offline = await OfflineStore.open(disk, credential);
   runApp(
     ProviderScope(
       overrides: [
+        offlineProvider.overrideWithValue(offline),
+        photoStorageProvider.overrideWithValue(disk),
         outboxDiskProvider.overrideWith(
           (ref) => ref.watch(photoStorageProvider),
         ),
@@ -108,6 +115,7 @@ class ChatPage extends ConsumerStatefulWidget {
 
 class _ChatPageState extends ConsumerState<ChatPage> {
   late final _draft = chatDraft(ref);
+  int _limit = historyPageSize;
   bool _sending = false;
   String? _sendFailure;
   String? _replyTo;
@@ -147,7 +155,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         }
       }
       if (latest != null) {
-        ref.read(directChatProvider.notifier).markRead(latest);
+        final chat = ref.read(directChatProvider);
+        if (chat.number != null && chat.connection != Connection.online) {
+          ref
+              .read(deferredProvider(chat.number!).notifier)
+              .read(latest)
+              .catchError((Object _) {});
+        } else {
+          ref.read(directChatProvider.notifier).markRead(latest);
+        }
       }
     });
   }
@@ -224,8 +240,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
     final owner = chat.number;
+    final changes = owner == null
+        ? const <Json>[]
+        : ref.watch(deferredProvider(owner));
+    final messages = chat.messages
+        .map(changes.applyDirect)
+        .whereType<Message>();
     final sources = {
-      for (final m in chat.messages)
+      for (final m in messages)
         if (m.review == null &&
             ((m.sender == peer && m.recipient == owner) ||
                 (m.sender == owner && m.recipient == peer)))
@@ -262,7 +284,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     ];
     final entries =
         <ChatEntry>[
-          ...chat.messages.where(
+          ...messages.where(
             (row) => row.sender == peer || row.recipient == peer,
           ),
           if (owner != null)
@@ -283,10 +305,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final colors = Theme.of(context).colorScheme;
     final status = switch (chat.connection) {
       Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
-      Connection.connecting => 'Подключение…',
+      Connection.connecting || Connection.offline => 'Идёт подключение...',
       Connection.online => 'На связи',
       Connection.banned => 'Доступ заблокирован администратором',
-      Connection.offline => 'Соединение потеряно · повторяем',
     };
     return Scaffold(
       appBar: ConversationHeader(
@@ -330,7 +351,20 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       : ChatHistoryList(
                           key: _listKey,
                           controller: _scroll,
-                          itemCount: entries.length,
+                          itemCount: entries.length.clamp(
+                            0,
+                            _limit + entries.whereType<QueuedMessage>().length,
+                          ),
+                          earlier:
+                              entries.length >
+                                  _limit +
+                                      entries.whereType<QueuedMessage>().length
+                              ? TextButton(
+                                  onPressed: () =>
+                                      setState(() => _limit += historyPageSize),
+                                  child: const Text('Ранние сообщения'),
+                                )
+                              : null,
                           timeAt: (i) => entries[entries.length - 1 - i].time,
                           itemBuilder: (context, index) {
                             final entry = entries[entries.length - 1 - index];
@@ -382,7 +416,15 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                       votes: {message.recipient: ?vote},
                                     )
                                   : null,
-                              status: mine ? progress.status(message.id) : null,
+                              status: mine
+                                  ? changes.lookup(
+                                              'edit',
+                                              message.messageKey,
+                                            ) !=
+                                            null
+                                        ? MessageStatus.sending
+                                        : progress.status(message.id)
+                                  : null,
                               photoId: message.photoId,
                               file: message.file,
                               linkId: message.linkId,
@@ -419,9 +461,18 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                                     }
                                   : null,
                               onDelete: mine && message.id > 0
-                                  ? () => ref
-                                        .read(directChatProvider.notifier)
-                                        .deleteMessage(message.id.toString())
+                                  ? () => chat.connection == Connection.online
+                                        ? ref
+                                              .read(directChatProvider.notifier)
+                                              .deleteMessage(
+                                                message.id.toString(),
+                                              )
+                                        : ref
+                                              .read(
+                                                deferredProvider(owner!)
+                                                    .notifier,
+                                              )
+                                              .delete(message.id.toString())
                                   : null,
                               text: message.text,
                               time: message.time,

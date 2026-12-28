@@ -4,12 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'deferred.dart';
+import 'offline.dart';
 import 'client_platform.dart';
 import 'link_widgets.dart' show openSite;
 import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
-import 'room_transport.dart' show administratorNumber;
+import 'room_transport.dart' show administratorNumber, Message;
 import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
@@ -229,6 +231,15 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       _video.hangUp();
       Navigator.of(context).popUntil((route) => route.isFirst);
     });
+    ref.listen(deferredFailureProvider, (_, _) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Не удалось применить отложенное изменение. Проверьте сообщение.',
+          ),
+        ),
+      );
+    });
     final inbox = ref.watch(directChatProvider);
     if (inbox.number case final owner?) {
       ref.watch(outboxProvider(owner).notifier);
@@ -283,8 +294,21 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final unread = ref.watch(unreadProvider);
     final memberships = ref.watch(groupEntriesProvider);
     final groups = memberships.value ?? const <GroupEntry>[];
+    // Keep the first page even for groups below the visible part of the list.
+    for (final entry in groups) {
+      ref.watch(groupDetailsProvider(entry.id));
+      if (entry.session case final session?) {
+        ref.watch(
+          groupHistoryProvider((session: session, limit: historyPageSize)),
+        );
+      }
+    }
     final previews = <int, String>{};
-    for (final message in inbox.messages) {
+    final changes = inbox.number == null
+        ? const <Json>[]
+        : ref.watch(deferredProvider(inbox.number!));
+    for (final message
+        in inbox.messages.map(changes.applyDirect).whereType<Message>()) {
       final peer = message.sender == inbox.number
           ? message.recipient
           : message.sender;
@@ -399,10 +423,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 Connection.unconfigured when isWindowsDesktop => 'Для этой сборки Windows не настроено подключение к Firebase.',
                 Connection.unconfigured =>
                   'Веб-приложение ещё не подключено к серверу',
-                Connection.connecting => 'Подключение…',
+                Connection.connecting ||
+                Connection.offline => 'Идёт подключение...',
                 Connection.online => 'На связи',
                 Connection.banned => 'Доступ заблокирован администратором',
-                Connection.offline => 'Соединение потеряно · повторяем',
               }, style: Theme.of(context).textTheme.bodySmall),
               if (!short) const SizedBox(height: 16),
               if (isWindowsDesktop &&

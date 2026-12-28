@@ -5,6 +5,10 @@ import 'chat_file.dart';
 const administratorNumber = 100001;
 const initialAdministratorName = 'Юра Админ';
 
+class ChangeRejected implements Exception {
+  const ChangeRejected();
+}
+
 class SubscriberBanned implements Exception {
   const SubscriberBanned();
 }

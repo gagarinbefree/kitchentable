@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'chat.dart';
+import 'offline.dart';
 import 'firebase_transport.dart';
 import 'room_transport.dart';
 
@@ -66,6 +67,21 @@ final callHistoryProvider = StreamProvider.autoDispose
     .family<List<CallEntry>, CallDirection>((ref, direction) {
       final transport = ref.watch(directTransportProvider);
       if (transport is! FirebaseDirect) return Stream.value([]);
+      final archive = ref.watch(offlineProvider);
+      final key = 'calls-${direction.peer}-${direction.outgoing}';
+      if (ref.watch(directChatProvider.select((s) => s.connection)) !=
+          Connection.online) {
+        final saved = archive?.extra[key] as List? ?? [];
+        return Stream.value([
+          for (final row in saved)
+            CallEntry(
+              DateTime.fromMillisecondsSinceEpoch(row[0]),
+              direction.outgoing,
+              row[1],
+              voice: row[2],
+            ),
+        ]);
+      }
       final calls = FirebaseFirestore.instance
           .collection('calls')
           .where(
@@ -83,6 +99,7 @@ final callHistoryProvider = StreamProvider.autoDispose
             .snapshots(includeMetadataChanges: true)
             .listen(
               (snapshot) {
+                if (snapshot.metadata.isFromCache) return;
                 // Pending server timestamps can be null until Firestore acknowledges the write.
                 final records = snapshot.docs
                     .where((doc) => !doc.metadata.hasPendingWrites)
@@ -111,6 +128,10 @@ final callHistoryProvider = StreamProvider.autoDispose
                       }
                     }
                   }
+                  archive?.remember(direction.owner, key, [
+                    for (final e in entries)
+                      [e.time.millisecondsSinceEpoch, e.result, e.voice],
+                  ]);
                   controller.add(entries);
                   if (earliest != null) {
                     expiry = Timer(earliest.difference(now), publish);

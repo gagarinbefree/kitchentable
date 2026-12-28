@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'chat.dart';
+import 'deferred.dart';
+import 'offline.dart';
 import 'link_draft.dart';
 import 'message_composer.dart';
 import 'message_edit.dart';
@@ -79,6 +82,13 @@ class _EditComposerState extends ConsumerState<EditComposer> {
             needsPreview: draft.loading && !draft.dismissed,
           );
         case EditTarget target:
+          if (ref.read(offlineProvider) != null &&
+              ref.read(directChatProvider).connection != Connection.online) {
+            await ref
+                .read(deferredProvider(target.sender).notifier)
+                .edit(target, value, draft.url == null ? null : draft.content);
+            break;
+          }
           final submit = ref.read(saveEditProvider);
           final link = draft.url == null ? null : await draft.resolve();
           if (!mounted) return;

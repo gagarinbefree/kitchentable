@@ -1,15 +1,45 @@
-const offlineCache = 'kitchentable-offline-photos-v1';
+// CI injects the asset paths and a digest of the complete release.
+const release = /*BUILD*/null;
+const prefix = 'kitchentable-shell-';
+const cacheName = prefix + release?.id;
+const files = new Set(release?.paths ?? []);
+
 self.addEventListener('install', event => event.waitUntil((async () => {
-  const cache = await caches.open(offlineCache);
-  await cache.add(new URL('offline-photos.html', self.registration.scope));
+  if (release) {
+    const cache = await caches.open(cacheName);
+    // addAll commits atomically. Never activate a partially cached update.
+    await cache.addAll(release.paths.map(path =>
+      new Request(new URL(path, self.registration.scope), {cache: 'reload'})));
+  }
   await self.skipWaiting();
 })()));
+
 self.addEventListener('fetch', event => {
-  if (event.request.mode !== 'navigate' || !event.request.url.startsWith(self.registration.scope)) return;
-  event.respondWith(fetch(event.request).catch(async () =>
-    (await caches.open(offlineCache)).match(new URL('offline-photos.html', self.registration.scope))));
+  const request = event.request;
+  if (!release || request.method !== 'GET' || !request.url.startsWith(self.registration.scope)) return;
+  const url = new URL(request.url);
+  const scope = new URL(self.registration.scope);
+  let path = url.pathname.slice(scope.pathname.length);
+  if (!path && request.mode === 'navigate') path = 'index.html';
+  // OAuth, updates, APIs and third-party requests never enter this cache.
+  if (!files.has(path)) return;
+  event.respondWith((async () => {
+    const cache = await caches.open(cacheName);
+    return await cache.match(new URL(path, scope).href) ?? fetch(request);
+  })());
 });
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
+
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  if (release) {
+    for (const key of await caches.keys()) {
+      if ((key.startsWith(prefix) && key !== cacheName) || key === 'kitchentable-offline-photos-v1') {
+        await caches.delete(key);
+      }
+    }
+  }
+  await self.clients.claim();
+})()));
+
 async function appWindows() {
   const scope = new URL(self.registration.scope);
   const clients = await self.clients.matchAll({type: 'window', includeUncontrolled: true});

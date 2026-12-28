@@ -2,7 +2,7 @@
   const scope = new URL('./', document.baseURI);
   const ios = /iPhone|iPod|iPad/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  // Offline photos also work for installations that have never enabled push.
+  // Offline chats also work for installations that have never enabled push.
   if (isSecureContext && navigator.serviceWorker) {
     registration().catch(() => {});
   }
@@ -15,7 +15,7 @@
 
   async function registration() {
     const url = new URL('call-worker.js?v=3', scope);
-    const reg = await navigator.serviceWorker.register(url, {scope: scope.href});
+    const reg = await navigator.serviceWorker.register(url, {scope: scope.href, updateViaCache: 'none'});
     if (reg.active?.scriptURL !== url.href) {
       const worker = reg.installing || reg.waiting;
       if (!worker) throw new Error('Worker unavailable');

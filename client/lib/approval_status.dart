@@ -10,7 +10,11 @@ import 'profiles.dart';
 import 'room_transport.dart';
 
 final currentApprovalProvider = StreamProvider<ContactApproval?>((ref) {
-  final owner = ref.watch(directChatProvider.select((s) => s.number));
+  final owner = ref.watch(
+    directChatProvider.select(
+      (s) => s.connection == Connection.online ? s.number : null,
+    ),
+  );
   if (owner == null) return Stream.value(null);
   final transport = ref.watch(directTransportProvider);
   final prefs = ref.watch(profilePreferencesProvider);

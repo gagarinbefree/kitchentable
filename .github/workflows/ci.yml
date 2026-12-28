@@ -64,7 +64,7 @@ jobs:
         with: {distribution: temurin, java-version: '21', cache: gradle}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with: {flutter-version: '3.50.1', channel: stable, cache: true}
-      - run: node --test client/test/web_push.test.mjs client/test/web_startup.test.mjs
+      - run: node --test client/test/web_push.test.mjs client/test/web_startup.test.mjs client/test/offline_web.test.mjs
       - name: Analyze and test Flutter
         working-directory: client
         run: |
@@ -97,6 +97,7 @@ jobs:
             --base-href=/kitchentable/ --build-name="${{ needs.version.outputs.name }}" --build-number="${{ needs.version.outputs.web_code }}" \
             --dart-define=KT_WEB_PUSH_KEY="$WEB_PUSH_KEY" --dart-define-from-file="$config" --dart-define=CHAT_SERVER=https://gagarinbefree.clodocd.com:9443
           test -f "build/web/$startup_font"
+          node tool/offline_web.mjs
           # Only public values already bundled into the PWA.
           jq -e '{apiKey:.KT_FIREBASE_API_KEY, appId:.KT_FIREBASE_APP, projectId:.KT_FIREBASE_PROJECT, messagingSenderId:.KT_FIREBASE_SENDER, siteKey:.KT_WEB_APPCHECK_SITE_KEY}' "$config" > build/web/desktop-config.json
           test -s build/web/desktop-check.html && test -s build/web/desktop-check.js

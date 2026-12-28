@@ -35,6 +35,20 @@ class QueuedEdit extends ComposerTarget {
 }
 
 class EditTarget extends ComposerTarget {
+  EditTarget.restore(Map<String, dynamic> data)
+    : id = data['id'],
+      peer = data['peer'],
+      group = data['group'],
+      sender = data['owner'],
+      revision = data['revision'],
+      encrypted = data['encrypted'],
+      replyTo = data['reply'],
+      sentAt = data['seconds'] == null
+          ? null
+          : Timestamp(data['seconds'], data['nanos']),
+      text = data['text'],
+      linkId = null;
+
   EditTarget.direct(Message message)
     : id = message.messageKey,
       peer = message.recipient,
