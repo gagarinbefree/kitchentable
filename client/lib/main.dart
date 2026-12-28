@@ -8,6 +8,7 @@ import 'client_platform.dart';
 import 'firebase_transport.dart';
 import 'chat_history_list.dart';
 import 'contact_review_card.dart';
+import 'conversation_header.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'device_setup.dart';
@@ -224,7 +225,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   @override
   Widget build(BuildContext context) {
     final peer = widget.peer;
-    final narrow = MediaQuery.sizeOf(context).width < 320;
     final names = ref.watch(displayNamesProvider);
     final peerName = names[peer] ?? 'Абонент $peer';
     final chat = ref.watch(directChatProvider);
@@ -288,6 +288,27 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       Connection.offline => 'Соединение потеряно · повторяем',
     };
     return Scaffold(
+      appBar: ConversationHeader(
+        title: peerName,
+        subtitle: status,
+        icon: Icons.forum_outlined,
+        actions: [
+          IconButton(
+            tooltip: 'Голосовой звонок',
+            icon: const Icon(Icons.call_outlined),
+            onPressed: chat.connection == Connection.online
+                ? () => ref.read(videoProvider).dial(peer, voice: true)
+                : null,
+          ),
+          IconButton(
+            tooltip: 'Видеозвонок',
+            icon: const Icon(Icons.videocam_outlined),
+            onPressed: chat.connection == Connection.online
+                ? () => ref.read(videoProvider).dial(peer)
+                : null,
+          ),
+        ],
+      ),
       body: SeasonalBody(
         child: Center(
           child: ConstrainedBox(
@@ -296,64 +317,6 @@ class _ChatPageState extends ConsumerState<ChatPage> {
             ),
             child: Column(
               children: [
-                Padding(
-                  padding: narrow
-                      ? EdgeInsets.zero
-                      : const EdgeInsets.fromLTRB(20, 16, 20, 12),
-                  child: Row(
-                    children: [
-                      if (Navigator.of(context).canPop()) const BackButton(),
-                      if (!narrow) ...[
-                        CircleAvatar(
-                          backgroundColor: colors.primaryContainer,
-                          child: Icon(
-                            Icons.forum_outlined,
-                            color: colors.onPrimaryContainer,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              peerName,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: narrow
-                                  ? Theme.of(context).textTheme.titleSmall
-                                  : Theme.of(context).textTheme.titleLarge,
-                            ),
-                            Text(
-                              status,
-                              maxLines: narrow ? 1 : null,
-                              overflow: narrow ? TextOverflow.ellipsis : null,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Голосовой звонок',
-                        icon: const Icon(Icons.call_outlined),
-                        onPressed: chat.connection == Connection.online
-                            ? () => ref
-                                  .read(videoProvider)
-                                  .dial(peer, voice: true)
-                            : null,
-                      ),
-                      IconButton(
-                        tooltip: 'Видеозвонок',
-                        icon: const Icon(Icons.videocam_outlined),
-                        onPressed: chat.connection == Connection.online
-                            ? () => ref.read(videoProvider).dial(peer)
-                            : null,
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
                 Expanded(
                   child: entries.isEmpty
                       ? Center(

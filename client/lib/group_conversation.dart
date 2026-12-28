@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
 import 'chat_history_list.dart';
+import 'conversation_header.dart';
 import 'link_draft.dart';
 import 'edit_composer.dart';
 import 'message_edit.dart';
@@ -201,8 +202,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
 
     final draftQuote = replyTo == null || !active ? null : quote(ref, replyTo!);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(header.value?.title ?? widget.title),
+      appBar: ConversationHeader(
+        title: header.value?.title ?? widget.title,
+        icon: Icons.groups_outlined,
         actions: [
           if (active)
             IconButton(

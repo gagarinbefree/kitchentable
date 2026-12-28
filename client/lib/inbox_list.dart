@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,10 +73,22 @@ class _InboxListState extends ConsumerState<InboxList> {
       onReorderItem: (from, to) => _move(visible, from, to),
       itemBuilder: (context, index) {
         final id = visible[index];
-        return ReorderableDelayedDragStartListener(
+        return Listener(
           key: ValueKey(id),
-          index: index,
-          enabled: visible.length > 1,
+          onPointerDown: (event) {
+            if (visible.length < 2 || event.buttons != kPrimaryButton) return;
+            // Choose per pointer so Windows touchscreens can still scroll.
+            final MultiDragGestureRecognizer recognizer =
+                event.kind == PointerDeviceKind.mouse
+                ? ImmediateMultiDragGestureRecognizer()
+                : DelayedMultiDragGestureRecognizer();
+            SliverReorderableList.of(context).startItemDragReorder(
+              index: index,
+              event: event,
+              recognizer: recognizer
+                ..gestureSettings = MediaQuery.gestureSettingsOf(context),
+            );
+          },
           child: widget.itemBuilder(context, indices[id]!),
         );
       },

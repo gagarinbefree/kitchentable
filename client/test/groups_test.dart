@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
@@ -234,7 +236,31 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('long press mixes chats and groups and persists their order', (
+  testWidgets('group and direct headers align at the left edge', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    for (final width in [360.0, 1100.0]) {
+      await tester.binding.setSurfaceSize(Size(width, 740));
+      final groups = MemoryGroups();
+      addTearDown(groups.changed.close);
+      await groups.create('g', 'Кухня', [100002], 'Я');
+      await open(tester, groups);
+      await tester.tap(find.text('Миша'));
+      await tester.pumpAndSettle();
+      final back = tester.getCenter(find.byType(BackButton));
+      final icon = tester.getCenter(find.byIcon(Icons.forum_outlined));
+      expect(back.dx, kMinInteractiveDimension / 2);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Кухня'));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.byType(BackButton)), back);
+      expect(tester.getCenter(find.byIcon(Icons.groups_outlined)), icon);
+      expect(find.byTooltip('Участники'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
+  testWidgets('mouse drag or touch hold mixes chats and groups and persists their order', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(360, 740));
@@ -263,8 +289,12 @@ void main() {
       final delta = start.top < end.top
           ? end.bottom - start.bottom
           : end.top - start.top;
-      final gesture = await tester.startGesture(start.center);
-      await tester.pump(const Duration(milliseconds: 650));
+      final mouse = defaultTargetPlatform == TargetPlatform.windows;
+      final gesture = await tester.startGesture(
+        start.center,
+        kind: mouse ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+      );
+      if (!mouse) await tester.pump(const Duration(milliseconds: 650));
       for (var step = 0; step < 12; step++) {
         await gesture.moveBy(Offset(0, delta / 12));
         await tester.pump(const Duration(milliseconds: 16));
@@ -295,7 +325,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byTooltip('Видеозвонок'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
-  });
+  }, variant: const TargetPlatformVariant({
+    TargetPlatform.android,
+    TargetPlatform.windows,
+  }));
 
   testWidgets('inbox menus align with the profile on a phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
