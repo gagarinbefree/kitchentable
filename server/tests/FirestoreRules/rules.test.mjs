@@ -324,6 +324,22 @@ test('scanning clients cannot create a contact or approve their own request', as
   await assertFails(getDoc(doc(client(c), 'approvalMail/' + digest)));
 });
 
+test('only the server publishes review cards, only the admin inbox can read them', async () => {
+  const card = {kind:'contactApproval',approvalId:digest,target:c,status:'pending'};
+  await assertFails(sendOnce(client(b), b, a, {mirrorOverride:card}));
+  const path = messagePath(a, 42);
+  await environment.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path),
+    {...card,id:42,sender:b,recipient:a,body:'request',sentAt:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(client(a),path)));
+  for (const n of [a,b,c]) {
+    const db = client(n);
+    if (n !== a) await assertFails(getDoc(doc(db,path)));
+    await assertFails(updateDoc(doc(db,path),{status:'approved'}));
+    await assertFails(setDoc(doc(db,'contactApprovals/'+digest),{status:'approved'}));
+    await assertFails(getDoc(doc(db,'contactApprovals/'+digest)));
+  }
+});
+
 test('an accepted QR cannot be reused to restore a privately hidden contact', async () => {
   await makeInvite(client(a), a);
   await environment.withSecurityRulesDisabled(async context => {

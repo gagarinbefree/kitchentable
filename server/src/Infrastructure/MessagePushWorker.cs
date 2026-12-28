@@ -74,6 +74,9 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         {
             var recipient = message.GetValue<long>("recipient");
             if (sender == recipient || parent.Id != recipient.ToString(CultureInfo.InvariantCulture)) return [];
+            if (message.ContainsField("approvalId"))
+                return recipient == AdministratorContacts.Number && message.GetValue<string>("status") == "pending" &&
+                    message.GetValue<Timestamp>("expiresAt") > Timestamp.GetCurrentTimestamp() ? [recipient] : [];
             var receipt = await message.Reference.Database.Document($"subscribers/{sender}/receipts/{recipient}/progress/read").GetSnapshotAsync(ct);
             return receipt.TryGetValue<long>("id", out var read) && read >= message.GetValue<long>("id") ? [] : [recipient];
         }
@@ -164,12 +167,13 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
     {
         var voice = message.ContainsField("voiceSeconds");
         var file = message.ContainsField("fileName");
-        if (platform == "web") { await web.SendMessage(registration, remaining, ct, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file); return; }
+        var approval = message.ContainsField("approvalId");
+        if (platform == "web") { await web.SendMessage(registration, remaining, ct, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval); return; }
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
         var conversation = message.Reference.Parent.Parent!;
         request.Content = AndroidPayload(registration.GetValue<string>("token"),
-            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file);
+            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval);
         using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return;
         if (!(await response.Content.ReadAsStringAsync(ct)).Contains("UNREGISTERED", StringComparison.Ordinal))
@@ -178,7 +182,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition) { }
     }
 
-    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false, bool video = false, bool voice = false, bool file = false)
+    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false)
     {
         var tag = groupId != null ? $"group_message:{groupId}" : "direct_message";
         return JsonContent.Create(new
@@ -186,7 +190,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
             message = new
             {
                 token,
-                notification = new { title = "KitchenTable", body = file ? "Файл" : voice ? "Голосовое сообщение" : video ? "Видеокружок" : photo ? "Фото" : "Новое сообщение" },
+                notification = new { title = "KitchenTable", body = approval ? "Заявка на добавление абонента" : file ? "Файл" : voice ? "Голосовое сообщение" : video ? "Видеокружок" : photo ? "Фото" : "Новое сообщение" },
                 android = new
                 {
                     priority = "high",

@@ -7,6 +7,7 @@ import 'chat.dart';
 import 'client_platform.dart';
 import 'firebase_transport.dart';
 import 'chat_history_list.dart';
+import 'contact_review_card.dart';
 import 'call_history.dart';
 import 'device_services.dart';
 import 'device_setup.dart';
@@ -75,10 +76,8 @@ class MyApp extends ConsumerWidget {
     final current = appearance.current;
     final theme = current == null ? null : customTheme(current);
     return MaterialApp(
-      builder: (context, child) => InterfaceScale(
-        factor: (current?.scale ?? 100) / 100,
-        child: child!,
-      ),
+      builder: (context, child) =>
+          InterfaceScale(factor: (current?.scale ?? 100) / 100, child: child!),
       theme: appearance.isLight ? theme ?? spectrumLight : spectrumLight,
       darkTheme: appearance.isLight ? spectrumBlack : theme ?? spectrumBlack,
       themeMode: appearance.isLight ? ThemeMode.light : ThemeMode.dark,
@@ -232,8 +231,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     final owner = chat.number;
     final sources = {
       for (final m in chat.messages)
-        if ((m.sender == peer && m.recipient == owner) ||
-            (m.sender == owner && m.recipient == peer))
+        if (m.review == null &&
+            ((m.sender == peer && m.recipient == owner) ||
+                (m.sender == owner && m.recipient == peer)))
           m.messageKey: m,
     };
     ReplyQuote quote(String id) {
@@ -374,10 +374,23 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               return _CallBubble(call: entry);
                             }
                             final message = entry as Message;
+                            if (message.review case final review?) {
+                              if (owner != administratorNumber) {
+                                return const SizedBox.shrink();
+                              }
+                              return ContactReviewCard(
+                                key: ValueKey(review.id),
+                                review: review,
+                                decide: ref
+                                    .read(directTransportProvider)
+                                    .decideApproval,
+                              );
+                            }
                             final mine = message.sender == chat.number;
                             final vote = chat.removals.reactions[message.id];
                             final bubble = MessageBubble(
-                              reactions: owner != null &&
+                              reactions:
+                                  owner != null &&
                                       message.id > 0 &&
                                       (!mine || vote != null)
                                   ? MessageReactions(

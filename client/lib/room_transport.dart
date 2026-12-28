@@ -40,6 +40,7 @@ class Message implements ChatEntry {
     this.documentId,
     this.revision = 0,
     this.encrypted = false,
+    this.review,
   });
   factory Message.fromJson(Map<String, dynamic> json) => Message(
     json['id'] as int,
@@ -60,6 +61,7 @@ class Message implements ChatEntry {
   final String? documentId;
   final int revision;
   final bool encrypted;
+  final ContactReview? review;
   String get messageKey => documentId ?? '$id';
   final int recipient;
   final int id;
@@ -96,6 +98,21 @@ class ContactApproval {
       ContactApproval(id, peer, 'expired', expiresAt);
 }
 
+class ContactReview {
+  const ContactReview(
+    this.id,
+    this.requester,
+    this.target,
+    this.status,
+    this.expiresAt,
+  );
+  final String id;
+  final String requester;
+  final String target;
+  final String status;
+  final DateTime expiresAt;
+}
+
 typedef ContactDirectory = ({List<int> peers, Map<int, String> groupNames});
 
 class MessageRemovals {
@@ -128,6 +145,7 @@ abstract interface class DirectTransport {
   Future<String> createInvite();
   Future<ContactApproval> requestApproval(String token);
   Future<ContactApproval> requestNumberApproval(int peer);
+  Future<void> decideApproval(String id, bool approve);
   Future<void> shareContactProfile(String name);
   Stream<ContactApproval?> watchApproval(int owner);
   Future<void> hideContact(int peer);

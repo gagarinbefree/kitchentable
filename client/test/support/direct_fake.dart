@@ -56,13 +56,17 @@ class DirectFake implements DirectTransport {
   }
 
   @override
+  Future<void> decideApproval(String id, bool approve) async =>
+      throw UnsupportedError('Admin only');
+
+  @override
   Future<ContactApproval> requestNumberApproval(int peer) async {
     numberRequests.add(peer);
     return ContactApproval(
       'b' * 64,
       peer,
       'pending',
-      DateTime.now().add(const Duration(minutes: 10)),
+      DateTime.now().add(const Duration(hours: 24)),
     );
   }
 
@@ -72,7 +76,7 @@ class DirectFake implements DirectTransport {
         token,
         100002,
         'pending',
-        DateTime.now().add(const Duration(minutes: 10)),
+        DateTime.now().add(const Duration(hours: 24)),
       );
   @override
   Stream<ContactApproval?> watchApproval(int owner) => Stream.value(null);

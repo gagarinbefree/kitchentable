@@ -14,6 +14,7 @@ public static class ApprovalEndpoints
     }
     public record Profile(string? Name);
     public record Moderation(long Number, bool? Banned);
+    public record Review(string Id, string Action);
     public record Decision(string Id, string Secret, string Action, string Credential, bool Device = false);
     private static bool HexKey(string? value) => value?.Length == 64 && value.All(char.IsAsciiHexDigit);
 
@@ -30,7 +31,8 @@ public static class ApprovalEndpoints
         services.AddTransient<IRequestHandler<SaveContactProfile>, FirestoreApprovals>();
         services.AddTransient<IRequestHandler<ModerateSubscriber, bool>, SubscriberModeration>();
         services.AddTransient<IRequestHandler<DecideApproval, string>, FirestoreApprovals>();
-        if (options.Ready) services.AddHostedService<ApprovalMail>();
+        services.AddHostedService<ContactReviewUpgrade>();
+        if (options.MailReady) services.AddHostedService<ApprovalMail>();
     }
 
     public static void MapContactApprovals(this WebApplication app)
@@ -48,9 +50,22 @@ public static class ApprovalEndpoints
             catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
         }).RequireCors("pages").AddEndpointFilter<AppCheckFilter>().RequireRateLimiting("turn");
 
-        app.MapPost("/contacts/requests", async (Scan body, HttpContext http, FirestoreDb db, ISender sender, ApprovalOptions config, CancellationToken ct) =>
+        app.MapPost("/contacts/resolve", async (Review body, HttpContext http, ISender sender, CancellationToken ct) =>
         {
-            if (!config.Ready) return Results.StatusCode(503);
+            http.Response.Headers.CacheControl = "no-store";
+            var key = TurnAccess.KeyDigest(http.Request.Headers.Authorization.ToString());
+            if (key == null) return Results.Unauthorized();
+            if (!HexKey(body.Id) || body.Action is not ("approve" or "reject")) return Results.BadRequest();
+            try
+            {
+                var status = await sender.Send(new DecideApproval(body.Id, key, body.Action == "approve"), ct);
+                return Results.Ok(new { status });
+            }
+            catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
+        }).RequireCors("pages").AddEndpointFilter<AppCheckFilter>().RequireRateLimiting("turn");
+
+        app.MapPost("/contacts/requests", async (Scan body, HttpContext http, FirestoreDb db, ISender sender, CancellationToken ct) =>
+        {
             var key = TurnAccess.KeyDigest(http.Request.Headers.Authorization.ToString());
             if (key is null) return Results.Unauthorized();
             if (!body.Valid) return Results.BadRequest();
@@ -92,8 +107,9 @@ public static class ApprovalEndpoints
             return Results.Content(File.ReadAllText(Path.Combine(env.ContentRootPath, "ApprovalPage.html"))
                 .Replace("__CLIENT_ID__", System.Net.WebUtility.HtmlEncode(config.GoogleClientId)), "text/html; charset=utf-8");
         });
-        app.MapPost("/contacts/decision", async (Decision body, ISender sender, DeviceAccess devices, ApprovalOptions config, CancellationToken ct) =>
+        app.MapPost("/contacts/decision", async (Decision body, DeviceAccess devices, ApprovalOptions config, CancellationToken ct) =>
         {
+            if (!body.Device) return Results.StatusCode(410);
             if (!config.Ready) return Results.StatusCode(503);
             if (!HexKey(body.Id) || !HexKey(body.Secret) || body.Action is not ("approve" or "reject") ||
                 string.IsNullOrEmpty(body.Credential) || body.Credential.Length > 8192) return Results.BadRequest();
@@ -108,9 +124,7 @@ public static class ApprovalEndpoints
                 return Results.StatusCode(403);
             try
             {
-                if (body.Device)
-                    return Results.Ok(await devices.Decide(body.Id, body.Secret, body.Action == "approve", ct));
-                return Results.Ok(await sender.Send(new DecideApproval(body.Id, body.Secret, body.Action == "approve"), ct));
+                return Results.Ok(await devices.Decide(body.Id, body.Secret, body.Action == "approve", ct));
             }
             catch (ApprovalFailure e) { return Results.StatusCode(e.Status); }
         }).RequireRateLimiting("turn");

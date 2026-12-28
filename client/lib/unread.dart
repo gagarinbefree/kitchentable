@@ -56,6 +56,9 @@ class UnreadLedger extends ChangeNotifier {
   // Receive a complete, ordered history after the last page of each sync.
   void receive(List<Message> history, int owner, Set<int> contacts) {
     _synced = true;
+    final now = DateTime.now();
+    bool active(ContactReview review) =>
+        review.status == 'pending' && review.expiresAt.isAfter(now);
     final last = history.isEmpty ? 0 : history.last.id;
     final lastTime = history.lastOrNull?.time.millisecondsSinceEpoch;
     final timeChanged =
@@ -68,6 +71,18 @@ class UnreadLedger extends ChangeNotifier {
       _cursor = last;
       _counts.clear();
       _unreadIds.clear();
+      if (owner == administratorNumber) {
+        for (final m in history) {
+          final review = m.review;
+          if (review != null &&
+              active(review) &&
+              m.sender != _visiblePeer &&
+              contacts.contains(m.sender)) {
+            _unreadIds[m.id] = m.sender;
+            _counts[m.sender] = countFor(m.sender) + 1;
+          }
+        }
+      }
       notifyListeners();
       return;
     }
@@ -84,7 +99,11 @@ class UnreadLedger extends ChangeNotifier {
         }
       }
     }
-    final present = history.map((m) => m.id).toSet();
+    // A decision on another device also clears the outstanding request badge.
+    final present = {
+      for (final m in history)
+        if (m.review == null || active(m.review!)) m.id,
+    };
     _unreadIds.removeWhere(
       (id, peer) =>
           !present.contains(id) ||
@@ -101,7 +120,8 @@ class UnreadLedger extends ChangeNotifier {
     }
     for (final message in history.reversed) {
       if (message.id <= _cursor) break;
-      if (message.recipient == owner &&
+      if (present.contains(message.id) &&
+          message.recipient == owner &&
           message.sender != _visiblePeer &&
           contacts.contains(message.sender)) {
         _unreadIds[message.id] = message.sender;

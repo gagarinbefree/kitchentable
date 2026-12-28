@@ -6,6 +6,20 @@ namespace KitchenTable.Tests;
 
 public class ContactApprovalTests
 {
+    [Theory, Trait("Category", "Unit")]
+    [InlineData(false, "запросил")]
+    [InlineData(true, "добавлены")]
+    public void Contact_notifications_are_informational(bool added, string expected)
+    {
+        var mail = ApprovalMail.ContactNotice(added, "Иван (100015)", "Рина (100020)", DateTime.UnixEpoch);
+        Assert.Contains("Иван (100015)", mail.Body);
+        Assert.Contains("Рина (100020)", mail.Body);
+        Assert.Contains(expected, mail.Body);
+        Assert.Contains("1970", mail.Body);
+        Assert.DoesNotContain("http", mail.Body);
+        Assert.DoesNotContain("Отклонить", mail.Body);
+    }
+
     [Fact, Trait("Category", "Unit")]
     public async Task Concurrent_mail_notifications_wake_an_idle_worker_and_coalesce_while_it_is_busy()
     {
@@ -20,11 +34,11 @@ public class ContactApprovalTests
     }
 
     [Fact, Trait("Category", "Unit")]
-    public void Only_pending_requests_inside_the_ten_minute_window_can_change()
+    public void Only_pending_requests_inside_the_24_hour_window_can_change()
     {
         var start = DateTime.UtcNow;
         var end = start + ContactApprovalPolicy.Lifetime;
-        Assert.Equal(start.AddMinutes(10), end);
+        Assert.Equal(start.AddHours(24), end);
         Assert.True(ContactApprovalPolicy.CanDecide("pending", end, end.AddTicks(-1)));
         Assert.False(ContactApprovalPolicy.CanDecide("pending", end, end));
         Assert.False(ContactApprovalPolicy.CanDecide("approved", end, start));

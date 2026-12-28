@@ -49,7 +49,7 @@ self.addEventListener('push', event => {
   }
   const call = payload?.type === 'call';
   const expired = call && Number.isFinite(payload.expiresAt) && payload.expiresAt <= Date.now();
-  const messages = {file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
+  const messages = {contactApproval: 'Заявка на добавление абонента', file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
   const body = expired ? 'Пропущенный звонок' : call
     ? (payload.voice === true ? 'Входящий голосовой звонок. Нажмите, чтобы ответить.' :
        payload.voice === false ? 'Входящий видеозвонок. Нажмите, чтобы ответить.' : 'Входящий звонок')

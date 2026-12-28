@@ -42,9 +42,9 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
     private readonly Lazy<WebPushAuthorization> signer = new(() =>
         new WebPushAuthorization(File.ReadAllText(config["WebPush:KeyFile"] ?? "/run/secrets/web-push.pem")));
 
-    public Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false)
+    public Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false)
     {
-        var type = file ? "file" : voice ? "voice" : video ? "roundVideo" : photo ? "photo" : "message";
+        var type = approval ? "contactApproval" : file ? "file" : voice ? "voice" : video ? "roundVideo" : photo ? "photo" : "message";
         return Deliver(registration, JsonSerializer.Serialize(new { type }), "messages", Math.Max(0, (int)remaining.TotalSeconds), ct);
     }
 

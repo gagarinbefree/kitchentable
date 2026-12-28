@@ -59,6 +59,7 @@ class ApprovalNotice extends StatelessWidget {
         child: CircularProgressIndicator(),
       ),
       title: Text('Ожидайте подтверждения администратора'),
+      subtitle: Text('Заявка действует 24 часа.'),
     ),
     'rejected' => Column(
       children: [

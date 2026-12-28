@@ -25,6 +25,16 @@ Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
     body,
     sentAt.toDate().toLocal(),
     recipient: recipient,
+    review:
+        recipient == administratorNumber && data['kind'] == 'contactApproval'
+        ? ContactReview(
+            data['approvalId'] as String,
+            data['requesterLabel'] as String,
+            data['targetLabel'] as String,
+            data['status'] as String,
+            (data['expiresAt'] as Timestamp).toDate(),
+          )
+        : null,
     token: data['token'] as String?,
     photoId: data['photoId'] as String?,
     file: ChatFile.parse(data),
@@ -34,7 +44,8 @@ Message firebaseMessage(Map<String, dynamic> data, {String? documentId}) {
     replyTo: data['replyTo'] as String?,
     documentId: documentId,
     revision: data['revision'] as int? ?? 0,
-    encrypted: data.containsKey('cipher') ||
+    encrypted:
+        data.containsKey('cipher') ||
         (data['linkId'] != null && data['linkEncrypted'] != false),
   );
 }

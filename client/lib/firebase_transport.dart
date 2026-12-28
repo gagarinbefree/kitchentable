@@ -429,6 +429,14 @@ class FirebaseDirect
   }
 
   @override
+  Future<void> decideApproval(String id, bool approve) async {
+    await _adminRequest('resolve', {
+      'id': id,
+      'action': approve ? 'approve' : 'reject',
+    });
+  }
+
+  @override
   Future<String> administratorName() async =>
       (await _adminRequest('profile', {'name': null}))['name'] as String;
 

@@ -11,6 +11,15 @@ namespace KitchenTable.Tests;
 public class MessagePushTests
 {
     [Fact, Trait("Category", "Unit")]
+    public async Task Admin_push_identifies_a_request_without_disclosing_the_two_profiles()
+    {
+        using var payload = MessagePushWorker.AndroidPayload("example", null, Timestamp.GetCurrentTimestamp(),
+            TimeSpan.FromHours(24), approval: true);
+        using var json = System.Text.Json.JsonDocument.Parse(await payload.ReadAsStringAsync());
+        Assert.Equal("Заявка на добавление абонента", json.RootElement.GetProperty("message").GetProperty("notification").GetProperty("body").GetString());
+    }
+
+    [Fact, Trait("Category", "Unit")]
     public async Task Voice_notification_is_distinct_from_a_photo()
     {
         using var payload = MessagePushWorker.AndroidPayload("example", null, Timestamp.GetCurrentTimestamp(),

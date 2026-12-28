@@ -14,8 +14,9 @@ public sealed class ApprovalOptions
     public string From { get; init; } = "noreply@kitchentable.fvds.ru";
     public string SmtpUser { get; init; } = "resend";
     public string PasswordFile { get; init; } = "";
-    public bool Ready => GoogleClientId.Length > 0 && SmtpHost.Length > 0 && From.Length > 0 &&
-        (SmtpUser.Length == 0 || File.Exists(PasswordFile)) &&
+    public bool MailReady => SmtpHost.Length > 0 && From.Length > 0 &&
+        (SmtpUser.Length == 0 || File.Exists(PasswordFile));
+    public bool Ready => MailReady && GoogleClientId.Length > 0 &&
         Uri.TryCreate(Origin, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps;
 }
 
@@ -80,6 +81,14 @@ public sealed class ApprovalMail(FirestoreDb db, ApprovalOptions options, TimePr
         }
     }
 
+    public static (string Subject, string Body) ContactNotice(bool added, string scanner, string owner, DateTime at)
+    {
+        var time = $"{at:dd.MM.yyyy HH:mm:ss} UTC";
+        return added
+            ? ("KitchenTable - абонент добавлен", $"{scanner} и {owner} добавлены в контакты друг друга.\nПодтвердил администратор {AdministratorContacts.Number}.\n{time}")
+            : ("KitchenTable - заявка на добавление абонента", $"{scanner} запросил добавление абонента {owner}.\n{time}\nРассмотрите заявку в чате KitchenTable.");
+    }
+
     private async Task Deliver(DocumentReference reference, CancellationToken ct)
     {
         var job = await db.RunTransactionAsync(async tx =>
@@ -87,34 +96,38 @@ public sealed class ApprovalMail(FirestoreDb db, ApprovalOptions options, TimePr
             var doc = await tx.GetSnapshotAsync(reference, ct);
             var now = clock.GetUtcNow().UtcDateTime;
             if (!doc.Exists || doc.GetValue<Timestamp>("due").ToDateTime() > now) return null;
-            if (doc.GetValue<Timestamp>("expiresAt").ToDateTime() <= now)
+            if (doc.GetValue<Timestamp>("expiresAt").ToDateTime() <= now || !doc.ContainsField("kind"))
             {
                 tx.Delete(reference);
                 return null;
+            }
+            // A fast decision or a retry must not overtake the original notification.
+            if (doc.GetValue<string>("kind") == "added")
+            {
+                var first = await tx.GetSnapshotAsync(db.Collection("approvalMail").Document(doc.GetValue<string>("requestId")), ct);
+                if (first.Exists) return null;
             }
             tx.Update(reference, "due", Timestamp.FromDateTime(now.AddMinutes(1)));
             return doc;
         }, cancellationToken: ct);
         if (job is null) return;
-        var link = $"{options.Origin.TrimEnd('/')}/contacts/review#{reference.Id}/{job.GetValue<string>("secret")}/";
-        using var message = new MailMessage(options.From, options.AdminEmail)
+        using var message = new MailMessage(options.From, options.AdminEmail);
+        var kind = job.GetValue<string>("kind");
+        if (kind == "device")
         {
-            Subject = "KitchenTable — заявка на добавление абонента",
-            Body = !job.ContainsField("scanner") ? "" :
-                (job.TryGetValue<bool>("byNumber", out var byNumber) && byNumber
-                    ? $"Абонент {job.GetValue<long>("scanner")} просит добавить абонента {job.GetValue<long>("owner")} по номеру без QR-кода.\n"
-                    : $"Абонент {job.GetValue<long>("scanner")} отсканировал QR абонента {job.GetValue<long>("owner")}.\n") +
-                $"Решение доступно до {job.GetValue<Timestamp>("expiresAt").ToDateTime():HH:mm:ss} UTC.\n\n" +
-                $"Подтвердить: {link}approve\n\nОтклонить: {link}reject"
-        };
-        if (job.TryGetValue<string>("kind",out var kind) && kind == "device")
-        {
+            var link = $"{options.Origin.TrimEnd('/')}/contacts/review#{reference.Id}/{job.GetValue<string>("secret")}/";
             message.Subject = $"KitchenTable - восстановление номера {job.GetValue<long>("owner")}";
             message.Body = $"Запрошен доступ к номеру {job.GetValue<long>("owner")}. Заявка {reference.Id[..8]}.\n" +
                 "Свяжитесь с владельцем по известному вам каналу и сверьте заявку. " +
                 "Одобрение позволит заменить ключ и отключить все прежние устройства.\n" +
                 $"Срок до {job.GetValue<Timestamp>("expiresAt").ToDateTime():HH:mm:ss} UTC.\n\n" +
                 $"Подтвердить {link}approve/device\n\nОтклонить {link}reject/device";
+        }
+        else
+        {
+            var card = await db.Document($"subscribers/{AdministratorContacts.Number}/messages/{job.GetValue<long>("cardId")}").GetSnapshotAsync(ct);
+            (message.Subject, message.Body) = ContactNotice(kind == "added", card.GetValue<string>("requesterLabel"),
+                card.GetValue<string>("targetLabel"), job.GetValue<Timestamp>("at").ToDateTime());
         }
         message.Headers.Add("Resend-Idempotency-Key", "contact-approval/" + reference.Id);
         using var smtp = new SmtpClient(options.SmtpHost, options.SmtpPort) { EnableSsl = true };

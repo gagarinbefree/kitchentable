@@ -178,7 +178,9 @@ class DirectChat extends Notifier<ChatState> {
               if (m.sender == state.number) m.token,
           };
           for (final m in page) {
-            if (!removed.contains(m.id) && m.recipient == state.number) {
+            if (m.review == null &&
+                !removed.contains(m.id) &&
+                m.recipient == state.number) {
               _receipts.advance(m, ReceiptKind.delivered);
             }
           }
