@@ -324,33 +324,36 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       padding: EdgeInsets.symmetric(horizontal: 14),
                       child: SpectrumStripes(),
                     ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Меню',
-                    icon: const Icon(Icons.more_vert),
-                    onSelected: (item) => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => item == 'photos'
-                            ? const SavedPhotos()
-                            : const CreateGroupPage(),
+                  ExcludeFocus(
+                    excluding: isWindowsDesktop,
+                    child: PopupMenuButton<String>(
+                      tooltip: 'Меню',
+                      icon: const Icon(Icons.more_vert),
+                      onSelected: (item) => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => item == 'photos'
+                              ? const SavedPhotos()
+                              : const CreateGroupPage(),
+                        ),
                       ),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'photos',
+                          child: MenuLabel(
+                            Icons.photo_library_outlined,
+                            'Сохранённые фото',
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'group',
+                          enabled: ref.read(groupStoreProvider) != null,
+                          child: const MenuLabel(
+                            Icons.group_add_outlined,
+                            'Создать группу',
+                          ),
+                        ),
+                      ],
                     ),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'photos',
-                        child: MenuLabel(
-                          Icons.photo_library_outlined,
-                          'Сохранённые фото',
-                        ),
-                      ),
-                      PopupMenuItem(
-                        value: 'group',
-                        enabled: ref.read(groupStoreProvider) != null,
-                        child: const MenuLabel(
-                          Icons.group_add_outlined,
-                          'Создать группу',
-                        ),
-                      ),
-                    ],
                   ),
                 ],
               ),

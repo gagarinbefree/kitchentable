@@ -1,8 +1,12 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/appearance.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/main.dart';
+import 'package:kitchentable/photo_transfer.dart';
+import 'package:kitchentable/photo_widgets.dart';
 import 'package:kitchentable/profiles.dart';
 import 'package:kitchentable/settings.dart';
 import 'package:kitchentable/spectrum_theme.dart';
@@ -13,6 +17,60 @@ import '../support/device_preferences.dart';
 import '../support/direct_fake.dart';
 
 void main() {
+  testWidgets(
+    'Windows skips the inbox menu button but lets the popup take focus',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directTransportProvider.overrideWithValue(DirectFake()),
+            savedPhotosProvider.overrideWith((ref) async => const <String>[]),
+            profilePreferencesProvider.overrideWithValue(DevicePreferences()),
+          ],
+          child: const MyApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final menu = find.byTooltip('Меню');
+      final dots = find.descendant(
+        of: menu,
+        matching: find.byIcon(Icons.more_vert),
+      );
+      final button = Focus.of(tester.element(dots));
+      expect(button.canRequestFocus, isFalse);
+      Focus.of(tester.element(find.byIcon(Icons.settings_outlined)))
+          .requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(button.hasFocus, isFalse);
+
+      Future<void> openMenu() async {
+        await tester.tap(dots, kind: PointerDeviceKind.mouse);
+        await tester.pumpAndSettle();
+        expect(find.text('Сохранённые фото'), findsOneWidget);
+      }
+
+      await openMenu();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Сохранённые фото'), findsNothing);
+      expect(button.hasFocus, isFalse);
+
+      await openMenu();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byType(SavedPhotos), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(button.hasFocus, isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
   testWidgets('inbox logo sits midway between settings and the aligned menus', (
     tester,
   ) async {
