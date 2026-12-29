@@ -25,6 +25,12 @@ public static class PhotoEndpoints
             try { return await next(ctx); }
             catch (PhotoFailure e) { return Results.StatusCode(e.Status); }
         });
+        authenticated.MapPost("/calls/group", async (GroupVideoStart request, HttpContext http,
+            FirestoreDb db, CancellationToken ct) =>
+        {
+            await request.Execute(db, Owner(http), Device(http), ct);
+            return Results.NoContent();
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(1024));
         authenticated.MapPost("/messages/react", async (ReactMessage request, HttpContext http,
             FirestoreDb db, CancellationToken ct) =>
         {

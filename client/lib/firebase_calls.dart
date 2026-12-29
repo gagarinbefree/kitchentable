@@ -8,7 +8,18 @@ class _AnsweredElsewhere implements Exception {
 }
 
 class FirebaseCalls {
-  FirebaseCalls(this.database, this.number, this.credentials, this.deviceId);
+  FirebaseCalls(
+    this.database,
+    this.number,
+    this.credentials,
+    this.deviceId,
+    this.startGroup,
+  );
+  final Future<void> Function(String id, String group) startGroup;
+  final _links = <int, String>{};
+  final _listeners =
+      <int, StreamSubscription<QuerySnapshot<Map<String, dynamic>>>>{};
+  final _ice = <int, int>{};
   final String deviceId;
   final String _attempt = const Uuid().v4();
   final FirebaseFirestore database;
@@ -65,6 +76,10 @@ class FirebaseCalls {
 
   Future<void> _unwatch() async {
     _heartbeat?.cancel();
+    if (_id != null) {
+      _accepted.remove(_id);
+      if (_outgoing == _id) _outgoing = null;
+    }
     final oldCall = _call;
     final oldSignals = _signals;
     _call = null;
@@ -72,6 +87,11 @@ class FirebaseCalls {
     _id = null;
     _phase = null;
     _seen.clear();
+    final listeners = _listeners.values.toList();
+    _listeners.clear();
+    _links.clear();
+    _ice.clear();
+    await Future.wait(listeners.map((sub) => sub.cancel()));
     await oldCall?.cancel();
     await oldSignals?.cancel();
   }
@@ -96,6 +116,14 @@ class FirebaseCalls {
         return;
       }
       final phase = data['state'] as String;
+      if (phase == 'accepted' &&
+          data['conference'] != null &&
+          (_outgoing == id ||
+              (_accepted.contains(id) && data['answerAttempt'] == _attempt))) {
+        _phase = phase;
+        _groupPeers(id, data['links'] as Map);
+        return;
+      }
       if (phase == _phase) return;
       _phase = phase;
       final created = data['createdAt'];
@@ -111,6 +139,7 @@ class FirebaseCalls {
           'id': id,
           'kind': 'ring',
           'peer': data['caller'],
+          'groupTitle': data['groupTitle'],
           'voice': data['voice'] == true,
           if (created is Timestamp)
             'expiresAt': created
@@ -152,6 +181,59 @@ class FirebaseCalls {
         }),
       );
     });
+  }
+
+  void _groupPeers(String id, Map raw) {
+    final links = {
+      for (final entry in raw.entries)
+        int.parse(entry.key as String): entry.value as String,
+    };
+    for (final peer in _links.keys.toList()) {
+      if (links[peer] == _links[peer]) continue;
+      _links.remove(peer);
+      _ice.remove(peer);
+      unawaited(_listeners.remove(peer)?.cancel());
+    }
+    onVideo?.call({
+      'kind': 'groupPeers',
+      'id': id,
+      'number': number,
+      'peers': links.keys.toList(),
+    });
+    for (final entry in links.entries) {
+      final peer = entry.key;
+      final pair = entry.value;
+      if (_links[peer] == pair) continue;
+      _links[peer] = pair;
+      _listeners[peer] = _reference(pair)
+          .collection('signals')
+          .orderBy('createdAt')
+          .snapshots()
+          .listen(
+            (snapshot) {
+              if (_closed || _id != id || !_owns(id) || _links[peer] != pair) {
+                return;
+              }
+              for (final doc in snapshot.docs) {
+                final data = doc.data();
+                if (data['sender'] == peer && _seen.add('$pair/${doc.id}')) {
+                  onVideo?.call({
+                    'kind': 'groupSignal',
+                    'id': id,
+                    'peer': peer,
+                    'type': data['kind'],
+                    'data': data['data'],
+                  });
+                }
+              }
+            },
+            onError: (Object _) {
+              if (_id == id && _links[peer] == pair) {
+                onVideo?.call({'kind': 'groupFailed', 'id': id, 'peer': peer});
+              }
+            },
+          );
+    }
   }
 
   Future<void> _renew(String id) => database.runTransaction((
@@ -214,6 +296,16 @@ class FirebaseCalls {
     final id = args.first as String;
     if (!RegExp(r'^[0-9a-f-]{36}$').hasMatch(id)) {
       throw const FormatException('Invalid call');
+    }
+    if (method == 'GroupVideoStart') {
+      _outgoing = id;
+      try {
+        await startGroup(id, args[1] as String);
+      } catch (_) {
+        if (_outgoing == id) _outgoing = null;
+        rethrow;
+      }
+      return null;
     }
     if (method == 'VideoStart') {
       final peer = args[1] as int;
@@ -299,6 +391,7 @@ class FirebaseCalls {
       return null;
     }
     if (method == 'VideoEnd' || method == 'VideoDecline') {
+      if (_id == id) _heartbeat?.cancel();
       await _end(id, decline: method == 'VideoDecline');
       return null;
     }
@@ -309,6 +402,25 @@ class FirebaseCalls {
         throw const FormatException('Call not accepted');
       }
       return (await credentials())['iceServers'];
+    }
+    if (method == 'GroupVideoSignal') {
+      final peer = args[1] as int;
+      final pair = _links[peer];
+      if (_id != id || pair == null) return null;
+      final kind = args[2] as String;
+      final index = _ice[peer] ?? 0;
+      if (kind == 'ice') {
+        if (index >= 128) return null;
+        _ice[peer] = index + 1;
+      }
+      final key = kind == 'ice' ? '${number}_ice$index' : kind;
+      await _reference(pair).collection('signals').doc(key).set({
+        'sender': number,
+        'kind': kind,
+        'data': args[3],
+        'createdAt': FieldValue.serverTimestamp(),
+      });
+      return null;
     }
     if (method == 'VideoSignal') {
       if (_id != id) throw StateError('Call is no longer active');

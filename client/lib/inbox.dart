@@ -84,7 +84,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
           builder: (_, ref, _) => VideoPage(
             controller: _video,
             call: call,
+            names: ref.watch(displayNamesProvider),
             name:
+                call.groupTitle ??
                 ref.watch(displayNamesProvider)[call.peer] ??
                 'Абонент ${call.peer}',
           ),

@@ -25,6 +25,9 @@ class CallEntry implements ChatEntry {
     int owner,
     DateTime now,
   ) {
+    if (data['conference'] != null || data['conferenceLink'] == true) {
+      return null;
+    }
     final outgoing = data['caller'] == owner;
     final created = data['createdAt'];
     if (created is! Timestamp) return null;

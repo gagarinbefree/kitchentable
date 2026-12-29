@@ -111,6 +111,11 @@ test('calls notify the visible PWA and clicking focuses it and rechecks the acti
     await done;
     assert.deepEqual(events.splice(0), ['incoming-call','focus','incoming-call']);
   }
+  const group = {type: 'call', voice: false, groupVideo: true, expiresAt: Date.now()+40000};
+  handlers.push({...event, data: {text: () => JSON.stringify({web_push: 8030, notification: {data: group}})}});
+  await done;
+  assert.match(notices.at(-1).body, /групповой видеозвонок/);
+  assert.deepEqual(events.splice(0), ['incoming-call']);
   handlers.push({...event, data: {text: () => JSON.stringify({web_push: 8030, notification: {data: {type: 'call', expiresAt: Date.now()-10000}}})}});
   await done;
   assert.match(notices.at(-1).body, /Пропущен/);

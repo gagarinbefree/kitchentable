@@ -216,11 +216,17 @@ class WindowsInboxAlerts {
       toasts.cancel('call');
     } else if (background) {
       final name =
-          ref.read(displayNamesProvider)[call.peer] ?? 'Абонент ${call.peer}';
+          call.groupTitle ??
+          ref.read(displayNamesProvider)[call.peer] ??
+          'Абонент ${call.peer}';
       toasts.show(
         'call',
         name,
-        call.voice ? 'Входящий голосовой звонок' : 'Входящий видеозвонок',
+        call.groupTitle != null
+            ? 'Входящий групповой видеозвонок'
+            : call.voice
+            ? 'Входящий голосовой звонок'
+            : 'Входящий видеозвонок',
       );
     }
   }

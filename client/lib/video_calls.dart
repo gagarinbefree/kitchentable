@@ -11,6 +11,8 @@ import 'client_platform.dart';
 import 'room_transport.dart';
 import 'android_calls.dart';
 
+part 'group_video.dart';
+
 final videoProvider = Provider<VideoController>((ref) {
   final transport = ref.watch(directTransportProvider);
   final controller = VideoController(
@@ -27,13 +29,25 @@ final videoProvider = Provider<VideoController>((ref) {
 enum VideoPhase { incoming, outgoing, connecting, connected }
 
 class VideoSession {
-  VideoSession(this.id, this.peer, this.outgoing, {this.voice = false})
-    : speaker = !voice,
-      phase = outgoing ? VideoPhase.outgoing : VideoPhase.incoming;
+  VideoSession(
+    this.id,
+    this.peer,
+    this.outgoing, {
+    this.voice = false,
+    this.groupTitle,
+  }) : speaker = !voice,
+       phase = outgoing ? VideoPhase.outgoing : VideoPhase.incoming;
   final String id;
   final int peer;
   final bool outgoing;
   final bool voice;
+  final String? groupTitle;
+  final participants = <int>{};
+  final _peers = <int, _GroupPeer>{};
+  RTCVideoRenderer? rendererFor(int number) => _peers[number]?.renderer;
+  bool failed(int number) => _peers[number]?.failed ?? false;
+  Object? iceServers;
+  Future<Object?>? starting;
   bool speaker;
   bool backgroundAudio = false;
   bool get canContinueInBackground =>
@@ -55,13 +69,28 @@ class VideoSession {
   Future<void> work = Future.value();
   Timer? deadline;
 
-  Future<void> release() async {
+  Future<void>? _stopping;
+
+  void detach() {
     deadline?.cancel();
+    // Permission prompts and pending writes may outlive the call screen.
+    if (capture != null) _stopping ??= _stopTracks();
+    unawaited(work.then((_) => release()));
+  }
+
+  Future<void> _stopTracks() async {
     for (final track in capture?.getTracks() ?? <MediaStreamTrack>[]) {
       try {
         await track.stop();
       } catch (_) {}
     }
+  }
+
+  Future<void> release() async {
+    deadline?.cancel();
+    await (_stopping ??= _stopTracks());
+    await Future.wait(_peers.values.map((peer) => peer.release()));
+    _peers.clear();
     try {
       await connection?.close();
     } catch (_) {}
@@ -153,6 +182,24 @@ class VideoController extends ChangeNotifier {
     }
   }
 
+  Future<void> dialGroup(String group, String title, int owner) async {
+    if (_wire == null || current != null) return;
+    final call = VideoSession(
+      const Uuid().v4(),
+      owner,
+      true,
+      groupTitle: title,
+    );
+    _begin(call);
+    try {
+      await (call.starting = _wire.video('GroupVideoStart', [call.id, group]));
+    } on GroupVideoTooLarge {
+      await _finish(call, 'Видеозвонок доступен в группах до 24 участников');
+    } catch (_) {
+      await _finish(call, 'Участники заняты или группа недоступна');
+    }
+  }
+
   Future<void> accept() async {
     final call = current;
     if (call == null || call.phase != VideoPhase.incoming) return;
@@ -200,10 +247,12 @@ class VideoController extends ChangeNotifier {
     }
     notice = message;
     // Detach immediately, including while the Android permission dialog is open.
-    unawaited(call.work.then((_) => call.release()));
+    call.detach();
     notifyListeners();
     if (signal) {
       try {
+        // A quick cancel can race the server transaction that creates invitations.
+        await call.starting;
         await call.reportConnection;
         await _wire!.video(decline ? 'VideoDecline' : 'VideoEnd', [call.id]);
       } catch (_) {}
@@ -221,7 +270,16 @@ class VideoController extends ChangeNotifier {
     final kind = event['kind'];
     if (kind == 'offline') {
       _pendingRing = null;
-      if (call != null) unawaited(_finish(call, 'Связь прервалась'));
+      if (call != null) {
+        unawaited(
+          _finish(
+            call,
+            'Связь прервалась',
+            signal:
+                call.groupTitle != null && call.phase != VideoPhase.incoming,
+          ),
+        );
+      }
       return;
     }
     final id = event['id'];
@@ -250,6 +308,7 @@ class VideoController extends ChangeNotifier {
             event['peer'] as int,
             false,
             voice: event['voice'] == true,
+            groupTitle: event['groupTitle'] as String?,
           ),
           expiresAt: expiry is int ? expiry : null,
         );
@@ -272,7 +331,12 @@ class VideoController extends ChangeNotifier {
     }
     call.work = call.work
         .then((_) async {
-          if (current == call) await _process(call, kind, event['data']);
+          if (current != call) return;
+          if (call.groupTitle != null) {
+            await _processGroup(call, event);
+          } else {
+            await _process(call, kind, event['data']);
+          }
         })
         .catchError((Object error) {
           unawaited(
@@ -283,6 +347,10 @@ class VideoController extends ChangeNotifier {
             ),
           );
         });
+  }
+
+  void _changed(VideoSession call) {
+    if (current == call) notifyListeners();
   }
 
   Future<void> _decline(String id) async {
@@ -472,7 +540,7 @@ class VideoController extends ChangeNotifier {
     if (call?.voice == true && call?.capture != null && !kIsWeb) {
       unawaited(setVoiceService(false));
     }
-    if (call != null) unawaited(call.work.then((_) => call.release()));
+    call?.detach();
     super.dispose();
   }
 }

@@ -81,7 +81,8 @@ self.addEventListener('push', event => {
   const expired = call && Number.isFinite(payload.expiresAt) && payload.expiresAt <= Date.now();
   const messages = {contactApproval: 'Заявка на добавление абонента', file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
   const body = expired ? 'Пропущенный звонок' : call
-    ? (payload.voice === true ? 'Входящий голосовой звонок. Нажмите, чтобы ответить.' :
+    ? (payload.groupVideo === true ? 'Входящий групповой видеозвонок. Нажмите, чтобы ответить.' :
+       payload.voice === true ? 'Входящий голосовой звонок. Нажмите, чтобы ответить.' :
        payload.voice === false ? 'Входящий видеозвонок. Нажмите, чтобы ответить.' : 'Входящий звонок')
     : messages[payload?.type] || 'Новое сообщение';
   const notify = self.registration.showNotification('KitchenTable', {

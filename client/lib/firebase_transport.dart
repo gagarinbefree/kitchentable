@@ -189,8 +189,13 @@ class FirebaseDirect
       rethrow;
     }
     if (generation != _generation) return;
-    _calls = FirebaseCalls(database, number, turnAccess, deviceId)
-      ..onVideo = (event) => _onVideo?.call(event);
+    _calls = FirebaseCalls(
+      database,
+      number,
+      turnAccess,
+      deviceId,
+      _startGroupVideo,
+    )..onVideo = (event) => _onVideo?.call(event);
     _calls!.start();
     _encryption?.close();
     _encryption = FirebaseEncryption(database, number, credential);
@@ -272,6 +277,20 @@ class FirebaseDirect
           reactions: reactions,
         );
       });
+
+  Future<void> _startGroupVideo(String id, String group) async {
+    final response = await http
+        .post(
+          Uri.parse('$chatServer/calls/group'),
+          headers: {...await apiHeaders(), 'Content-Type': 'application/json'},
+          body: jsonEncode({'id': id, 'group': group}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 413) throw const GroupVideoTooLarge();
+    if (response.statusCode != 204) {
+      throw const FormatException('Group unavailable');
+    }
+  }
 
   @override
   Future<void> react(String id, int vote, {String? group}) async {

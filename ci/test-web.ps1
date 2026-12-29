@@ -9,7 +9,8 @@ param(
         'test/unit/secure_messages_test.dart'
     ),
     [string] $FlutterRoot = $env:FLUTTER_ROOT,
-    [string] $Chrome = $env:CHROME_EXECUTABLE
+    [string] $Chrome = $env:CHROME_EXECUTABLE,
+    [switch] $SyntheticMedia
 )
 $ErrorActionPreference = 'Stop'
 if (!$FlutterRoot) {
@@ -37,12 +38,25 @@ try {
     $env:TEMP = $env:TMP = $workspace
     $env:FLUTTER_ROOT = $root
     if ($Chrome) { $env:CHROME_EXECUTABLE = $Chrome }
+    if ($SyntheticMedia -and $config.flutterVersion -ne '3.50.1') {
+        throw 'Synthetic media requires the local Flutter 3.50.1 test harness.'
+    }
     if ($config.flutterVersion -eq '3.50.1') {
         Copy-Item -LiteralPath (Join-Path $tools 'lib') -Destination $workspace -Recurse
         $loader = Join-Path $workspace 'lib/src/test/flutter_web_platform.dart'
         $source = Get-Content -LiteralPath $loader -Raw
         $source = $source.Replace('_fileSystem.path.fromUri(request.url)', 'request.url.path')
         [IO.File]::WriteAllText($loader, $source)
+        if ($SyntheticMedia) {
+            # Set both flags on the temporary test launcher only.
+            $launcher = Join-Path $workspace 'lib/src/web/chrome.dart'
+            $chromeSource = Get-Content -LiteralPath $launcher -Raw
+            $marker = "'--disable-extensions',"
+            if (!$chromeSource.Contains($marker)) { throw 'Cannot configure virtual media devices.' }
+            $chromeSource = $chromeSource.Replace($marker, "$marker '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',")
+            [IO.File]::WriteAllText($launcher, $chromeSource)
+            $Tests = @('--dart-define=KT_SYNTHETIC_MEDIA=true', 'test/group_video_browser_test.dart')
+        }
         foreach ($entry in $config.packages) {
             $entry.rootUri = if ($entry.name -eq 'flutter_tools') {
                 ([uri]($workspace + '\')).AbsoluteUri

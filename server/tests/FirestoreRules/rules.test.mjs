@@ -419,6 +419,31 @@ test('new messages require a QR contact relationship', async () => {
   await assertFails(send(client(a), a, c));
 });
 
+test('group video invites and pair signaling stay bound to the selected devices', async () => {
+  const device = (number, ch) => environment.authenticatedContext(String(number),
+    {device: ch.repeat(64)}).firestore();
+  const host = device(a, 'a'), guest = device(b, 'b'), other = device(b, 'c');
+  const seat = 'calls/' + callId, pair = 'calls/' + token;
+  const call = {caller:a, callee:b, callerDevice:'server', state:'ringing',
+    conference:callId, conferenceLive:true, links:{}, createdAt:serverTimestamp()};
+  await assertFails(setDoc(doc(host, seat), call));
+  await environment.withSecurityRulesDisabled(async context => {
+    const db = context.firestore();
+    await setDoc(doc(db,seat),call);
+    await setDoc(doc(db,pair), {caller:a, callee:b, callerDevice:digest, answeredBy:'b'.repeat(64),
+      state:'accepted', conferenceLink:true, acceptedAt:serverTimestamp(), createdAt:serverTimestamp()});
+  });
+  const answer = {state:'accepted',answeredBy:'b'.repeat(64),answerAttempt:token,acceptedAt:serverTimestamp()};
+  await assertFails(updateDoc(doc(guest,seat),{...answer,links:{[a]:token}}));
+  await assertSucceeds(updateDoc(doc(guest,seat),answer));
+  await assertFails(updateDoc(doc(other,seat),{state:'ended',endedAt:serverTimestamp()}));
+  const signal = {kind:'answer',sender:b,data:'sdp',createdAt:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(host,pair+'/signals/offer'),{...signal,sender:a,kind:'offer'}));
+  await assertFails(setDoc(doc(other,pair+'/signals/answer'),signal));
+  await assertSucceeds(setDoc(doc(guest,pair+'/signals/answer'),signal));
+  await assertFails(getDocs(collection(client(c),pair+'/signals')));
+});
+
 test('only the first answering installation can signal or hang up', async () => {
   const device = (number, ch) => environment.authenticatedContext(String(number),
     {device: ch.repeat(64)}).firestore();

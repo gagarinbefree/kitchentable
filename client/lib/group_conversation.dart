@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'video_calls.dart';
 import 'outbox.dart';
 import 'queued_bubble.dart';
 import 'chat_history_list.dart';
@@ -226,6 +227,14 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         subtitle: online ? 'На связи' : 'Идёт подключение...',
         icon: Icons.groups_outlined,
         actions: [
+          if (active && online && number != null)
+            IconButton(
+              tooltip: 'Групповой видеозвонок',
+              icon: const Icon(Icons.videocam),
+              onPressed: () => ref
+                  .read(videoProvider)
+                  .dialGroup(widget.session.id, header.value!.title, number),
+            ),
           if (active && online)
             IconButton(
               tooltip: 'Участники',

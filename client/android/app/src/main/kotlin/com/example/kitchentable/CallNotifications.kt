@@ -101,6 +101,7 @@ object CallNotifications {
         val nonce = UUID.randomUUID().toString()
         val voice = data["voice"] == "true"
         state.edit().putString("id", id).putString("nonce", nonce).putString("caller", caller.toString())
+            .putBoolean("groupVideo", data["groupVideo"] == "true")
             .putLong("expiresAt", expiry).putBoolean("voice", voice).apply()
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
         val channel = NotificationChannel(CHANNEL, "Входящие звонки", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -130,7 +131,7 @@ object CallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = activity(false, id.hashCode())
         val accept = activity(true, id.hashCode() + 1)
-        val name = callerName(context)
+        val name = if (data["groupVideo"] == "true") "Группа · ${callerName(context)}" else callerName(context)
         val person = Person.Builder().setName(name).setImportant(true).build()
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_message_notification)
@@ -148,8 +149,11 @@ object CallNotifications {
         notifications.notify(ID, notification)
     }
 
-    fun title(context: Context): String = if (prefs(context).getBoolean("voice", false))
-        "Входящий голосовой звонок" else "Входящий видеозвонок"
+    fun title(context: Context): String = when {
+        prefs(context).getBoolean("groupVideo", false) -> "Входящий групповой видеозвонок"
+        prefs(context).getBoolean("voice", false) -> "Входящий голосовой звонок"
+        else -> "Входящий видеозвонок"
+    }
 
     fun callerName(context: Context): String {
         val caller = prefs(context).getString("caller", "") ?: ""

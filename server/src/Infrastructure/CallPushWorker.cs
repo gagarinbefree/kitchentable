@@ -69,14 +69,15 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
         var devices = access.Database.Collection("subscribers").Document(callee.ToString(CultureInfo.InvariantCulture)).Collection("push");
         var markers = access.Database.Collection("callPushes");
         var voice = call.TryGetValue<bool>("voice", out var audioOnly) && audioOnly;
+        var groupVideo = call.ContainsField("conference");
         var registrations = await devices.GetSnapshotAsync(ct);
         await Task.WhenAll(Registrations(registrations).Select(registration =>
         {
             if (registration.ContainsField("token"))
-                return SendAndroid(reference, removed, voice, caller, callee, now, deadline, registration, ct);
+                return SendAndroid(reference, removed, voice, groupVideo, caller, callee, now, deadline, registration, ct);
             var kind = removed ? "ended" : "incoming";
             var marker = markers.Document($"{reference.Id}_{registration.Id}_{kind}");
-            return webPush.Send(registration.Reference, marker, deadline, ct, voice, reference.Id, removed);
+            return webPush.Send(registration.Reference, marker, deadline, ct, voice, reference.Id, removed, groupVideo);
         }));
     }
 
@@ -86,7 +87,7 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
             .OrderByDescending(d => d.Id.Length)
             .DistinctBy(d => d.TryGetValue<string>("token",out var token) ? token : d.GetValue<string>("endpoint"));
 
-    private async Task SendAndroid(DocumentReference reference, bool removed, bool voice, long caller, long callee,
+    private async Task SendAndroid(DocumentReference reference, bool removed, bool voice, bool groupVideo, long caller, long callee,
         DateTimeOffset now, DateTimeOffset deadline, DocumentSnapshot registration, CancellationToken ct)
     {
         var kind = removed ? "call_ended" : "incoming_call";
@@ -107,6 +108,7 @@ public sealed class CallPushWorker(TurnAccess access, IHttpClientFactory clients
                 {
                     ["type"] = kind, ["id"] = reference.Id,
                     ["voice"] = voice ? "true" : "false",
+                    ["groupVideo"] = groupVideo ? "true" : "false",
                     ["caller"] = caller.ToString(CultureInfo.InvariantCulture),
                     ["callee"] = callee.ToString(CultureInfo.InvariantCulture),
                     ["expiresAt"] = deadline.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture)

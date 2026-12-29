@@ -156,6 +156,10 @@ abstract interface class DirectTransport {
   Future<int> sendTo(int number, String token, String text, {String? replyTo});
 }
 
+class GroupVideoTooLarge implements Exception {
+  const GroupVideoTooLarge();
+}
+
 abstract interface class VideoWire {
   set onVideo(void Function(Map<String, dynamic>)? listener);
   Future<Object?> video(String method, List<Object> args);
