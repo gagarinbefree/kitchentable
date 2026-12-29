@@ -10,11 +10,13 @@ class VideoPage extends StatelessWidget {
     required this.controller,
     required this.call,
     required this.name,
+    this.avatar,
     this.names = const {},
   });
   final VideoController controller;
   final VideoSession call;
   final String name;
+  final Widget? avatar;
   final Map<int?, String> names;
 
   Widget _group(BuildContext context) {
@@ -140,7 +142,25 @@ class VideoPage extends StatelessWidget {
       final incoming = call.phase == VideoPhase.incoming;
       final audio = call.capture?.getAudioTracks().firstOrNull;
       return Scaffold(
-        appBar: AppBar(automaticallyImplyLeading: false, title: Text(name)),
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ?avatar,
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
         body: SafeArea(
           child: Column(
             children: [

@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'avatars.dart';
+import 'avatar_editor.dart';
 import 'deferred.dart';
 import 'offline.dart';
 import 'groups.dart';
@@ -125,7 +127,10 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                     itemBuilder: (_, index) {
                       final peer = contacts[index];
                       return CheckboxListTile(
-                        secondary: const Icon(Icons.person_outline),
+                        secondary: Avatar(
+                          AvatarId.user(peer),
+                          fallback: const Icon(Icons.person_outline),
+                        ),
                         title: Text(names[peer] ?? 'Абонент $peer'),
                         value: _selected.contains(peer),
                         onChanged:
@@ -217,7 +222,12 @@ class _GroupTileState extends ConsumerState<GroupTile> {
       contentPadding: entry.session == null
           ? null
           : const EdgeInsetsDirectional.only(start: 16),
-      leading: const Icon(Icons.groups_outlined),
+      leading: entry.session == null
+          ? const Icon(Icons.groups_outlined)
+          : Avatar(
+              AvatarId.group(entry.id),
+              fallback: const Icon(Icons.groups_outlined),
+            ),
       title: Text(label ?? 'Загрузка группы…'),
       trailing: offline || entry.session == null || label == null
           ? null
@@ -380,7 +390,14 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     String title,
     Map<int, String?> members,
   ) async {
-    if (action == 'delete') {
+    if (action == 'photo') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => AvatarEditor(id: AvatarId.group(widget.id)),
+        ),
+      );
+    } else if (action == 'delete') {
       if (await confirm(
             'Удалить группу «$title» и её переписку у всех участников?',
             'Удалить',
@@ -438,9 +455,15 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
             for (final n in contacts)
               SimpleDialogOption(
                 onPressed: () => Navigator.pop(ctx, n),
-                child: MenuLabel(
-                  Icons.person_outline,
-                  names[n] ?? 'Абонент $n',
+                child: Row(
+                  children: [
+                    Avatar(
+                      AvatarId.user(n),
+                      fallback: const Icon(Icons.person_outline),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(child: Text(names[n] ?? 'Абонент $n')),
+                  ],
                 ),
               ),
             SimpleDialogOption(
@@ -483,6 +506,10 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
               onSelected: (a) => manage(a, details.title, members),
               itemBuilder: (_) => const [
                 PopupMenuItem(
+                  value: 'photo',
+                  child: MenuLabel(Icons.add_a_photo_outlined, 'Изменить фото'),
+                ),
+                PopupMenuItem(
                   value: 'invite',
                   child: MenuLabel(
                     Icons.person_add_outlined,
@@ -514,6 +541,16 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                 ),
                 data: (people) => ListView(
                   children: [
+                    Center(
+                      child: Avatar(
+                        AvatarId.group(widget.id),
+                        size: 88,
+                        fallback: const CircleAvatar(
+                          radius: 44,
+                          child: Icon(Icons.groups_outlined, size: 44),
+                        ),
+                      ),
+                    ),
                     const ListTile(title: Text('Участники')),
                     for (final person in people.entries)
                       Builder(
@@ -524,9 +561,12 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                               'Абонент ${person.key}';
                           final pending = person.value == null;
                           return ListTile(
-                            leading: Icon(
-                              pending ? Icons.schedule : Icons.person_outline,
-                            ),
+                            leading: pending
+                                ? const Icon(Icons.schedule)
+                                : Avatar(
+                                    AvatarId.user(person.key),
+                                    fallback: const Icon(Icons.person_outline),
+                                  ),
                             title: Text(label),
                             subtitle: Text(
                               [

@@ -1,10 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'avatars.dart';
+
 class ConversationHeader extends StatelessWidget
     implements PreferredSizeWidget {
   const ConversationHeader({
     required this.title,
     required this.icon,
+    required this.avatar,
     required this.actions,
     this.subtitle,
     super.key,
@@ -12,6 +15,7 @@ class ConversationHeader extends StatelessWidget
 
   final String title;
   final IconData icon;
+  final AvatarId avatar;
   final String? subtitle;
   final List<Widget> actions;
 
@@ -30,13 +34,17 @@ class ConversationHeader extends StatelessWidget
       titleSpacing: 0,
       title: Row(
         children: [
-          CircleAvatar(
-            radius: narrow ? 14 : 20,
-            backgroundColor: theme.colorScheme.primaryContainer,
-            child: Icon(
-              icon,
-              size: narrow ? 18 : 24,
-              color: theme.colorScheme.onPrimaryContainer,
+          Avatar(
+            avatar,
+            size: narrow ? 28 : 40,
+            fallback: CircleAvatar(
+              radius: narrow ? 14 : 20,
+              backgroundColor: theme.colorScheme.primaryContainer,
+              child: Icon(
+                icon,
+                size: narrow ? 18 : 24,
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
             ),
           ),
           SizedBox(width: narrow ? 6 : 12),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'avatars.dart';
 import 'deferred.dart';
 import 'offline.dart';
 import 'client_platform.dart';
@@ -83,6 +84,13 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         builder: (_) => Consumer(
           builder: (_, ref, _) => VideoPage(
             controller: _video,
+            avatar: Avatar(
+              call.groupId != null
+                  ? AvatarId.group(call.groupId!)
+                  : AvatarId.user(call.peer),
+              size: 40,
+              fallback: const SizedBox.shrink(),
+            ),
             call: call,
             names: ref.watch(displayNamesProvider),
             name:
@@ -296,10 +304,15 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final unread = ref.watch(unreadProvider);
     final memberships = ref.watch(groupEntriesProvider);
     final groups = memberships.value ?? const <GroupEntry>[];
+    // Keep off-screen entries synchronized for the next offline launch.
+    for (final peer in inbox.contacts) {
+      ref.listen(avatarProvider(AvatarId.user(peer)), (_, _) {});
+    }
     // Keep the first page even for groups below the visible part of the list.
     for (final entry in groups) {
       ref.watch(groupDetailsProvider(entry.id));
       if (entry.session case final session?) {
+        ref.listen(avatarProvider(AvatarId.group(entry.id)), (_, _) {});
         ref.watch(
           groupHistoryProvider((session: session, limit: historyPageSize)),
         );
@@ -391,10 +404,16 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               ),
               Row(
                 children: [
-                  if (inbox.number == administratorNumber) ...[
-                    adminShield,
-                    const SizedBox(width: 8),
-                  ],
+                  if (inbox.number case final own?)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Avatar(
+                        AvatarId.user(own),
+                        fallback: own == administratorNumber
+                            ? adminShield
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,9 +504,13 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       ),
                       horizontalTitleGap: narrow ? 6 : null,
                       minLeadingWidth: narrow ? 24 : null,
-                      leading: admin
-                          ? adminShield
-                          : const Icon(Icons.person_outline),
+                      leading: Avatar(
+                        AvatarId.user(peer),
+                        size: narrow ? 28 : 36,
+                        fallback: admin
+                            ? adminShield
+                            : const Icon(Icons.person_outline),
+                      ),
                       title: Text(
                         names[peer] ?? 'Абонент $peer',
                         style: admin

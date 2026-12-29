@@ -11,7 +11,12 @@ export 'camera_io.dart'
     show StillCamera;
 
 class CameraPhotoPage extends StatefulWidget {
-  const CameraPhotoPage({required this.camera, super.key});
+  const CameraPhotoPage({
+    required this.camera,
+    this.confirmLabel = 'Отправить',
+    super.key,
+  });
+  final String confirmLabel;
   final StillCamera camera;
 
   @override
@@ -194,7 +199,7 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
                           ),
                           FilledButton(
                             onPressed: () => Navigator.pop(context, photo),
-                            child: const Text('Отправить'),
+                            child: Text(widget.confirmLabel),
                           ),
                         ],
                       ],

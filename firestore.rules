@@ -244,6 +244,15 @@ service cloud.firestore {
     function groupMemberPath(group, number) {
       return /databases/$(database)/documents/groups/$(group)/groupMembers/$(string(number));
     }
+    // Only the backend publishes versions. The actual JPEG stays on the VPS.
+    match /userAvatars/{owner} {
+      allow get: if own(owner) || (signedIn() && owner.matches('^[1-9][0-9]{0,15}$')
+        && exists(contactPath(me(), owner)) && exists(contactPath(owner, me())));
+    }
+    match /groupAvatars/{group} {
+      allow get: if signedIn() && get(groupMemberPath(group, me())).data.state == 'active'
+        && get(groupPath(group)).data.get('deleting', false) == false;
+    }
     function groupOwner(group) {
       return signedIn() && get(groupPath(group)).data.owner == me();
     }

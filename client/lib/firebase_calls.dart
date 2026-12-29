@@ -140,6 +140,7 @@ class FirebaseCalls {
           'kind': 'ring',
           'peer': data['caller'],
           'groupTitle': data['groupTitle'],
+          'groupId': data['groupId'],
           'voice': data['voice'] == true,
           if (created is Timestamp)
             'expiresAt': created

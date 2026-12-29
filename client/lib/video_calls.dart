@@ -35,6 +35,7 @@ class VideoSession {
     this.outgoing, {
     this.voice = false,
     this.groupTitle,
+    this.groupId,
   }) : speaker = !voice,
        phase = outgoing ? VideoPhase.outgoing : VideoPhase.incoming;
   final String id;
@@ -42,6 +43,7 @@ class VideoSession {
   final bool outgoing;
   final bool voice;
   final String? groupTitle;
+  final String? groupId;
   final participants = <int>{};
   final _peers = <int, _GroupPeer>{};
   RTCVideoRenderer? rendererFor(int number) => _peers[number]?.renderer;
@@ -189,6 +191,7 @@ class VideoController extends ChangeNotifier {
       owner,
       true,
       groupTitle: title,
+      groupId: group,
     );
     _begin(call);
     try {
@@ -309,6 +312,7 @@ class VideoController extends ChangeNotifier {
             false,
             voice: event['voice'] == true,
             groupTitle: event['groupTitle'] as String?,
+            groupId: event['groupId'] as String?,
           ),
           expiresAt: expiry is int ? expiry : null,
         );

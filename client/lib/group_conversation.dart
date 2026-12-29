@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'groups.dart';
+import 'avatars.dart';
 import 'video_calls.dart';
 import 'outbox.dart';
 import 'queued_bubble.dart';
@@ -223,6 +224,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     final draftQuote = replyTo == null || !active ? null : quote(ref, replyTo!);
     return Scaffold(
       appBar: ConversationHeader(
+        avatar: AvatarId.group(widget.session.id),
         title: header.value?.title ?? widget.title,
         subtitle: online ? 'На связи' : 'Идёт подключение...',
         icon: Icons.groups_outlined,

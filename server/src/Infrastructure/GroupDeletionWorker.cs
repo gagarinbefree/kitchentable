@@ -2,7 +2,7 @@ using Google.Cloud.Firestore;
 
 namespace KitchenTable.Infrastructure;
 
-public sealed class GroupDeletionWorker(TurnAccess access, ILogger<GroupDeletionWorker> logger) : BackgroundService
+public sealed class GroupDeletionWorker(TurnAccess access, AvatarStore avatars, ILogger<GroupDeletionWorker> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
@@ -12,7 +12,10 @@ public sealed class GroupDeletionWorker(TurnAccess access, ILogger<GroupDeletion
             var listener = pending.Listen(async (snapshot, token) =>
             {
                 foreach (var change in snapshot.Changes.Where(c => c.ChangeType != DocumentChange.Type.Removed))
+                {
+                    await avatars.RemoveGroup(change.Document.Id, token);
                     await Erase(change.Document.Reference, token);
+                }
             }, ct);
             try { await listener.ListenerTask; }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }

@@ -1,21 +1,39 @@
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:material_ui/material_ui.dart';
 
 import 'photo_validation.dart';
+import 'client_platform.dart';
 import 'round_playback_io.dart' show discardCapture;
 import 'round_recorder.dart';
 
 class StillCamera {
+  final _frame = GlobalKey();
+  rtc.RTCVideoRenderer? _view;
+  rtc.MediaStream? _stream;
   CameraController? _controller;
   List<CameraDescription>? _lenses;
 
   bool get canSwitch =>
+      !isWindowsDesktop &&
       _lenses!.any((c) => c.lensDirection == CameraLensDirection.front) &&
       _lenses!.any((c) => c.lensDirection == CameraLensDirection.back);
 
   Future<void> open({required bool front}) async {
+    if (isWindowsDesktop) {
+      final view = _view = rtc.RTCVideoRenderer();
+      await view.initialize();
+      _stream = await rtc.navigator.mediaDevices.getUserMedia({
+        'audio': false,
+        'video': true,
+      });
+      view.srcObject = _stream;
+      return;
+    }
     final lenses = _lenses ??= await availableCameras();
     if (lenses.isEmpty) {
       _lenses = null;
@@ -37,9 +55,34 @@ class StillCamera {
     await controller.initialize();
   }
 
-  Widget preview() => CameraPreview(_controller!);
+  Widget preview() => isWindowsDesktop
+      ? RepaintBoundary(
+          key: _frame,
+          child: rtc.RTCVideoView(
+            _view!,
+            objectFit: rtc.RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+          ),
+        )
+      : CameraPreview(_controller!);
 
   Future<Uint8List> capture() async {
+    if (isWindowsDesktop) {
+      final frame = _frame.currentContext?.findRenderObject();
+      if (frame is! RenderRepaintBoundary ||
+          !frame.hasSize ||
+          _view!.videoWidth == 0) {
+        throw const FormatException('Камера ещё не готова. Повторите снимок.');
+      }
+      final image = await frame.toImage(
+        pixelRatio: 1280 / frame.size.longestSide,
+      );
+      try {
+        final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+        return Uint8List.sublistView(bytes!);
+      } finally {
+        image.dispose();
+      }
+    }
     final file = await _controller!.takePicture();
     try {
       if (await file.length() > maxPhotoSize) {
@@ -52,6 +95,17 @@ class StillCamera {
   }
 
   Future<void> close() async {
+    final stream = _stream;
+    final view = _view;
+    _stream = null;
+    _view = null;
+    if (stream != null) {
+      for (final track in stream.getTracks()) {
+        await track.stop();
+      }
+      await stream.dispose();
+    }
+    await view?.dispose();
     final controller = _controller;
     _controller = null;
     await controller?.dispose();

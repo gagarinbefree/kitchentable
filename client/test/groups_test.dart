@@ -330,6 +330,25 @@ void main() {
     TargetPlatform.windows,
   }));
 
+  testWidgets('only my own profile offers the avatar editor', (tester) async {
+    final groups = MemoryGroups();
+    addTearDown(groups.changed.close);
+    await open(tester, groups);
+    await tester.tap(find.byTooltip('Редактировать имя абонента Миша'));
+    await tester.pumpAndSettle();
+    expect(find.text('Изменить фото'), findsNothing);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Мой профиль'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Изменить фото'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выбрать фото'), findsOneWidget);
+    expect(find.text('Сделать снимок'), findsOneWidget);
+    expect(find.text('Удалить фото'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('inbox menus align with the profile on a phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -666,6 +685,14 @@ void main() {
     await tester.tap(find.byTooltip('Управление группой'));
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.person_add_outlined), findsOneWidget);
+    await tester.tap(find.text('Изменить фото'));
+    await tester.pumpAndSettle();
+    expect(find.text('Выбрать фото'), findsOneWidget);
+    expect(find.text('Сделать снимок'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Управление группой'));
+    await tester.pumpAndSettle();
     expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
     expect(find.byIcon(Icons.delete_outline), findsOneWidget);
     await tester.tap(find.text('Переименовать'));

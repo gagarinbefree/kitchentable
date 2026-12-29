@@ -25,6 +25,30 @@ public static class PhotoEndpoints
             try { return await next(ctx); }
             catch (PhotoFailure e) { return Results.StatusCode(e.Status); }
         });
+        const string avatarPath = "/photos/avatar/{kind}/{id}";
+        authenticated.MapGet(avatarPath, async (string kind, string id, string version, HttpContext http,
+            AvatarStore store, CancellationToken ct) =>
+        {
+            var jpeg = await store.Read(AvatarKey.Parse(kind, id), Owner(http), version, ct);
+            return Results.Bytes(jpeg, "image/jpeg");
+        });
+        authenticated.MapPut(avatarPath, async (string kind, string id, HttpContext http,
+            AvatarStore store, CancellationToken ct) =>
+        {
+            var key = AvatarKey.Parse(kind, id);
+            if (http.Request.ContentLength > AvatarStore.Limit) throw new PhotoFailure(413);
+            var data = new byte[AvatarStore.Limit + 1];
+            var count = await http.Request.Body.ReadAtLeastAsync(data, data.Length, false, ct);
+            if (count > AvatarStore.Limit) throw new PhotoFailure(413);
+            var version = await store.Change(key, Owner(http), data[..count], ct);
+            return Results.Text(version!);
+        }).WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(AvatarStore.Limit));
+        authenticated.MapPost(avatarPath + "/remove", async (string kind, string id, HttpContext http,
+            AvatarStore store, CancellationToken ct) =>
+        {
+            await store.Change(AvatarKey.Parse(kind,id), Owner(http), null, ct);
+            return Results.NoContent();
+        });
         authenticated.MapPost("/calls/group", async (GroupVideoStart request, HttpContext http,
             FirestoreDb db, CancellationToken ct) =>
         {

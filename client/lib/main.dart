@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat.dart';
+import 'avatars.dart';
 import 'deferred.dart';
 import 'offline.dart';
 import 'client_platform.dart';
@@ -311,6 +312,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
     };
     return Scaffold(
       appBar: ConversationHeader(
+        avatar: AvatarId.user(peer),
         title: peerName,
         subtitle: status,
         icon: Icons.forum_outlined,

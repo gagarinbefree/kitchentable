@@ -57,6 +57,32 @@ const sealed = sender => ({
   body: 'Обновите KitchenTable для чтения сообщения',
   cipher: JSON.stringify({v:1,boxes:{[sender]:'A'.repeat(56)}})
 });
+test('only the owner and mutual contacts can watch a personal avatar version', async () => {
+  const path = 'userAvatars/' + alice;
+  const version = {version: 'v1'};
+  await env.withSecurityRulesDisabled(ctx => setDoc(doc(ctx.firestore(), path), version));
+  await assertSucceeds(getDoc(doc(db(alice), path)));
+  await assertSucceeds(getDoc(doc(db(bob), path)));
+  await assertFails(getDoc(doc(db(claire), path)));
+  await assertFails(getDocs(collection(db(alice), 'userAvatars')));
+  await assertFails(setDoc(doc(db(alice), path), version));
+  await assertFails(deleteDoc(doc(db(bob), path)));
+});
+
+test('only active group members can watch an avatar and no client can replace it', async () => {
+  const path = 'groupAvatars/' + group.split('/')[1];
+  await create(db(alice));
+  await invite(db(alice));
+  await assertFails(getDoc(doc(db(bob), path)));
+  await assertFails(getDoc(doc(db(claire), path)));
+  await accept(db(bob));
+  await assertSucceeds(getDoc(doc(db(bob), path)));
+  await assertFails(setDoc(doc(db(alice), path), {version: 'forged'}));
+  await assertFails(deleteDoc(doc(db(bob), path)));
+  await deleteDoc(doc(db(alice), member(bob)));
+  await assertFails(getDoc(doc(db(bob), path)));
+});
+
 test('group accepts plain text but rejects malformed or mixed packets', async () => {
   const owner = db(alice);
   await create(owner);

@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_android/shared_preferences_android.dart';
 
 import 'chat.dart';
+import 'avatars.dart';
+import 'avatar_editor.dart';
 import 'client_platform.dart';
 import 'room_transport.dart';
 
@@ -270,6 +272,16 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              Center(
+                child: Avatar(
+                  AvatarId.user(administratorNumber),
+                  size: 88,
+                  fallback: const Icon(
+                    Icons.admin_panel_settings_outlined,
+                    size: 48,
+                  ),
+                ),
+              ),
               Text(
                 ref.watch(displayNamesProvider)[peer] ??
                     initialAdministratorName,
@@ -293,6 +305,36 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (peer != null)
+              Center(
+                child: Avatar(
+                  AvatarId.user(peer),
+                  size: 88,
+                  fallback: CircleAvatar(
+                    radius: 44,
+                    child: Icon(
+                      peer == administratorNumber
+                          ? Icons.admin_panel_settings_outlined
+                          : Icons.person_outline,
+                      size: 44,
+                    ),
+                  ),
+                ),
+              ),
+            if (widget.isMine && peer != null && peer == owner)
+              Center(
+                child: TextButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => AvatarEditor(id: AvatarId.user(peer)),
+                    ),
+                  ),
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: const Text('Изменить фото'),
+                ),
+              ),
+            const SizedBox(height: 12),
             if (widget.number != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
