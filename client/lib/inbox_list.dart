@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'avatars.dart';
 import 'profiles.dart';
 
 const _key = 'inbox.order';
@@ -21,6 +22,25 @@ Future<List<String>> readInboxOrder(SharedPreferencesAsync prefs) async {
     }
   }
   return const [];
+}
+
+class InboxAvatar extends StatelessWidget {
+  const InboxAvatar(this.id, {required this.fallback, super.key});
+
+  static const gap = 8.0;
+  final AvatarId? id;
+  final Widget fallback;
+
+  @override
+  Widget build(BuildContext context) {
+    final target = id;
+    return SizedBox.square(
+      dimension: 36,
+      child: Center(
+        child: target == null ? fallback : Avatar(target, fallback: fallback),
+      ),
+    );
+  }
 }
 
 class InboxList extends ConsumerStatefulWidget {
@@ -89,7 +109,16 @@ class _InboxListState extends ConsumerState<InboxList> {
                 ..gestureSettings = MediaQuery.gestureSettingsOf(context),
             );
           },
-          child: widget.itemBuilder(context, indices[id]!),
+          child: ListTileTheme.merge(
+            contentPadding: EdgeInsets.zero,
+            minLeadingWidth: 0,
+            horizontalTitleGap: InboxAvatar.gap,
+            // Desktop density must not move titles relative to the profile row.
+            visualDensity: VisualDensity(
+              vertical: Theme.of(context).visualDensity.vertical,
+            ),
+            child: widget.itemBuilder(context, indices[id]!),
+          ),
         );
       },
     );

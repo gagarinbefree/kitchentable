@@ -406,8 +406,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 children: [
                   if (inbox.number case final own?)
                     Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Avatar(
+                      padding: const EdgeInsets.only(right: InboxAvatar.gap),
+                      child: InboxAvatar(
                         AvatarId.user(own),
                         fallback: own == administratorNumber
                             ? adminShield
@@ -499,14 +499,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     final admin = peer == administratorNumber;
                     final preview = previews[peer];
                     return ListTile(
-                      contentPadding: EdgeInsetsDirectional.only(
-                        start: narrow ? 0 : 16,
-                      ),
-                      horizontalTitleGap: narrow ? 6 : null,
-                      minLeadingWidth: narrow ? 24 : null,
-                      leading: Avatar(
+                      leading: InboxAvatar(
                         AvatarId.user(peer),
-                        size: narrow ? 28 : 36,
                         fallback: admin
                             ? adminShield
                             : const Icon(Icons.person_outline),

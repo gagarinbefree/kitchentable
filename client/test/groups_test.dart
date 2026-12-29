@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:kitchentable/avatars.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
 import 'package:kitchentable/inbox_list.dart';
@@ -180,10 +182,16 @@ Future<void> open(
   DevicePreferences? prefs,
   DirectFake? direct,
   SaveEdit? saveEdit,
+  Set<AvatarId> photos = const {},
 }) async {
+  final jpeg = photos.isEmpty
+      ? null
+      : img.encodeJpg(img.Image(width: 8, height: 8));
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        for (final id in photos)
+          avatarProvider(id).overrideWith((_) => Stream.value(jpeg)),
         directTransportProvider.overrideWithValue(
           direct ?? (DirectFake()..peers.addAll([100002, 100003])),
         ),
@@ -348,6 +356,49 @@ void main() {
     expect(find.text('Удалить фото'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
+
+  for (final width in [280.0, 360.0, 1024.0]) {
+    testWidgets('inbox avatars line up with the profile at width $width', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final groups = MemoryGroups();
+      addTearDown(groups.changed.close);
+      await groups.create('group', 'Кухня', [100002], 'Я');
+      await groups.create('second', 'Друзья', [100003], 'Я');
+      await open(tester, groups, photos: {
+        AvatarId.user(100001),
+        AvatarId.user(100002),
+        const AvatarId.group('group'),
+      });
+
+      final photos = find.descendant(
+        of: find.byType(Avatar),
+        matching: find.byType(Image),
+      );
+      expect(photos, findsNWidgets(3));
+      final profile = tester.getCenter(photos.first).dx;
+      expect(
+        tester.getTopLeft(photos.first).dx,
+        tester.getTopLeft(find.text('Абоненты')).dx,
+      );
+      final nameStart = tester.getTopLeft(find.text('Я')).dx;
+      expect(nameStart, tester.getTopRight(photos.first).dx + 8);
+      for (final name in ['Кухня', 'Друзья', 'Миша', 'Абонент 100003']) {
+        expect(tester.getTopLeft(find.text(name)).dx, nameStart, reason: name);
+      }
+      for (final icon in [
+        photos.at(1),
+        photos.at(2),
+        find.byIcon(Icons.groups_outlined),
+        find.byIcon(Icons.person_outline),
+      ]) {
+        expect(tester.getCenter(icon).dx, profile);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
 
   testWidgets('inbox menus align with the profile on a phone', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 720));

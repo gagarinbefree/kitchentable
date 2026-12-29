@@ -8,6 +8,7 @@ import 'deferred.dart';
 import 'offline.dart';
 import 'groups.dart';
 import 'group_conversation.dart';
+import 'inbox_list.dart';
 import 'menu_label.dart';
 import 'profiles.dart';
 
@@ -219,15 +220,10 @@ class _GroupTileState extends ConsumerState<GroupTile> {
     if (title.hasValue && title.value == null) return const SizedBox.shrink();
     final label = title.value?.title;
     return ListTile(
-      contentPadding: entry.session == null
-          ? null
-          : const EdgeInsetsDirectional.only(start: 16),
-      leading: entry.session == null
-          ? const Icon(Icons.groups_outlined)
-          : Avatar(
-              AvatarId.group(entry.id),
-              fallback: const Icon(Icons.groups_outlined),
-            ),
+      leading: InboxAvatar(
+        entry.session == null ? null : AvatarId.group(entry.id),
+        fallback: const Icon(Icons.groups_outlined),
+      ),
       title: Text(label ?? 'Загрузка группы…'),
       trailing: offline || entry.session == null || label == null
           ? null
