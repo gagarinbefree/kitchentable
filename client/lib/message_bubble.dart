@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
+import 'avatars.dart';
 import 'chat_file.dart';
 import 'document_tile.dart';
 import 'menu_label.dart';
@@ -102,6 +103,7 @@ class MessageBubble extends StatelessWidget {
     required this.time,
     required this.mine,
     required this.author,
+    this.groupSender,
     required this.status,
     this.photoId,
     this.file,
@@ -175,6 +177,7 @@ class MessageBubble extends StatelessWidget {
 
   final MessageStatus? status;
   final String author;
+  final int? groupSender;
   final String text;
   final DateTime? time;
   final bool mine;
@@ -233,6 +236,13 @@ class MessageBubble extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (groupSender case final sender?)
+                          Avatar(
+                            AvatarId.user(sender),
+                            size: 24,
+                            photoPadding: const EdgeInsets.fromLTRB(0, 2, 5, 3),
+                            fallback: const SizedBox.shrink(),
+                          ),
                         Flexible(
                           child: Padding(
                             // The frame contributes one pixel to the top inset.

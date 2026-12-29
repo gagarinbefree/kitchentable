@@ -27,6 +27,7 @@ class QueuedBubble extends ConsumerWidget {
     return MessageBubble(
       queued: true,
       author: author,
+      groupSender: job.group == null ? null : owner,
       mine: true,
       text: job.body,
       time: job.time,

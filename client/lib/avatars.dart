@@ -215,17 +215,24 @@ Stream<Uint8List?> watchAvatar(
 }
 
 class Avatar extends ConsumerWidget {
-  const Avatar(this.id, {required this.fallback, this.size = 36, super.key});
+  const Avatar(
+    this.id, {
+    required this.fallback,
+    this.size = 36,
+    this.photoPadding,
+    super.key,
+  });
   final AvatarId id;
   final Widget fallback;
   final double size;
+  final EdgeInsets? photoPadding;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bytes = ref.watch(avatarProvider(id)).value;
     if (bytes == null) return fallback;
     final colors = Theme.of(context).colorScheme;
-    return SizedBox.square(
+    final photo = SizedBox.square(
       dimension: size,
       child: Stack(
         fit: StackFit.expand,
@@ -256,5 +263,7 @@ class Avatar extends ConsumerWidget {
         ],
       ),
     );
+    final padding = photoPadding;
+    return padding == null ? photo : Padding(padding: padding, child: photo);
   }
 }

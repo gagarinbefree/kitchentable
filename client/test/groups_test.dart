@@ -12,8 +12,11 @@ import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
 import 'package:kitchentable/inbox_list.dart';
 import 'package:kitchentable/main.dart';
+import 'package:kitchentable/message_bubble.dart';
 import 'package:kitchentable/message_edit.dart';
+import 'package:kitchentable/outbox.dart';
 import 'package:kitchentable/profiles.dart';
+import 'package:kitchentable/queued_bubble.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'support/device_preferences.dart';
@@ -813,6 +816,109 @@ void main() {
     }
     await groups.changed.close();
   });
+  testWidgets('group messages show only real author photos beside names', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final groups = MemoryGroups();
+    addTearDown(groups.changed.close);
+    await groups.create('group', 'Кухня', [100002, 100003], 'Я');
+    for (final sender in [100001, 100002, 100003]) {
+      groups.posts.add((
+        id: 'post-$sender',
+        sender: sender,
+        author: 'Абонент $sender',
+        body: 'Текст $sender',
+        photoId: null,
+        roundSeconds: null,
+        voiceSeconds: null,
+        file: null,
+        linkId: null,
+        replyTo: null,
+        reactions: const <int, int>{},
+        revision: 0,
+        encrypted: false,
+        joined: false,
+        sentAt: Timestamp.now(),
+      ));
+    }
+    await open(tester, groups, photos: {
+      AvatarId.user(100001),
+      AvatarId.user(100002),
+    });
+    await tester.tap(find.text('Кухня'));
+    await tester.pumpAndSettle();
+    for (final sender in [100001, 100002, 100003]) {
+      final body = find.text('Текст $sender');
+      final bubble = find.ancestor(
+        of: body,
+        matching: find.byType(MessageBubble),
+      );
+      final photo = find.descendant(of: bubble, matching: find.byType(Image));
+      final label = find.descendant(
+        of: bubble,
+        matching: find.textContaining(' · '),
+      );
+      if (sender == 100003) {
+        expect(photo, findsNothing);
+        expect(find.byIcon(Icons.person_outline), findsNothing);
+        expect(tester.getTopLeft(label).dx, tester.getTopLeft(body).dx);
+      } else {
+        expect(photo, findsOneWidget);
+        expect(
+          tester.getTopRight(photo).dx,
+          lessThan(tester.getTopLeft(label).dx),
+        );
+        final avatar = find.ancestor(of: photo, matching: find.byType(Avatar));
+        expect(tester.widget<Avatar>(avatar).id, AvatarId.user(sender));
+      }
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('only queued group messages show my photo', (tester) async {
+    final jpeg = img.encodeJpg(img.Image(width: 8, height: 8));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          avatarProvider(AvatarId.user(100002))
+              .overrideWith((_) => Stream.value(jpeg)),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                for (final group in [true, false])
+                  QueuedBubble(
+                    QueuedMessage('job-$group', {
+                      'time': 0,
+                      'body': 'Текст',
+                      if (group) 'group': 'family' else 'peer': 100003,
+                    }),
+                    100002,
+                    'Миша',
+                    null,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final jobs = find.byType(QueuedBubble);
+    expect(find.byIcon(Icons.schedule), findsNWidgets(2));
+    expect(
+      find.descendant(of: jobs.first, matching: find.byType(Image)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: jobs.last, matching: find.byType(Image)),
+      findsNothing,
+    );
+  });
+
   testWidgets('group message preview uses the same contact name as the chat', (
     tester,
   ) async {

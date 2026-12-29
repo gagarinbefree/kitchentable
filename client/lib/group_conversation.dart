@@ -431,6 +431,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                       : null,
                                   time: at,
                                   author: author,
+                                  groupSender: post.sender,
                                   mine: mine,
                                   status: mine ? status : null,
                                 );
