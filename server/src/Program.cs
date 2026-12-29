@@ -6,6 +6,11 @@ using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddHttpClient("hawk", client => client.Timeout = TimeSpan.FromSeconds(6))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RemoveAllLoggers();
+builder.Services.AddSingleton<HawkReporter>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<HawkReporter>());
 builder.AddContactApprovals();
 builder.Services.AddSingleton<DeviceAccess>();
 builder.Services.AddHostedService<DeviceCleanup>();
@@ -43,6 +48,9 @@ var trustedGateway = IPAddress.TryParse(builder.Configuration["Proxy:TrustedAddr
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("diagnostics", context =>
+        RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
     options.AddPolicy("device-start", context =>
         RateLimitPartition.GetFixedWindowLimiter(ClientAddress.Get(context, trustedGateway),
             _ => new FixedWindowRateLimiterOptions { PermitLimit = 6, Window = TimeSpan.FromMinutes(10), QueueLimit = 0 }));
@@ -57,6 +65,26 @@ builder.Services.AddRateLimiter(options =>
             }));
 });
 var turnApp = builder.Build();
+var hawk = turnApp.Services.GetRequiredService<HawkReporter>();
+turnApp.Services.GetRequiredService<ILoggerFactory>().AddProvider(new HawkLogProvider(hawk.Report));
+turnApp.Use(async (http, next) =>
+{
+    var started = Environment.TickCount64;
+    try { await next(); }
+    catch (Exception ex) when (!http.RequestAborted.IsCancellationRequested)
+    {
+        hawk.Report(Diagnostic.Server("requestFailed", ex.GetType().Name, Environment.TickCount64 - started));
+        throw;
+    }
+    var elapsed = Environment.TickCount64 - started;
+    if (!http.RequestAborted.IsCancellationRequested && (http.Response.StatusCode >= 500 || elapsed >= 5000))
+    {
+        // Only a static route template, never the request path, query or headers.
+        var route = (http.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "unknown";
+        hawk.Report(Diagnostic.Server(http.Response.StatusCode >= 500 ? "httpError" : "slowRequest",
+            $"{http.Response.StatusCode} {route}", elapsed));
+    }
+});
 turnApp.UseWhen(context => context.Request.Path == "/turn/credentials" || context.Request.Path == "/contacts/requests",
     branch => branch.UseCors("pages"));
 turnApp.UseCors();

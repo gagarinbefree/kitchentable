@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show listEquals, mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'room_transport.dart';
+import 'diagnostics.dart';
 import 'firebase_transport.dart';
 import 'unread.dart';
 import 'offline.dart';
@@ -141,7 +142,8 @@ class DirectChat extends Notifier<ChatState> {
       await _refresh(session);
     } on SubscriberBanned {
       _disconnect(session, banned: true);
-    } on Exception {
+    } on Exception catch (error) {
+      diagnostics.add(Incident.connectFailed, error: error);
       _disconnect(session);
     }
   }

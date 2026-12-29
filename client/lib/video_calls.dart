@@ -7,6 +7,7 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'diagnostics.dart';
 import 'client_platform.dart';
 import 'room_transport.dart';
 import 'android_calls.dart';
@@ -478,6 +479,7 @@ class VideoController extends ChangeNotifier {
             .catchError((Object _) => null);
         notifyListeners();
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+          diagnostics.add(Incident.callFailed);
         unawaited(_finish(call, 'Связь прервалась', signal: true));
       } else if (state ==
           RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {

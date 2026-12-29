@@ -1,6 +1,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cryptography/cryptography.dart';
 
+import 'diagnostics.dart';
 import 'message_cipher.dart';
 import 'messaging_keys.dart';
 import 'secure_messages.dart';
@@ -42,7 +43,7 @@ final class FirebaseEncryption {
       }, previous: (peer) => previous[peer] ?? []);
       final value = await secure.publicKey;
       final ref = _document(number);
-      await database.runTransaction((tx) async {
+      await database.monitoredTransaction((tx) async {
         final current = await tx.get(ref);
         if (!current.exists) {
           tx.set(ref, {'key': value});

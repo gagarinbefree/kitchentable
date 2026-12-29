@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:uuid/uuid.dart';
 
+import 'diagnostics.dart';
+
 class _AnsweredElsewhere implements Exception {
   const _AnsweredElsewhere();
 }
@@ -237,7 +239,7 @@ class FirebaseCalls {
     }
   }
 
-  Future<void> _renew(String id) => database.runTransaction((
+  Future<void> _renew(String id) => database.monitoredTransaction((
     transaction,
   ) async {
     final slot = await transaction.get(_ownSlot);
@@ -246,7 +248,7 @@ class FirebaseCalls {
     }
   });
   Future<void> _clearSlot(String id) async {
-    await database.runTransaction((transaction) async {
+    await database.monitoredTransaction((transaction) async {
       final slot = await transaction.get(_ownSlot);
       if (slot.data()?['id'] == id) transaction.delete(_ownSlot);
     });
@@ -256,7 +258,7 @@ class FirebaseCalls {
   }
 
   Future<void> _end(String id, {bool decline = false}) async {
-    final ended = await database.runTransaction((transaction) async {
+    final ended = await database.monitoredTransaction((transaction) async {
       final reference = _reference(id);
       final data = (await transaction.get(reference)).data();
       if (data == null || data['state'] == 'ended') return true;
@@ -316,7 +318,7 @@ class FirebaseCalls {
       final otherSlot = database.collection('callSlots').doc('$peer');
       _outgoing = id;
       try {
-        await database.runTransaction((transaction) async {
+        await database.monitoredTransaction((transaction) async {
           await transaction.get(_ownSlot);
           transaction.set(_reference(id), {
             'caller': number,
@@ -346,7 +348,7 @@ class FirebaseCalls {
     if (method == 'VideoAccept') {
       _accepted.add(id);
       try {
-        await database.runTransaction((transaction) async {
+        await database.monitoredTransaction((transaction) async {
           final call = await transaction.get(_reference(id));
           final data = call.data();
           if (data?['state'] == 'accepted') {
@@ -380,7 +382,7 @@ class FirebaseCalls {
       throw const FormatException('Call belongs to another device');
     }
     if (method == 'VideoConnected') {
-      await database.runTransaction((transaction) async {
+      await database.monitoredTransaction((transaction) async {
         final call = _reference(id);
         final data = (await transaction.get(call)).data();
         if (data?['state'] == 'accepted' && data?['connectedAt'] == null) {

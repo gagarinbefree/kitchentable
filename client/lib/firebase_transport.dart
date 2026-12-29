@@ -11,6 +11,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'diagnostics.dart';
 import 'firebase_contacts.dart';
 import 'client_platform.dart';
 import 'firebase_encryption.dart';
@@ -175,6 +176,8 @@ class FirebaseDirect
     }
     if (generation != _generation) return;
     _number = ownNumber;
+    diagnostics.headers = apiHeaders;
+    unawaited(diagnostics.flush());
     _database = FirebaseFirestore.instanceFor(app: app);
     final subscriber = database.collection('subscribers').doc('$number');
     try {
@@ -403,7 +406,7 @@ class FirebaseDirect
   Future<void> acknowledge(Message message, ReceiptKind kind) async {
     if (message.recipient != number || message.token == null) return;
     final reference = _progress(message.sender, number).doc(kind.name);
-    await database.runTransaction((tx) async {
+    await database.monitoredTransaction((tx) async {
       final previous = await tx.get(reference);
       if ((previous.data()?['id'] as int? ?? 0) < message.id) {
         tx.set(reference, {'id': message.id, 'token': message.token});
@@ -431,7 +434,7 @@ class FirebaseDirect
     final digest = sha256.convert(bytes).toString();
     final marker = database.collection('contactInviteOwners').doc('$number');
     final invitation = database.collection('contactInvites').doc(digest);
-    await database.runTransaction((transaction) async {
+    await database.monitoredTransaction((transaction) async {
       final previous = await transaction.get(marker);
       final oldDigest = previous.data()?['digest'];
       if (oldDigest is String && oldDigest != digest) {
@@ -583,7 +586,7 @@ class FirebaseDirect
   @override
   Future<void> restoreChat(String key, int hiddenAt) async {
     final reference = database.doc('subscribers/$number/hiddenChats/$key');
-    await database.runTransaction((transaction) async {
+    await database.monitoredTransaction((transaction) async {
       final snapshot = await transaction.get(reference);
       // Another linked device may already have hidden the chat again.
       final at = snapshot.data()?['at'] as Timestamp?;
@@ -616,7 +619,7 @@ class FirebaseDirect
       int? proposedId;
       try {
         return await encryptedWrite<int, Transaction>(
-          database.runTransaction<int>,
+          database.monitoredTransaction<int>,
           (transaction) async {
             final previous = await transaction.get(request);
             if (previous.exists) {

@@ -25,6 +25,14 @@ public static class PhotoEndpoints
             try { return await next(ctx); }
             catch (PhotoFailure e) { return Results.StatusCode(e.Status); }
         });
+        authenticated.MapPost("/photos/diagnostics", (Diagnostic[] events, HawkReporter reporter) =>
+        {
+            if (events.Length is 0 or > 5 || events.Any(item => item is null || !item.ValidClient()))
+                return Results.BadRequest();
+            foreach (var item in events) reporter.Report(item);
+            return Results.NoContent();
+        }).RequireRateLimiting("diagnostics")
+          .WithMetadata(new Microsoft.AspNetCore.Mvc.RequestSizeLimitAttribute(4096));
         const string avatarPath = "/photos/avatar/{kind}/{id}";
         authenticated.MapGet(avatarPath, async (string kind, string id, string version, HttpContext http,
             AvatarStore store, CancellationToken ct) =>

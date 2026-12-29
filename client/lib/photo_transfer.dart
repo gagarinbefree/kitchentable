@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import 'diagnostics.dart';
 import 'chat.dart';
 import 'chat_file.dart';
 import 'outbox.dart';
@@ -603,6 +604,12 @@ class PhotoSync extends ChangeNotifier {
             }
             progress.remove(entry.key);
           } catch (e) {
+            diagnostics.add(
+              _inbox.containsKey(entry.key)
+                  ? Incident.downloadFailed
+                  : Incident.sendFailed,
+              error: e,
+            );
             if (e is PhotoRequestError &&
                 e.status == 413 &&
                 keys.contains('file-${entry.key}') &&

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
 import 'chat.dart';
+import 'diagnostics.dart';
 import 'chat_file.dart';
 import 'groups.dart';
 import 'link_service.dart';
@@ -390,6 +391,7 @@ class Outbox extends Notifier<List<QueuedMessage>> {
       }
     } catch (error) {
       if (!ref.mounted || !state.contains(job) || job.sent) return;
+      diagnostics.add(Incident.sendFailed, error: error);
       final failure = _permanent(error);
       if (failure != null && _online) {
         job.data['failure'] = failure;

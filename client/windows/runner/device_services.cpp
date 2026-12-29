@@ -1,5 +1,6 @@
 #include "device_services.h"
 #include "tray.h"
+#include "ui_watchdog.h"
 
 #include <bcrypt.h>
 #include <shlobj.h>
@@ -232,10 +233,24 @@ class DesktopCheck final : public AppCheckProviderFactory, public AppCheckProvid
   ComPtr<ICoreWebView2Controller> controller_;
 };
 DesktopCheck check;
+UiWatchdog watchdog;
 }  // namespace
 
 void StartDeviceServices(HWND window, flutter::BinaryMessenger* messenger) {
   check.Start(window);
+  watchdog.Start(window);
+  flutter::MethodChannel<> diagnostics(messenger, "kitchentable/diagnostics",
+      &flutter::StandardMethodCodec::GetInstance());
+  diagnostics.SetMethodCallHandler([](const auto& call, auto result) {
+    if (call.method_name() == "stall") {
+      result->Success(flutter::EncodableValue(watchdog.Pending()));
+    } else if (call.method_name() == "ack" && call.arguments()) {
+      watchdog.Acknowledge(call.arguments()->LongValue());
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
   flutter::MethodChannel<> tray(messenger, "kitchentable/tray",
                                &flutter::StandardMethodCodec::GetInstance());
   tray.SetMethodCallHandler([window](const auto& call, auto result) {
@@ -291,4 +306,7 @@ bool HandleDeviceServices(UINT message, WPARAM parameter) {
   return true;
 }
 
-void StopDeviceServices() { check.Stop(); }
+void StopDeviceServices() {
+  watchdog.Stop();
+  check.Stop();
+}

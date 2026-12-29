@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'diagnostics.dart';
 import 'chat.dart';
 import 'offline.dart';
 import 'outbox.dart';
@@ -304,7 +305,7 @@ class FirebaseGroups implements GroupStore {
 
   @override
   Future<void> invite(String id, int peer) =>
-      database.runTransaction((tx) async {
+      database.monitoredTransaction((tx) async {
         final member = _groups.doc(id).collection('groupMembers').doc('$peer');
         if ((await tx.get(member)).exists) return;
         tx.set(member, {
@@ -318,7 +319,7 @@ class FirebaseGroups implements GroupStore {
 
   @override
   Future<void> removeMember(String id, int peer, {required bool pending}) =>
-      database.runTransaction((tx) async {
+      database.monitoredTransaction((tx) async {
         final member = _groups.doc(id).collection('groupMembers').doc('$peer');
         final snapshot = await tx.get(member);
         if (!snapshot.exists) return;
@@ -431,7 +432,7 @@ class FirebaseGroups implements GroupStore {
     );
     final members = group.collection('groupMembers');
     try {
-      await encryptedWrite<void, Transaction>(database.runTransaction<void>, (
+      await encryptedWrite<void, Transaction>(database.monitoredTransaction<void>, (
         tx,
       ) async {
         // A join updates the group document. A removal changes a member doc.
@@ -484,7 +485,7 @@ class FirebaseGroups implements GroupStore {
         .doc(session.id)
         .collection('groupMembers')
         .doc('$number');
-    await database.runTransaction((tx) async {
+    await database.monitoredTransaction((tx) async {
       final data = (await tx.get(member)).data();
       if (data?['joinedAt'] != session.joinedAt) return;
       final last = data?['readAt'] as Timestamp?;
@@ -536,7 +537,7 @@ class FirebaseGroups implements GroupStore {
     final group = _groups.doc(id);
     final memberships = group.collection('groupMembers');
     final self = memberships.doc('$number');
-    await database.runTransaction((tx) async {
+    await database.monitoredTransaction((tx) async {
       // A retry with the same generated ID may already have been committed.
       if ((await tx.get(self)).exists) return;
       tx.set(group, {
@@ -563,7 +564,7 @@ class FirebaseGroups implements GroupStore {
     final group = _groups.doc(invitation.id);
     final self = group.collection('groupMembers').doc('$number');
     final notice = group.collection('messages').doc();
-    await database.runTransaction((tx) async {
+    await database.monitoredTransaction((tx) async {
       final current = (await tx.get(self)).data();
       if (name != null && current?['state'] == 'active') return;
       if (current == null ||

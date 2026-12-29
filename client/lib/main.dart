@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat.dart';
+import 'diagnostics.dart';
 import 'avatars.dart';
 import 'deferred.dart';
 import 'offline.dart';
@@ -39,6 +40,7 @@ import 'winter.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  diagnostics.start();
   final prefs = SharedPreferencesAsync();
   final credential = await installationKey(prefs);
   final setup = await prefs.getString(setupKey);

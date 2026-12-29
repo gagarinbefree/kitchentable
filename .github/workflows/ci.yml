@@ -128,6 +128,14 @@ jobs:
         with: {persist-credentials: false}
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0, supports Windows tar.exe
         with: {flutter-version: '3.50.1', channel: stable, cache: true}
+      - name: Test Firestore transaction thread and UI watchdog
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          & "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
+          cl.exe /nologo /EHsc /std:c++17 /W4 /WX /Iclient/windows/runner client/test/windows/TransactionTests.cpp user32.lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\TransactionTests.exe slow
       - name: Test Windows updater
         shell: pwsh
         run: |
@@ -220,6 +228,7 @@ jobs:
           DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
           DEPLOY_HOST_KEYS: ${{ secrets.DEPLOY_HOST_KEYS }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          HAWK_DSN: ${{ secrets.HAWK_DSN }}
 
   pages:
     name: Publish PWA to GitHub Pages

@@ -9,6 +9,8 @@ read -r digest
 read -r registry_user
 read -r registry_token
 read -r resend_key
+read -r hawk_dsn
+[[ $hawk_dsn =~ ^https://[[:xdigit:]]{64}@k1\.hawk\.so/0/?$ || $hawk_dsn =~ ^[a-zA-Z0-9+/]{64,1024}={0,2}$ ]] || { echo "Invalid Hawk configuration"; exit 1; }
 [[ $digest =~ ^sha256:[0-9a-f]{64}$ && $registry_user =~ ^[A-Za-z0-9_-]+(\[bot\])?$ && -n $registry_token ]]
 [[ $resend_key =~ ^re_[A-Za-z0-9_]+$ ]]
 install -d -m 0700 /etc/kitchentable-secrets
@@ -18,6 +20,12 @@ chown 1654:1654 "$secret_tmp"
 chmod 0400 "$secret_tmp"
 mv -f "$secret_tmp" /etc/kitchentable-secrets/resend-api-key
 unset resend_key
+secret_tmp=$(mktemp /etc/kitchentable-secrets/hawk.XXXXXXXX)
+printf '%s' "$hawk_dsn" > "$secret_tmp"
+chown 1654:1654 "$secret_tmp"
+chmod 0400 "$secret_tmp"
+mv -f "$secret_tmp" /etc/kitchentable-secrets/hawk-dsn
+unset hawk_dsn
 repository=ghcr.io/gagarinbefree/kitchentable
 export DOCKER_CONFIG
 DOCKER_CONFIG=$(mktemp -d)
