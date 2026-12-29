@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'appearance.dart';
 import 'client_platform.dart';
 import 'firebase_transport.dart';
+import 'hidden_chats.dart';
 import 'device_setup.dart';
 import 'scheme_editor.dart';
 import 'winter.dart';
@@ -102,6 +103,14 @@ class SettingsPage extends ConsumerWidget {
               ),
             ),
             if (kIsWeb) const WebCallSettings(),
+            ListTile(
+              leading: const Icon(Icons.visibility_off_outlined),
+              title: const Text('Скрытые чаты'),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const HiddenChatsPage()),
+              ),
+            ),
             if (!isWindowsDesktop || FirebaseDirect.configured)
               ListTile(
                 leading: const Icon(Icons.devices),

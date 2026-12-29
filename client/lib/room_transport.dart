@@ -152,7 +152,11 @@ abstract interface class DirectTransport {
   Future<void> decideApproval(String id, bool approve);
   Future<void> shareContactProfile(String name);
   Stream<ContactApproval?> watchApproval(int owner);
-  Future<void> hideContact(int peer);
+  Stream<Map<String, int>> hiddenChats(int owner);
+  Stream<List<int>> legacyHiddenContacts(int owner);
+  Future<void> restoreLegacyContact(int peer);
+  Future<void> hideChat(String key);
+  Future<void> restoreChat(String key, int hiddenAt);
   Future<int> sendTo(int number, String token, String text, {String? replyTo});
 }
 

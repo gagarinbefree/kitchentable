@@ -69,6 +69,35 @@ test('only the owner and mutual contacts can watch a personal avatar version', a
   await assertFails(deleteDoc(doc(db(bob), path)));
 });
 
+test('hiding chats is private, requires membership and cannot hide the administrator', async () => {
+  const owner = db(alice), guest = db(bob);
+  const folder = n => 'subscribers/' + n + '/hiddenChats';
+  const path = folder(bob) + '/group:' + group.split('/')[1];
+  const mark = () => ({at: serverTimestamp()});
+  await create(owner);
+  await invite(owner);
+  await assertFails(setDoc(doc(guest, path), mark()));
+  await accept(guest);
+  await assertSucceeds(setDoc(doc(guest, path), mark()));
+  await assertSucceeds(setDoc(doc(guest, path), mark()));
+  await assertSucceeds(getDocs(collection(guest, folder(bob))));
+  await assertFails(getDoc(doc(owner, path)));
+  await assertFails(getDocs(collection(owner, folder(bob))));
+  await assertFails(setDoc(doc(owner, path), mark()));
+  await assertFails(deleteDoc(doc(owner, path)));
+  await assertFails(setDoc(doc(guest, path), {at: Timestamp.fromMillis(1)}));
+  await assertFails(setDoc(doc(guest, path), {...mark(), extra:true}));
+  await assertFails(setDoc(doc(guest, folder(bob) + '/chat:' + alice), mark()));
+  await assertFails(updateDoc(doc(guest, 'subscribers/' + bob + '/contacts/' + alice), {hidden:true}));
+  await assertFails(setDoc(doc(owner, folder(alice) + '/chat:' + claire), mark()));
+  const direct = doc(owner, folder(alice) + '/chat:' + bob);
+  await assertSucceeds(setDoc(direct, mark()));
+  await assertSucceeds(deleteDoc(direct));
+  await deleteDoc(doc(owner, member(bob)));
+  await assertFails(setDoc(doc(guest, path), mark()));
+  await assertSucceeds(deleteDoc(doc(guest, path)));
+});
+
 test('only active group members can watch an avatar and no client can replace it', async () => {
   const path = 'groupAvatars/' + group.split('/')[1];
   await create(db(alice));
@@ -221,9 +250,9 @@ test('only the owner invites approved contacts; the recipient decides and discov
   await assertFails(accept(guest));
   await invite(owner);
   await assertFails(setDoc(doc(guest, member(bob)), { ...active(bob, 'Боб'), joinedAt: Timestamp.fromMillis(1) }));
-  await updateDoc(doc(guest, `subscribers/${bob}/contacts/${alice}`), { hidden: true });
+  await updateDoc(doc(owner, `subscribers/${alice}/contacts/${bob}`), { hidden: true });
   await assertFails(accept(guest));
-  await updateDoc(doc(guest, `subscribers/${bob}/contacts/${alice}`), { hidden: false });
+  await updateDoc(doc(owner, `subscribers/${alice}/contacts/${bob}`), { hidden: false });
   await assertSucceeds(accept(guest));
   await assertFails(accept(guest));
   await assertFails(setDoc(doc(guest, member(claire)), { ...pending(claire), invitedBy: bob }));

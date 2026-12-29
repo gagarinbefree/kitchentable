@@ -9,6 +9,32 @@ import 'package:material_ui/material_ui.dart';
 import 'support/direct_fake.dart';
 
 void main() {
+  testWidgets('a contact hidden before the update can be restored', (
+    tester,
+  ) async {
+    final transport = DirectFake()..legacyHidden.add(100002);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          directTransportProvider.overrideWithValue(transport),
+          initialProfileNamesProvider.overrideWithValue({100002: 'Миша'}),
+        ],
+        child: const MyApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Скрытые чаты'));
+    await tester.pumpAndSettle();
+    expect(find.text('Миша'), findsOneWidget);
+    await tester.tap(find.byTooltip('Вернуть в список'));
+    await tester.pumpAndSettle();
+    expect(transport.peers, [100002]);
+    expect(find.text('Нет скрытых чатов'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'contact removal requires confirmation and cancellation keeps the contact',
     (tester) async {
@@ -47,11 +73,16 @@ void main() {
       await tester.tap(find.text('Скрыть'));
       await tester.pumpAndSettle();
       expect(find.text('Абоненты'), findsOneWidget);
-      expect(transport.peers, [100003]);
+      expect(transport.peers, [100002, 100003]);
       expect(find.text('Миша'), findsNothing);
-      transport.peers.add(100002);
       transport.rows.add(
-        Message(10, 100002, 'Я снова здесь', DateTime(2026), recipient: 100001),
+        Message(
+          10,
+          100002,
+          'Я снова здесь',
+          DateTime.now().add(const Duration(seconds: 1)),
+          recipient: 100001,
+        ),
       );
       transport.changed();
       await tester.pumpAndSettle();

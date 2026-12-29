@@ -552,13 +552,43 @@ class FirebaseDirect
       });
 
   @override
-  Future<void> hideContact(int peer) async {
-    if (peer == administratorNumber) return;
+  Stream<List<int>> legacyHiddenContacts(int owner) => database
+      .collection('subscribers/$owner/contacts')
+      .where('hidden', isEqualTo: true)
+      .snapshots()
+      .map((s) => [for (final doc in s.docs) doc.data()['peer'] as int]);
+
+  @override
+  Future<void> restoreLegacyContact(int peer) =>
+      _contact(number, peer).update({'hidden': false});
+
+  @override
+  Stream<Map<String, int>> hiddenChats(int owner) => database
+      .collection('subscribers/$owner/hiddenChats')
+      .snapshots(includeMetadataChanges: true)
+      .where((s) => !s.metadata.isFromCache && !s.metadata.hasPendingWrites)
+      .map((s) => {
+        for (final doc in s.docs)
+          doc.id: (doc.data()['at'] as Timestamp).microsecondsSinceEpoch,
+      });
+
+  @override
+  Future<void> hideChat(String key) async {
+    if (key == 'chat:$administratorNumber') return;
+    await database.doc('subscribers/$number/hiddenChats/$key').set({
+      'at': FieldValue.serverTimestamp(),
+    });
+  }
+
+  @override
+  Future<void> restoreChat(String key, int hiddenAt) async {
+    final reference = database.doc('subscribers/$number/hiddenChats/$key');
     await database.runTransaction((transaction) async {
-      final reference = _contact(number, peer);
       final snapshot = await transaction.get(reference);
-      if (snapshot.exists && snapshot.data()!['hidden'] != true) {
-        transaction.update(reference, {'hidden': true});
+      // Another linked device may already have hidden the chat again.
+      final at = snapshot.data()?['at'] as Timestamp?;
+      if (at?.microsecondsSinceEpoch == hiddenAt) {
+        transaction.delete(reference);
       }
     });
   }

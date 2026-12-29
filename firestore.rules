@@ -168,6 +168,7 @@ service cloud.firestore {
       allow read: if own(owner);
       allow update: if validContact(request.resource.data)
         && request.resource.data.peer == int(peer)
+        && (int(peer) != 100001 || request.resource.data.hidden == false)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['hidden'])
         && (own(owner) || (request.resource.data.hidden == false && incomingRestore(int(owner), int(peer))));
     }
@@ -243,6 +244,19 @@ service cloud.firestore {
     }
     function groupMemberPath(group, number) {
       return /databases/$(database)/documents/groups/$(group)/groupMembers/$(string(number));
+    }
+    // Private list preferences never change contacts, group membership or call permissions.
+    match /subscribers/{owner}/hiddenChats/{key} {
+      function canHide() {
+        return (key.matches('^chat:[1-9][0-9]{0,15}$') && key != 'chat:100001'
+            && exists(contactPath(owner, key.split(':')[1])))
+          || (key.matches('^group:[A-Za-z0-9]{20}$')
+            && get(groupMemberPath(key.split(':')[1], me())).data.state == 'active');
+      }
+      allow read, delete: if own(owner);
+      allow create, update: if own(owner) && canHide()
+        && request.resource.data.keys().hasOnly(['at'])
+        && request.resource.data.at == request.time;
     }
     // Only the backend publishes versions. The actual JPEG stays on the VPS.
     match /userAvatars/{owner} {

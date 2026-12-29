@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
+import 'package:kitchentable/hidden_chats.dart';
 import 'package:kitchentable/offline.dart';
 import 'package:kitchentable/room_transport.dart';
 
@@ -28,6 +29,30 @@ Future<void> eventually(bool Function() check) async {
 }
 
 void main() {
+  test('offline restart preserves hidden chats but never hides 100001', () async {
+    final disk = MemoryPhotos();
+    final cache = await OfflineStore.open(disk, 'offline-user');
+    cache.capture(const ChatState([], Connection.online, 100009, [100001, 100002]));
+    final session = MemoryGroups().session('kitchen');
+    cache.groups(100009).retain([GroupEntry(session.id, session: session)]);
+    cache.remember(100009, 'hiddenChats', {
+      'chat:100001': 2000000,
+      'chat:100002': 2000000,
+      'group:kitchen': 2000000,
+    });
+    await cache.flush();
+    final restored = await OfflineStore.open(disk, 'offline-user');
+    final scope = ProviderContainer(overrides: [
+      offlineProvider.overrideWithValue(restored),
+      directTransportProvider.overrideWithValue(_Disconnected()),
+    ]);
+    addTearDown(scope.dispose);
+    final hidden = scope.listen(hiddenChatsProvider, (_, _) {});
+    await eventually(() => hidden.read().containsKey('group:kitchen'));
+    expect(hidden.read().keys, unorderedEquals(['chat:100002', 'group:kitchen']));
+    expect(scope.read(directChatProvider).contacts, [100001, 100002]);
+  });
+
   test('a restarted device reads attachments and restores its outbox without a backend', () async {
     final disk = MemoryPhotos();
     final cache = await OfflineStore.open(disk, 'one');

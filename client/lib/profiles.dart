@@ -217,14 +217,16 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
 
   Future<void> _hideContact() async {
     final peer = widget.number;
-    if (widget.isMine || peer == null || _saving) return;
+    if (widget.isMine || peer == null || peer == administratorNumber || _saving) {
+      return;
+    }
     final label = ref.read(displayNamesProvider)[peer] ?? 'Абонент $peer';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
         title: const Text('Скрыть абонента?'),
         content: Text(
-          '«$label» исчезнет только из вашего списка. Переписка сохранится. Следующее входящее сообщение вернёт абонента в список.',
+          '"$label" исчезнет из списка на ваших устройствах. Переписка сохранится. Вернуть чат можно в настройках или при новом входящем сообщении.',
         ),
         actions: [
           TextButton(
@@ -244,7 +246,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
       _error = null;
     });
     try {
-      await ref.read(directChatProvider.notifier).hideContact(peer);
+      await ref.read(directChatProvider.notifier).hideChat('chat:$peer');
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
       }
@@ -370,23 +372,21 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
                 ),
               ],
             ),
-            if (!widget.isMine &&
-                peer != null &&
-                owner == administratorNumber &&
-                transport is AdministratorAccess)
-              _Moderation(peer: peer, access: transport as AdministratorAccess)
-            else if (!widget.isMine && widget.number != null)
+            if (!widget.isMine && peer != null && peer != administratorNumber)
               Align(
                 alignment: Alignment.centerLeft,
                 child: TextButton.icon(
-                  style: TextButton.styleFrom(
-                    foregroundColor: Theme.of(context).colorScheme.error,
-                  ),
                   onPressed: _saving ? null : _hideContact,
-                  icon: const Icon(Icons.person_remove_outlined),
+                  icon: const Icon(Icons.visibility_off_outlined),
                   label: const Text('Скрыть из списка'),
                 ),
               ),
+            if (!widget.isMine &&
+                peer != null &&
+                peer != administratorNumber &&
+                owner == administratorNumber &&
+                transport is AdministratorAccess)
+              _Moderation(peer: peer, access: transport as AdministratorAccess),
           ],
         ),
       ),

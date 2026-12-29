@@ -16,6 +16,7 @@ import 'room_transport.dart' show administratorNumber, Message;
 import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
+import 'hidden_chats.dart';
 import 'inbox_list.dart';
 import 'outbox.dart';
 import 'menu_label.dart';
@@ -303,13 +304,22 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final approval = ref.watch(currentApprovalProvider).value;
     final unread = ref.watch(unreadProvider);
     final memberships = ref.watch(groupEntriesProvider);
-    final groups = memberships.value ?? const <GroupEntry>[];
+    final allGroups = memberships.value ?? const <GroupEntry>[];
+    final hidden = ref.watch(hiddenChatsProvider);
+    final groups = [
+      for (final group in allGroups)
+        if (!hidden.containsKey('group:${group.id}')) group,
+    ];
+    final contacts = [
+      for (final peer in inbox.contacts)
+        if (!hidden.containsKey('chat:$peer')) peer,
+    ];
     // Keep off-screen entries synchronized for the next offline launch.
     for (final peer in inbox.contacts) {
       ref.listen(avatarProvider(AvatarId.user(peer)), (_, _) {});
     }
     // Keep the first page even for groups below the visible part of the list.
-    for (final entry in groups) {
+    for (final entry in allGroups) {
       ref.watch(groupDetailsProvider(entry.id));
       if (entry.session case final session?) {
         ref.listen(avatarProvider(AvatarId.group(entry.id)), (_, _) {});
@@ -484,7 +494,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 child: InboxList(
                   ids: [
                     for (final group in groups) 'group:${group.id}',
-                    for (final peer in inbox.contacts) 'chat:$peer',
+                    for (final peer in contacts) 'chat:$peer',
                   ],
                   itemBuilder: (_, index) {
                     if (index < groups.length) {
@@ -495,7 +505,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                         key: ValueKey(group.id),
                       );
                     }
-                    final peer = inbox.contacts[index - groups.length];
+                    final peer = contacts[index - groups.length];
                     final admin = peer == administratorNumber;
                     final preview = previews[peer];
                     return ListTile(

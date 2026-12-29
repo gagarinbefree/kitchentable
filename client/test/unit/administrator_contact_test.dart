@@ -99,6 +99,7 @@ void main() {
     expect(direct.sharedProfiles, isEmpty);
     await tester.tap(find.byTooltip('Редактировать имя абонента 100009'));
     await tester.pumpAndSettle();
+    expect(find.text('Скрыть из списка'), findsOneWidget);
     for (final action in ['Заблокировать', 'Разблокировать']) {
       await tester.tap(find.text(action));
       await tester.pumpAndSettle();
@@ -112,6 +113,24 @@ void main() {
       await tester.pumpAndSettle();
       expect(direct.blocked.contains(100009), action == 'Заблокировать');
     }
+    await tester.ensureVisible(find.text('Скрыть из списка'));
+    await tester.tap(find.text('Скрыть из списка'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Скрыть'));
+    await tester.pumpAndSettle();
+    expect(direct.blocked, isEmpty);
+    expect(find.text('Абонент 100009'), findsNothing);
+    await tester.tap(find.byTooltip('Настройки'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Скрытые чаты'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Вернуть в список'));
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Абонент 100009'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -184,6 +203,7 @@ void main() {
       expect(find.text('Номер абонента: 100001'), findsOneWidget);
       expect(find.text('Юра Админ'), findsOneWidget);
       expect(find.text('Скрыть из списка'), findsNothing);
+      expect(find.text('Заблокировать'), findsNothing);
       expect(find.text('Сохранить'), findsNothing);
       direct.groupNames[100001] = 'Ваня';
       direct.changed();

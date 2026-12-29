@@ -313,11 +313,10 @@ class DirectChat extends Notifier<ChatState> {
   Future<ContactApproval> requestApproval(String token) =>
       _transport.requestApproval(token);
 
-  Future<void> hideContact(int peer) async {
-    if (peer == administratorNumber) return;
+  Future<void> hideChat(String key) async {
+    if (key == 'chat:$administratorNumber') return;
     if (!_ready) throw const FormatException('Disconnected');
-    await _transport.hideContact(peer);
-    await refreshInbox();
+    await _transport.hideChat(key).timeout(const Duration(seconds: 15));
   }
 
   void markRead(Message message) {

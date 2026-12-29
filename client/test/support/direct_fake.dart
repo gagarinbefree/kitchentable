@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:kitchentable/room_transport.dart';
 
@@ -81,10 +83,45 @@ class DirectFake implements DirectTransport {
   @override
   Stream<ContactApproval?> watchApproval(int owner) => Stream.value(null);
 
+  final hidden = <String, int>{};
+  final legacyHidden = <int>[];
+  final _visibility = StreamController<void>.broadcast();
+
   @override
-  Future<void> hideContact(int peer) async {
-    peers.remove(peer);
+  Stream<List<int>> legacyHiddenContacts(int owner) async* {
+    yield List.of(legacyHidden);
+    await for (final _ in _visibility.stream) {
+      yield List.of(legacyHidden);
+    }
+  }
+
+  @override
+  Future<void> restoreLegacyContact(int peer) async {
+    if (legacyHidden.remove(peer)) peers.add(peer);
+    _visibility.add(null);
     changed();
+  }
+
+  @override
+  Stream<Map<String, int>> hiddenChats(int owner) async* {
+    yield Map.of(hidden);
+    await for (final _ in _visibility.stream) {
+      yield Map.of(hidden);
+    }
+  }
+
+  @override
+  Future<void> hideChat(String key) async {
+    hidden[key] = DateTime.now().microsecondsSinceEpoch;
+    _visibility.add(null);
+  }
+
+  @override
+  Future<void> restoreChat(String key, int hiddenAt) async {
+    if (hidden[key] == hiddenAt) {
+      hidden.remove(key);
+      _visibility.add(null);
+    }
   }
 
   @override

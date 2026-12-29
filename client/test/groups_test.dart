@@ -326,7 +326,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await open(tester, groups, prefs: prefs, direct: direct);
     expectOrder(['Миша', 'Семья', 'Абонент 100003', 'Кухня']);
-    await direct.hideContact(100003);
+    await direct.hideChat('chat:100003');
     direct.peers.add(100004);
     direct.changed();
     await tester.pumpAndSettle();
@@ -816,6 +816,50 @@ void main() {
     }
     await groups.changed.close();
   });
+  for (final owner in [100001, 100002]) {
+    testWidgets('hide group until a new message, owner $owner', (tester) async {
+      final groups = MemoryGroups()..ownerNumber = owner;
+      addTearDown(groups.changed.close);
+      await groups.create('group', 'Кухня', [100002], 'Я');
+      await groups.send(groups.session('group'), 'old', 'Старый текст');
+      await open(tester, groups);
+      await tester.tap(find.byTooltip('Участники группы Кухня'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Скрыть из списка'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Отмена'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Скрыть из списка'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Скрыть'));
+      await tester.pumpAndSettle();
+      expect(find.text('Кухня'), findsNothing);
+      expect(groups.records.single.session, isNotNull);
+      await groups.rename('group', 'Семья');
+      await tester.pumpAndSettle();
+      expect(find.text('Семья'), findsNothing);
+      groups.posts.insert(0, (
+        id: 'new',
+        sender: 100002,
+        author: 'Миша',
+        body: 'Новое сообщение',
+        photoId: null, roundSeconds: null, voiceSeconds: null, file: null,
+        linkId: null, replyTo: null, reactions: const <int, int>{},
+        revision: 0, encrypted: false, joined: false,
+        sentAt: Timestamp.fromDate(DateTime.now().add(const Duration(seconds: 2))),
+      ));
+      groups.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Семья'), findsOneWidget);
+      expect(find.text('Миша: Новое сообщение'), findsOneWidget);
+      groups.posts.removeAt(0);
+      groups.changed.add(null);
+      await tester.pumpAndSettle();
+      expect(find.text('Семья'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('group messages show only real author photos beside names', (
     tester,
   ) async {

@@ -121,9 +121,11 @@ test('group contacts can message and call, while clients cannot create the relat
     batch.set(doc(store, ownContact(a, c)), {peer:c, hidden:false, groupName:'Claire'});
     await batch.commit();
   });
-  await assertSucceeds(updateDoc(doc(guest, path), {hidden:true}));
-  await assertSucceeds(send(peer, a, c));
-  assert.equal((await getDoc(doc(guest, path))).data().hidden, false);
+  await assertFails(updateDoc(doc(guest, path), {hidden:true}));
+  const reverse = ownContact(a, c);
+  await assertSucceeds(updateDoc(doc(peer, reverse), {hidden:true}));
+  await assertSucceeds(send(guest, c, a));
+  assert.equal((await getDoc(doc(peer, reverse))).data().hidden, false);
   await assertSucceeds(startCall(guest, c, a));
   await assertFails(updateDoc(doc(guest, path), {groupName:'changed'}));
 });

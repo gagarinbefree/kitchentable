@@ -362,11 +362,35 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     }
   }
 
-  Future<bool> confirm(String question, String action) async =>
+  Future<void> _hide() async {
+    final confirmed = await confirm(
+      'Скрыть группу?',
+      'Скрыть',
+      explanation: 'Вы останетесь в группе. Чат вернётся при новом входящем '
+          'сообщении. Его также можно вернуть в настройках.',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => saving = true);
+    try {
+      await ref.read(directChatProvider.notifier).hideChat('group:${widget.id}');
+      if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Не удалось скрыть группу. Проверьте подключение.'),
+        ),
+      );
+    }
+  }
+
+  Future<bool> confirm(String question, String action, {String? explanation}) async =>
       await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
           title: Text(question),
+          content: explanation == null ? null : Text(explanation),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
@@ -546,6 +570,11 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                           child: Icon(Icons.groups_outlined, size: 44),
                         ),
                       ),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.visibility_off_outlined),
+                      label: const Text('Скрыть из списка'),
+                      onPressed: saving ? null : _hide,
                     ),
                     const ListTile(title: Text('Участники')),
                     for (final person in people.entries)
