@@ -860,7 +860,7 @@ void main() {
     });
   }
 
-  testWidgets('group messages show only real author photos beside names', (
+  testWidgets('group messages show photos only for other authors', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(320, 800));
@@ -904,8 +904,14 @@ void main() {
         of: bubble,
         matching: find.textContaining(' · '),
       );
-      if (sender == 100003) {
+      if (sender == 100001 || sender == 100003) {
         expect(photo, findsNothing);
+        if (sender == 100001) {
+          expect(
+            find.descendant(of: bubble, matching: find.byType(Avatar)),
+            findsNothing,
+          );
+        }
         expect(find.byIcon(Icons.person_outline), findsNothing);
         expect(tester.getTopLeft(label).dx, tester.getTopLeft(body).dx);
       } else {
@@ -921,7 +927,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('only queued group messages show my photo', (tester) async {
+  testWidgets('queued group and direct messages hide my photo', (tester) async {
     final jpeg = img.encodeJpg(img.Image(width: 8, height: 8));
     await tester.pumpWidget(
       ProviderScope(
@@ -954,11 +960,7 @@ void main() {
     final jobs = find.byType(QueuedBubble);
     expect(find.byIcon(Icons.schedule), findsNWidgets(2));
     expect(
-      find.descendant(of: jobs.first, matching: find.byType(Image)),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: jobs.last, matching: find.byType(Image)),
+      find.descendant(of: jobs, matching: find.byType(Avatar)),
       findsNothing,
     );
   });

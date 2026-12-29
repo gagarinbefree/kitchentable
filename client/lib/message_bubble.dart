@@ -236,7 +236,7 @@ class MessageBubble extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (groupSender case final sender?)
+                        if (groupSender case final sender? when !mine)
                           Avatar(
                             AvatarId.user(sender),
                             size: 24,
