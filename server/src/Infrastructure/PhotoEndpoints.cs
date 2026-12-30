@@ -135,10 +135,10 @@ public static class PhotoEndpoints
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Upload(Guid id, long offset, int size, long? peer, string? group, bool? file,
+    private static async Task<IResult> Upload(Guid id, long offset, int size, long? peer, string? group, bool? saved, bool? file,
         HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
-        var target = new PhotoTarget(peer, group);
+        var target = new PhotoTarget(peer, group, saved == true);
         var owner = Owner(http);
         if (!target.Valid(owner) || size <= 0 || size > (file == true ? ChatDocument.Limit : PhotoFiles.MaxSize) || offset < 0 || offset >= size)
             return Results.BadRequest();
@@ -161,11 +161,11 @@ public static class PhotoEndpoints
         finally { gate.Release(); }
     }
 
-    private static async Task<IResult> Publish(Guid id, int size, string sha256, long? peer, string? group, int? roundSeconds,
+    private static async Task<IResult> Publish(Guid id, int size, string sha256, long? peer, string? group, bool? saved, int? roundSeconds,
         int? voiceSeconds, bool? file, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
     {
         var owner = Owner(http);
-        var target = new PhotoTarget(peer, group);
+        var target = new PhotoTarget(peer, group, saved == true);
         if (file == true && (roundSeconds.HasValue || voiceSeconds.HasValue)) return Results.BadRequest();
         string? fileName = file == true ? await ChatDocument.ReadName(http.Request.Body, ct) : null;
         if (roundSeconds is < 1 or > 30) return Results.BadRequest();

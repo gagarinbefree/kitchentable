@@ -302,7 +302,9 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
                             fallback: CircleAvatar(
                               radius: side / 2,
                               child: Icon(
-                                widget.id.kind == 'group'
+                                widget.id.kind == 'saved'
+                                    ? Icons.bookmark_outline
+                                    : widget.id.kind == 'group'
                                     ? Icons.groups_outlined
                                     : Icons.person_outline,
                                 size: side * .48,

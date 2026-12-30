@@ -386,7 +386,13 @@ class Outbox extends Notifier<List<QueuedMessage>> {
       _reset(key);
       job.sent = true;
       if (state.contains(job)) await _clear(job);
-      if (ref.mounted && job.peer != null && _online) {
+      if (ref.mounted &&
+          job.peer == owner &&
+          job.media &&
+          state.contains(job)) {
+        _forget(job, cleared: true);
+      }
+      if (ref.mounted && job.peer != null && job.peer != owner && _online) {
         unawaited(ref.read(directChatProvider.notifier).refreshInbox());
       }
     } catch (error) {

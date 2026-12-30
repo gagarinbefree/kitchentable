@@ -8,6 +8,7 @@ import 'inbox_list.dart';
 import 'offline.dart';
 import 'profiles.dart';
 import 'room_transport.dart';
+import 'saved_notes.dart';
 
 // Server timestamps keep linked devices independent of local clock settings.
 final _markers = StreamProvider.autoDispose.family<Map<String, int>, int>((
@@ -49,6 +50,14 @@ final hiddenChatsProvider = Provider.autoDispose<Map<String, int>>((ref) {
     }
   }
 
+  if (markers['saved'] case final at?) {
+    final last = ref.watch(savedNotesProvider(recentNotes(owner))).firstOrNull;
+    if (last != null && last['time'] > at) {
+      reveal('saved', at);
+    } else {
+      hidden['saved'] = at;
+    }
+  }
   for (final peer in chat.contacts) {
     final key = 'chat:$peer';
     final at = markers[key];
@@ -159,20 +168,35 @@ class _HiddenChatsPageState extends ConsumerState<HiddenChatsPage> {
                         final key = item.key;
                         final group = key.startsWith('group:');
                         final id = key.split(':').last;
-                        final peer = group ? null : int.parse(id);
+                        final saved = key == 'saved';
+                        final owner = ref.watch(
+                          directChatProvider.select((s) => s.number),
+                        );
+                        if (saved && owner == null) {
+                          return const SizedBox.shrink();
+                        }
+                        final peer = group || saved ? null : int.parse(id);
                         return ListTile(
                           leading: InboxAvatar(
-                            peer == null
+                            saved
+                                ? AvatarId.saved(owner!)
+                                : peer == null
                                 ? AvatarId.group(id)
                                 : AvatarId.user(peer),
                             fallback: Icon(
-                              group
+                              saved
+                                  ? Icons.bookmark_outline
+                                  : group
                                   ? Icons.groups_outlined
                                   : Icons.person_outline,
                             ),
                           ),
                           title: Text(
-                            peer == null
+                            saved
+                                ? ref.watch(
+                                    savedProfileProvider(owner!),
+                                  )['name']
+                                : peer == null
                                 ? ref
                                           .watch(groupDetailsProvider(id))
                                           .value

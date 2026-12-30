@@ -13,9 +13,10 @@ public sealed record LinkPacket(long[] Audience, byte[] Data, string? Cipher)
             (reply.Length == 20 && reply.All(char.IsAsciiLetterOrDigit)) || Guid.TryParseExact(reply, "D", out _));
 }
 
-public sealed record PhotoTarget(long? Peer, string? Group)
+public sealed record PhotoTarget(long? Peer, string? Group, bool Saved = false)
 {
-    public bool Valid(long owner) => Peer.HasValue ? Group == null && Peer > 0 && Peer != owner :
+    public bool Valid(long owner) => Saved ? owner > 0 && Peer == owner && Group == null :
+        Peer.HasValue ? Group == null && Peer > 0 && Peer != owner :
         Group is { Length: > 0 and <= 128 } && Group.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 }
 
@@ -30,6 +31,7 @@ public sealed class PhotoRecords(FirestoreDb db)
     public async Task<bool> MaySend(long owner, PhotoTarget target, CancellationToken ct)
     {
         if (!target.Valid(owner)) return false;
+        if (target.Saved) return true;
         if (target.Peer is long peer)
         {
             var contacts = await db.GetAllSnapshotsAsync([Contact(owner, peer), Contact(peer, owner)], cancellationToken: ct);
@@ -45,6 +47,8 @@ public sealed class PhotoRecords(FirestoreDb db)
         string? origin = null) =>
         db.RunTransactionAsync(async tx =>
         {
+            if (target.Saved && (!target.Valid(owner) || link != null || replyTo != null))
+                throw new PhotoFailure(400);
             var reference = Transfer(id);
             var existing = await tx.GetSnapshotAsync(reference, ct);
             if (existing.Exists)
@@ -77,7 +81,13 @@ public sealed class PhotoRecords(FirestoreDb db)
                 if (link == null || !LinkPacket.ValidReply(target, replyTo)) throw new PhotoFailure(400);
                 msg["replyTo"] = replyTo;
             }
-            if (target.Peer is long peer)
+            if (target.Saved)
+            {
+                recipients = [];
+                devices = await Targets(recipients);
+                tx.Create(db.Document($"subscribers/{owner}/savedNotes/{id:D}"), msg);
+            }
+            else if (target.Peer is long peer)
             {
                 var counter = db.Document("system/messageCounter");
                 var docs = await tx.GetAllSnapshotsAsync([Contact(owner, peer), Contact(peer, owner), counter], cancellationToken: ct);

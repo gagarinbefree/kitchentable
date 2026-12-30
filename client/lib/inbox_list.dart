@@ -76,7 +76,9 @@ class InboxMenu extends ConsumerWidget {
         if (onProfile != null)
           PopupMenuItem(
             value: 'profile',
-            child: id.startsWith('group:')
+            child: id == 'saved'
+                ? const MenuLabel(Icons.bookmark_outline, 'Настройки чата')
+                : id.startsWith('group:')
                 ? const MenuLabel(Icons.groups_outlined, 'Участники группы')
                 : const MenuLabel(Icons.person_outline, 'Профиль абонента'),
           ),
@@ -156,7 +158,9 @@ class InboxList extends ConsumerWidget {
         return Listener(
           key: ValueKey(id),
           onPointerDown: (event) {
-            if (index >= count || count < 2 || event.buttons != kPrimaryButton) {
+            if (index >= count ||
+                count < 2 ||
+                event.buttons != kPrimaryButton) {
               return;
             }
             // Choose per pointer so Windows touchscreens can still scroll.

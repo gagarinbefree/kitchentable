@@ -8,6 +8,37 @@ namespace KitchenTable.Tests;
 
 public class PhotoTests
 {
+    [Fact, Trait("Category","Unit")]
+    public void Saved_attachments_require_an_explicit_private_destination()
+    {
+        Assert.True(new PhotoTarget(11, null, Saved: true).Valid(11));
+        Assert.False(new PhotoTarget(11, null).Valid(11));
+        Assert.False(new PhotoTarget(12, null, Saved: true).Valid(11));
+        Assert.False(new PhotoTarget(null, "group", Saved: true).Valid(11));
+    }
+
+    [Fact, Trait("Category","DeviceIntegration")]
+    public async Task Saved_attachment_only_targets_other_devices_of_the_same_account()
+    {
+        var db = new FirestoreDbBuilder { ProjectId = "demo-photo-devices", EmulatorDetection = EmulatorDetection.EmulatorOnly }.Build();
+        var photos = new PhotoRecords(db);
+        var id = Guid.NewGuid();
+        await db.Document("deviceSets/77").SetAsync(new { ids=new[]{"first","second"} });
+        var target = new PhotoTarget(77, null, Saved: true);
+        await photos.Publish(77,id,target,64,new string('d',64),default,origin:"first");
+        await photos.Publish(77,id,target,64,new string('d',64),default,origin:"first");
+        var note = db.Document($"subscribers/77/savedNotes/{id}");
+        Assert.True((await note.GetSnapshotAsync()).Exists);
+        Assert.False(await photos.CanReceive(77,id,default,"first"));
+        Assert.True(await photos.CanReceive(77,id,default,"second"));
+        Assert.False(await photos.CanReceive(78,id,default,"second"));
+        Assert.Null(await new DeleteMessage(id.ToString(), "saved").Execute(db,78,default));
+        Assert.True((await note.GetSnapshotAsync()).Exists);
+        Assert.Equal(id,await new DeleteMessage(id.ToString(), "saved").Execute(db,77,default));
+        Assert.False(await photos.CanReceive(77,id,default,"second"));
+        Assert.False((await note.GetSnapshotAsync()).Exists);
+    }
+
     [Fact, Trait("Category","DeviceIntegration")]
     public async Task Outgoing_copy_and_both_receiving_devices_must_save_before_deletion()
     {

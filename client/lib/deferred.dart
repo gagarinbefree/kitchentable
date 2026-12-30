@@ -10,6 +10,7 @@ import 'links.dart';
 import 'message_edit.dart';
 import 'offline.dart';
 import 'room_transport.dart';
+import 'saved_notes.dart';
 
 final deferredProvider = NotifierProvider.family<Deferred, List<Json>, int>(
   Deferred.new,
@@ -95,7 +96,9 @@ class Deferred extends Notifier<List<Json>> {
   ) async {
     await _mutate((items) {
       // A later move may depend on the position set by an earlier move.
-      final old = kind == 'pin' ? null : items.lookup(kind, id, group);
+      final old = kind == 'pin' || kind == 'note'
+          ? null
+          : items.lookup(kind, id, group);
       if (kind == 'read' &&
           old != null &&
           old['message']['id'] >= fields['message']['id']) {
@@ -115,6 +118,10 @@ class Deferred extends Notifier<List<Json>> {
     unawaited(_drain());
   }
 
+  Future<void> note(String id, Json fields) =>
+      _enqueue('note', id, null, fields);
+  Future<void> savedProfile(String field, String value) =>
+      _enqueue('savedProfile', field, null, {'value': value});
   Future<void> react(String id, int vote, {String? group}) =>
       _enqueue('vote', id, group, {'vote': vote});
   Future<void> pin(PinChange change) => _enqueue('pin', change.key, null, {
@@ -149,6 +156,11 @@ class Deferred extends Notifier<List<Json>> {
     final id = action['id'] as String;
     final group = action['group'] as String?;
     switch (action['kind']) {
+      case 'savedProfile':
+      case 'note':
+        final store = ref.read(savedStoreProvider);
+        if (store == null) throw const FormatException('Disconnected');
+        await store.save(owner, action);
       case 'pin':
         await api.changePin(queuedPin(action));
       case 'vote':
@@ -185,11 +197,15 @@ class Deferred extends Notifier<List<Json>> {
     _busy = true;
     final tried = <Json>{};
     var pinsBlocked = false;
+    final blockedNotes = <String>{};
     try {
       while (online) {
         final item = state
             .where(
-              (e) => !tried.contains(e) && !(pinsBlocked && e['kind'] == 'pin'),
+              (e) =>
+                  !tried.contains(e) &&
+                  !(pinsBlocked && e['kind'] == 'pin') &&
+                  !(e['kind'] == 'note' && blockedNotes.contains(e['id'])),
             )
             .firstOrNull;
         if (item == null) break;
@@ -207,6 +223,7 @@ class Deferred extends Notifier<List<Json>> {
                     'invalid-argument',
                   }.contains(error.code))) {
             if (item['kind'] == 'pin') pinsBlocked = true;
+            if (item['kind'] == 'note') blockedNotes.add(item['id']);
             continue;
           }
           if (item['kind'] != 'read' && item['kind'] != 'groupRead') {

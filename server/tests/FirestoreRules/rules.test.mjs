@@ -32,6 +32,56 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('only the backend can create and revoke a saved attachment', async () => {
+  const path = 'subscribers/' + b + '/savedNotes/' + callId;
+  const owner = doc(client(b), path);
+  const photo = {sender:b, body:'Фото', photoId:callId, sentAt:serverTimestamp()};
+  await assertFails(setDoc(owner, photo));
+  await environment.withSecurityRulesDisabled(async context => {
+    await setDoc(doc(context.firestore(), path), photo);
+  });
+  await assertSucceeds(getDoc(owner));
+  await assertFails(getDoc(doc(client(a), path)));
+  await assertFails(setDoc(owner, {box:'A'.repeat(60), sentAt:serverTimestamp(), revision:0}));
+  await assertFails(deleteDoc(owner));
+});
+
+test('only linked devices of the owner can read or mutate saved messages and their profile', async () => {
+  const owner = client(b), admin = client(a);
+  const seat = environment.authenticatedContext(String(b), {device:'second'}).firestore();
+  const path = 'subscribers/' + b + '/savedNotes/' + callId;
+  const profile = 'subscribers/' + b + '/preferences/saved';
+  const note = {box:'A'.repeat(60), sentAt:serverTimestamp(), revision:0};
+  const details = {name:'Записки', photo:'', at:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(owner, path), note));
+  await assertSucceeds(setDoc(doc(owner, profile), {photo:'YWJj', at:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(owner, profile), {name:'Записки', at:serverTimestamp()}, {merge:true}));
+  assert.equal((await getDoc(doc(seat, profile))).data().photo, 'YWJj');
+  await assertSucceeds(setDoc(doc(owner, profile), details));
+  await assertSucceeds(setDoc(doc(owner, 'subscribers/' + b + '/hiddenChats/saved'), {at:serverTimestamp()}));
+  await assertSucceeds(setDoc(doc(owner, 'subscribers/' + b + '/preferences/pins'), {order:'saved,',at:serverTimestamp()}));
+  await assertSucceeds(getDoc(doc(seat, path)));
+  await assertSucceeds(getDoc(doc(seat, profile)));
+  await assertSucceeds(getDocs(collection(seat, 'subscribers/' + b + '/savedNotes')));
+  for (const other of [admin, client(c), environment.unauthenticatedContext().firestore()]) {
+    await assertFails(getDocs(collection(other, 'subscribers/' + b + '/savedNotes')));
+    for (const key of [path, profile]) {
+      await assertFails(getDoc(doc(other, key)));
+      await assertFails(setDoc(doc(other, key), key === path ? note : details));
+      await assertFails(deleteDoc(doc(other, key)));
+    }
+    await assertFails(updateDoc(doc(other, path), {box:'B'.repeat(60), revision:1}));
+    await assertFails(setDoc(doc(other, path.replace(callId, token)), note));
+  }
+  await assertFails(updateDoc(doc(owner, path), {body:'plaintext', revision:1}));
+  await assertFails(updateDoc(doc(owner, path), {sentAt:serverTimestamp(), revision:1}));
+  await assertFails(updateDoc(doc(owner, path), {photoId:token, revision:1}));
+  await assertFails(updateDoc(doc(owner, path), {revision:2}));
+  await assertFails(setDoc(doc(owner, profile), {...details, name:'a'.repeat(81)}));
+  await assertSucceeds(updateDoc(doc(seat, path), {box:'B'.repeat(60), revision:1}));
+  await assertSucceeds(deleteDoc(doc(seat, path)));
+});
+
 test('only the subscriber can sync a validated private pin order', async () => {
   const path = 'subscribers/' + a + '/preferences/pins';
   const mine = doc(client(a), path), other = doc(client(b), path);

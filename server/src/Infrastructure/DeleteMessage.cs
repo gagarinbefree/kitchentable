@@ -10,6 +10,18 @@ public sealed record DeleteMessage(string Id, string? Group)
     public Task<Guid?> Execute(FirestoreDb db, long owner, CancellationToken ct)
     {
         if (string.IsNullOrEmpty(Id)) throw new PhotoFailure(400);
+        if (Group == "saved" && Guid.TryParseExact(Id, "D", out var note))
+            return db.RunTransactionAsync<Guid?>(async tx =>
+            {
+                var row = await tx.GetSnapshotAsync(db.Document($"subscribers/{owner}/savedNotes/{note:D}"), ct);
+                if (!row.Exists) return null;
+                if (!row.TryGetValue<string>("photoId", out var photoId) || photoId != Id ||
+                    row.GetValue<long>("sender") != owner) throw new PhotoFailure(403);
+                var photo = await RevokePhoto(tx, db, row, ct);
+                tx.Delete(row.Reference);
+                tx.Set(db.Document($"subscribers/{owner}/removals/p{note:D}"), new { photoId });
+                return photo;
+            }, cancellationToken: ct);
         if (Group is null)
         {
             if (!long.TryParse(Id, NumberStyles.None, CultureInfo.InvariantCulture, out var number) || number <= 0)

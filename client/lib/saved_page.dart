@@ -1,0 +1,431 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:uuid/uuid.dart';
+
+import 'avatar_editor.dart';
+import 'avatars.dart';
+import 'chat.dart';
+import 'chat_file.dart';
+import 'chat_history_list.dart';
+import 'conversation_header.dart';
+import 'deferred.dart';
+import 'inbox_list.dart';
+import 'message_bubble.dart';
+import 'message_composer.dart';
+import 'offline.dart';
+import 'outbox.dart';
+import 'photo_widgets.dart';
+import 'queued_bubble.dart';
+import 'room_transport.dart';
+import 'saved_notes.dart';
+import 'winter.dart';
+
+Future<bool?> _settings(BuildContext context, int owner) =>
+    Navigator.of(context)
+        .push(MaterialPageRoute<bool>(builder: (_) => _SavedSettings(owner)));
+
+class SavedTile extends ConsumerWidget {
+  const SavedTile(this.owner, this.preview, {super.key});
+  final int owner;
+  final String? preview;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = ref.watch(savedProfileProvider(owner))['name'] as String;
+    return ListTile(
+      leading: InboxAvatar(
+        AvatarId.saved(owner),
+        fallback: const Icon(Icons.bookmark_outline),
+      ),
+      title: InboxTitle(
+        'saved',
+        Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      subtitle: Text(
+        preview ?? 'Личные заметки',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: InboxMenu(
+        'saved',
+        tooltip: 'Меню избранного',
+        onProfile: () => _settings(context, owner),
+      ),
+      onTap: () =>
+          Navigator.of(context)
+              .push(MaterialPageRoute<void>(builder: (_) => _SavedPage(owner))),
+    );
+  }
+}
+
+class _SavedSettings extends ConsumerStatefulWidget {
+  const _SavedSettings(this.owner);
+  final int owner;
+  @override
+  ConsumerState<_SavedSettings> createState() => _SavedSettingsState();
+}
+
+class _SavedSettingsState extends ConsumerState<_SavedSettings> {
+  int get owner => widget.owner;
+  late final String initial = ref.read(savedProfileProvider(owner))['name'];
+  late final name = TextEditingController(text: initial);
+  bool busy = false;
+  @override
+  void dispose() {
+    name.dispose();
+    super.dispose();
+  }
+
+  Future<void> _change(bool hide) async {
+    if (hide) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Скрыть чат?'),
+          content: const Text(
+            'Заметки сохранятся. Чат можно вернуть из списка скрытых чатов.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Скрыть'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+    if (ref.read(directChatProvider).number != owner) return;
+    setState(() => busy = true);
+    try {
+      if (hide) {
+        await ref.read(directChatProvider.notifier).hideChat('saved');
+      } else if (name.text.trim() != initial) {
+        await ref
+            .read(deferredProvider(owner).notifier)
+            .savedProfile('name', name.text.trim());
+      }
+      if (mounted) Navigator.pop(context, hide);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => busy = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Не удалось изменить настройки чата')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = ref.watch(directChatProvider);
+    if (chat.number != owner) return const Scaffold();
+    final avatar = AvatarId.saved(owner);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Настройки чата')),
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxWidth: MessageComposer.maxWidth,
+            ),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Center(
+                  child: Avatar(
+                    avatar,
+                    size: 80,
+                    fallback: const Icon(Icons.bookmark_outline, size: 64),
+                  ),
+                ),
+                Center(
+                  child: TextButton.icon(
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: const Text('Изменить фото'),
+                    onPressed: busy
+                        ? null
+                        : () => Navigator.push(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => AvatarEditor(
+                                id: avatar,
+                                onSave: (bytes) => ref
+                                    .read(deferredProvider(owner).notifier)
+                                    .savedProfile(
+                                      'photo',
+                                      bytes == null ? '' : base64Encode(bytes),
+                                    ),
+                              ),
+                            ),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: name,
+                  maxLength: 80,
+                  enabled: !busy,
+                  decoration: const InputDecoration(
+                    labelText: 'Название чата',
+                    hintText: 'Избранное',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                FilledButton.icon(
+                  icon: const Icon(Icons.check),
+                  onPressed: busy ? null : () => _change(false),
+                  label: const Text('Сохранить'),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  leading: const Icon(Icons.visibility_off_outlined),
+                  title: const Text('Скрыть из списка'),
+                  onTap: busy || chat.connection != Connection.online
+                      ? null
+                      : () => _change(true),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SavedPage extends ConsumerStatefulWidget {
+  const _SavedPage(this.owner);
+  final int owner;
+  @override
+  ConsumerState<_SavedPage> createState() => _SavedPageState();
+}
+
+class _SavedPageState extends ConsumerState<_SavedPage> {
+  int get owner => widget.owner;
+  final controller = TextEditingController();
+  final scroll = ScrollController();
+  final focus = FocusNode();
+  int limit = historyPageSize;
+  Json? edit, reply;
+  bool busy = false;
+  String draft = '';
+  @override
+  void dispose() {
+    controller.dispose();
+    scroll.dispose();
+    focus.dispose();
+    super.dispose();
+  }
+
+  void _select(Json? row, {bool editing = false}) {
+    if (busy) return;
+    if (edit != null) controller.text = draft;
+    setState(() {
+      edit = editing ? row : null;
+      reply = editing ? null : row;
+      if (edit != null) {
+        draft = controller.text;
+        controller.text = edit!['text'];
+      }
+    });
+    if (row != null) focus.requestFocus();
+  }
+
+  Future<void> _send() async {
+    final original = controller.text;
+    final text = original.trim();
+    if (text.isEmpty || busy) return;
+    final target = edit;
+    setState(() => busy = true);
+    try {
+      await ref.read(deferredProvider(owner).notifier).note(
+        target?['id'] ?? const Uuid().v4(),
+        {
+          'text': text,
+          'time': target?['time'] ?? DateTime.now().microsecondsSinceEpoch,
+          'revision': target == null ? 0 : target['revision'] + 1,
+          'reply': target?['reply'] ?? reply?['id'],
+        },
+      );
+      if (!mounted) return;
+      if (controller.text == original) {
+        controller.text = target == null ? '' : draft;
+      }
+      edit = null;
+      reply = null;
+      if (target == null && scroll.hasClients) scroll.jumpTo(0);
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось сохранить заметку')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chat = ref.watch(directChatProvider);
+    if (chat.number != owner) return const Scaffold();
+    final name = ref.watch(savedProfileProvider(owner))['name'] as String;
+    final query = (owner: owner, limit: limit);
+    final history = ref.watch(savedHistoryProvider(query));
+    final notes = ref.watch(savedNotesProvider(query));
+    final byId = {for (final row in notes) row['id']: row};
+    final media = <String, QueuedMessage>{
+      for (final job in ref.watch(outboxProvider(owner)))
+        if (job.peer == owner && job.media && !byId.containsKey(job.id))
+          job.id: job,
+    };
+    final rows = [
+      ...notes,
+      for (final job in media.values)
+        <String, dynamic>{
+          'id': job.id,
+          'time': job.time.microsecondsSinceEpoch,
+        },
+    ]..sort((a, b) => (b['time'] as int).compareTo(a['time']));
+    DateTime timeAt(int i) =>
+        DateTime.fromMicrosecondsSinceEpoch(rows[i]['time']);
+    Widget quote(Json? row) =>
+        ReplyQuote(author: 'Вы', body: row?['fileName'] ?? row?['text']);
+    return Scaffold(
+      appBar: ConversationHeader(
+        title: name,
+        avatar: AvatarId.saved(owner),
+        icon: Icons.bookmark_outline,
+        subtitle: 'Только вы',
+        actions: [
+          IconButton(
+            tooltip: 'Настройки чата',
+            icon: const Icon(Icons.more_vert),
+            onPressed: () async {
+              final hidden = await _settings(context, owner);
+              if (context.mounted && hidden == true) Navigator.pop(context);
+            },
+          ),
+        ],
+      ),
+      body: SeasonalBody(
+        child: SafeArea(
+          child: Column(
+            children: [
+              if (history.hasError)
+                TextButton(
+                  onPressed: () => ref.invalidate(savedHistoryProvider(query)),
+                  child: const Text('Не удалось загрузить заметки · Повторить'),
+                ),
+              Expanded(
+                child: rows.isEmpty
+                    ? Center(
+                        child:
+                            history.isLoading &&
+                                chat.connection == Connection.online
+                            ? const CircularProgressIndicator()
+                            : const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  'Сохраняйте здесь мысли, ссылки и файлы. Этот чат видите только вы.',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                      )
+                    : ChatHistoryList(
+                        controller: scroll,
+                        itemCount: rows.length,
+                        timeAt: timeAt,
+                        earlier: (history.value?.length ?? 0) < limit
+                            ? null
+                            : TextButton(
+                                onPressed: () =>
+                                    setState(() => limit += historyPageSize),
+                                child: const Text('Предыдущие сообщения'),
+                              ),
+                        itemBuilder: (context, index) {
+                          final row = rows[index];
+                          final id = row['id'] as String;
+                          if (media[id] case final job?) {
+                            return QueuedBubble(
+                              job,
+                              owner,
+                              'Вы',
+                              null,
+                              key: ValueKey(id),
+                            );
+                          }
+                          return MessageBubble(
+                            key: ValueKey(id),
+                            mine: true,
+                            author: 'Вы',
+                            saved: true,
+                            text: row['text'],
+                            time: timeAt(index),
+                            status: row['pending'] == true
+                                ? MessageStatus.sending
+                                : MessageStatus.sent,
+                            edited: (row['revision'] ?? 0) > 0,
+                            photoId: row['photoId'],
+                            roundSeconds: row['roundSeconds'],
+                            voiceSeconds: row['voiceSeconds'],
+                            file: row['fileName'] == null
+                                ? null
+                                : ChatFile(row['fileName'], row['fileSize']),
+                            quote: row['reply'] == null
+                                ? null
+                                : quote(byId[row['reply']]),
+                            onReply: () => _select(row),
+                            onEdit:
+                                row['photoId'] != null ||
+                                    row['unreadable'] == true
+                                ? null
+                                : () => _select(row, editing: true),
+                            onDelete: () async {
+                              await ref
+                                  .read(deferredProvider(owner).notifier)
+                                  .note(id, {
+                                    'remove': true,
+                                    'media': row['photoId'] != null,
+                                  });
+                              if (mounted &&
+                                  (edit?['id'] == id || reply?['id'] == id)) {
+                                _select(null);
+                              }
+                            },
+                          );
+                        },
+                      ),
+              ),
+              ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: MessageComposer.maxWidth,
+                ),
+                child: MessageComposer(
+                  controller: controller,
+                  focusNode: focus,
+                  sending: busy,
+                  onSend: _send,
+                  editing: edit != null,
+                  reply: edit != null
+                      ? const Text('Редактирование')
+                      : reply == null
+                      ? null
+                      : quote(reply),
+                  onCancelReply: () => _select(null),
+                  attachment: AttachPhoto(peer: owner),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

@@ -248,9 +248,35 @@ service cloud.firestore {
       return /databases/$(database)/documents/groups/$(group)/groupMembers/$(string(number));
     }
     // Private list preferences never change contacts, group membership or call permissions.
+    // Notes are private to the account. Only the API can publish or revoke attachments.
+    match /subscribers/{owner}/savedNotes/{id} {
+      function validNote(data) {
+        return data.keys().hasOnly(['box', 'sentAt', 'revision'])
+          && id.matches('^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+          && data.box is string && data.box.size() >= 56 && data.box.size() <= 42724
+          && data.box.matches('^[A-Za-z0-9+/]+={0,2}$')
+          && data.sentAt is timestamp && data.revision is int;
+      }
+      allow read: if own(owner);
+      allow create: if own(owner) && validNote(request.resource.data)
+        && request.resource.data.sentAt == request.time && request.resource.data.revision == 0;
+      allow update: if own(owner) && 'box' in resource.data && validNote(request.resource.data)
+        && request.resource.data.sentAt == resource.data.sentAt
+        && request.resource.data.revision == resource.data.revision + 1;
+      allow delete: if own(owner) && 'box' in resource.data;
+    }
+    match /subscribers/{owner}/preferences/saved {
+      function validProfile(data) {
+        return data.keys().hasOnly(['name', 'photo', 'at']) && data.at == request.time
+          && data.get('name', '') is string && data.get('name', '').size() <= 80
+          && data.get('photo', '') is string && data.get('photo', '').size() <= 87384;
+      }
+      allow get: if own(owner);
+      allow create, update: if own(owner) && validProfile(request.resource.data);
+    }
     match /subscribers/{owner}/hiddenChats/{key} {
       function canHide() {
-        return (key.matches('^chat:[1-9][0-9]{0,15}$') && key != 'chat:100001'
+        return key == 'saved' || (key.matches('^chat:[1-9][0-9]{0,15}$') && key != 'chat:100001'
             && exists(contactPath(owner, key.split(':')[1])))
           || (key.matches('^group:[A-Za-z0-9]{20}$')
             && get(groupMemberPath(key.split(':')[1], me())).data.state == 'active');
@@ -265,7 +291,7 @@ service cloud.firestore {
         return data.keys().hasOnly(['order', 'at'])
           && data.at == request.time && data.order is string
           && data.order.size() <= 262144
-          && data.order.matches('^((chat:[1-9][0-9]{0,15}|group:[A-Za-z0-9]{20}),)*$');
+          && data.order.matches('^((saved|chat:[1-9][0-9]{0,15}|group:[A-Za-z0-9]{20}),)*$');
       }
       allow get: if own(owner);
       allow create, update: if own(owner) && validPins(request.resource.data);

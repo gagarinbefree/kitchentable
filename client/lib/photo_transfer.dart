@@ -378,6 +378,7 @@ class PhotoSync extends ChangeNotifier {
     }
     final fileName = job['fileName'] as String?;
     final params = {
+      if (job['peer'] == owner) 'saved': 'true',
       if (fileName != null) 'file': 'true',
       for (final k in ['peer', 'group', 'size'])
         if (job[k] != null) k: '${job[k]}',

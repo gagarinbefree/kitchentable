@@ -12,10 +12,12 @@ import 'firebase_transport.dart';
 import 'photo_storage.dart';
 import 'photo_transfer.dart';
 import 'room_transport.dart';
+import 'saved_notes.dart';
 
 class AvatarId {
   AvatarId.user(int number) : kind = 'user', id = number.toString();
   const AvatarId.group(this.id) : kind = 'group';
+  AvatarId.saved(int owner) : kind = 'saved', id = owner.toString();
   final String kind;
   final String id;
   String get path => '${kind}Avatars/$id';
@@ -109,6 +111,18 @@ final avatarProvider = StreamProvider.autoDispose.family<Uint8List?, AvatarId>((
   id,
 ) {
   final owner = ref.watch(directChatProvider.select((s) => s.number));
+  if (id.kind == 'saved') {
+    if (owner == null || id.id != '$owner') return Stream.value(null);
+    final photo = ref.watch(
+      savedProfileProvider(owner).select((s) => s['photo']),
+    );
+    if (photo is! String || photo.isEmpty) return Stream.value(null);
+    try {
+      return Stream.value(base64Decode(photo));
+    } on FormatException {
+      return Stream.value(null);
+    }
+  }
   if (owner == null || ref.watch(directTransportProvider) is! FirebaseDirect) {
     return Stream.value(null);
   }

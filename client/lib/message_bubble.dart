@@ -11,6 +11,7 @@ import 'room_transport.dart';
 import 'photo_transfer.dart';
 import 'photo_widgets.dart';
 import 'link_widgets.dart';
+import 'links.dart';
 
 class _StatusIcon extends StatelessWidget {
   const _StatusIcon({required this.status, required this.ink});
@@ -113,6 +114,7 @@ class MessageBubble extends StatelessWidget {
     this.onDelete,
     this.onEdit,
     this.queued = false,
+    this.saved = false,
     this.edited = false,
     this.reactions,
     this.onReply,
@@ -126,6 +128,7 @@ class MessageBubble extends StatelessWidget {
   final Future<void> Function()? onDelete;
   final VoidCallback? onEdit;
   final bool queued;
+  final bool saved;
   final bool edited;
   final Widget? reactions;
   final VoidCallback? onReply;
@@ -135,9 +138,17 @@ class MessageBubble extends StatelessWidget {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text(queued ? 'Удалить из очереди?' : 'Удалить у всех?'),
+        title: Text(
+          saved
+              ? 'Удалить заметку?'
+              : queued
+              ? 'Удалить из очереди?'
+              : 'Удалить у всех?',
+        ),
         content: Text(
-          queued
+          saved
+              ? 'Заметка исчезнет на всех ваших устройствах.'
+              : queued
               ? 'Сообщение исчезнет из очереди на этом устройстве.'
               : file != null
               ? 'Файл исчезнет из чата у всех участников.'
@@ -156,7 +167,13 @@ class MessageBubble extends StatelessWidget {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: Text(queued ? 'Отменить отправку' : 'Удалить у всех'),
+            child: Text(
+              saved
+                  ? 'Удалить'
+                  : queued
+                  ? 'Отменить отправку'
+                  : 'Удалить у всех',
+            ),
           ),
         ],
       ),
@@ -301,7 +318,7 @@ class MessageBubble extends StatelessWidget {
                       DocumentTile(
                         photoId!,
                         file!,
-                        mine: mine,
+                        mine: mine && !saved,
                         ink: ink,
                         sentAt: time,
                         key: ValueKey(photoId),
@@ -309,11 +326,13 @@ class MessageBubble extends StatelessWidget {
                     else if (photoId != null)
                       PhotoTile(
                         photoId!,
-                        mine: mine,
+                        mine: mine && !saved,
                         roundSeconds: roundSeconds,
                         voiceSeconds: voiceSeconds,
                         ink: ink,
                       )
+                    else if (saved && linksIn(text).isNotEmpty)
+                      LinkCard(LinkContent(text, preview: false), ink: ink)
                     else
                       SelectionArea(
                         child: Text(text, style: TextStyle(color: ink)),
@@ -331,13 +350,20 @@ class MessageBubble extends StatelessWidget {
                   PopupMenuButton<String>(
                     tooltip: 'Действия с сообщением',
                     onSelected: (action) {
-                      if (action == 'edit') {
+                      if (action == 'reply') {
+                        onReply?.call();
+                      } else if (action == 'edit') {
                         onEdit?.call();
                       } else {
                         confirmDeletion(context);
                       }
                     },
                     itemBuilder: (_) => [
+                      if (saved && onReply != null)
+                        const PopupMenuItem(
+                          value: 'reply',
+                          child: MenuLabel(Icons.reply, 'Ответить'),
+                        ),
                       if (onEdit != null)
                         const PopupMenuItem(
                           value: 'edit',

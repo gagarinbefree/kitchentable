@@ -19,6 +19,8 @@ import 'photo_transfer.dart';
 import 'groups.dart';
 import 'hidden_chats.dart';
 import 'inbox_list.dart';
+import 'saved_notes.dart';
+import 'saved_page.dart';
 import 'outbox.dart';
 import 'menu_label.dart';
 import 'group_pages.dart';
@@ -348,7 +350,15 @@ class _InboxPageState extends ConsumerState<InboxPage> {
           : message.sender;
       directPreview(peer, message.time, message.text);
     }
+    String? savedPreview;
     if (inbox.number case final owner?) {
+      final last = ref
+          .watch(savedNotesProvider(recentNotes(owner)))
+          .firstOrNull;
+      if (last != null) {
+        activity['saved'] = last['time'];
+        savedPreview = last['fileName'] ?? last['text'];
+      }
       for (final call in ref.watch(lastCallsProvider(owner)).entries) {
         directPreview(call.key, call.value.time, call.value.label);
       }
@@ -362,7 +372,12 @@ class _InboxPageState extends ConsumerState<InboxPage> {
           QueuedMessage(link: true) => 'Ссылка',
           _ => 'Фото',
         };
-        if (job.peer case final peer?) {
+        if (job.peer == owner && job.media) {
+          if ((activity['saved'] ?? -1) <= job.time.microsecondsSinceEpoch) {
+            activity['saved'] = job.time.microsecondsSinceEpoch;
+            savedPreview = label;
+          }
+        } else if (job.peer case final peer?) {
           directPreview(peer, job.time, label);
         } else if (job.group case final group?) {
           final key = 'group:$group';
@@ -529,6 +544,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   ids: [
                     for (final group in groups) 'group:${group.id}',
                     for (final peer in contacts) 'chat:$peer',
+                    if (inbox.number != null && !hidden.containsKey('saved'))
+                      'saved',
                   ],
                   itemBuilder: (_, index) {
                     if (index < groups.length) {
@@ -539,6 +556,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                         onOpen: _openGroup,
                         key: ValueKey(group.id),
                       );
+                    }
+                    if (index == groups.length + contacts.length) {
+                      return SavedTile(inbox.number!, savedPreview);
                     }
                     final peer = contacts[index - groups.length];
                     final admin = peer == administratorNumber;

@@ -64,7 +64,7 @@ void main() {
       expect(find.text('Мой номер: 100001'), findsOneWidget);
       expect(find.text('Номер абонента'), findsNothing);
       expect(find.text('Общий чат'), findsNothing);
-      expect(find.text('Пока нет абонентов'), findsOneWidget);
+      expect(find.text('Избранное'), findsOneWidget);
       await tester.tap(find.text('Добавить абонента'));
       await tester.pumpAndSettle();
       expect(find.text('Сканировать QR'), findsOneWidget);
