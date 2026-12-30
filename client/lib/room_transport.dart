@@ -134,6 +134,24 @@ class MessageRemovals {
   final Map<int, int> reactions;
 }
 
+// Reapply a single user's action to the latest shared order. Do not replace
+// unrelated pins added by another device while this one was offline.
+class PinChange {
+  const PinChange(this.key, this.pinned, {this.before});
+  final String key;
+  final bool pinned;
+  final String? before;
+
+  List<String> apply(List<String> previous) {
+    final next = [...previous]..remove(key);
+    if (pinned) {
+      final index = before == null ? -1 : next.indexOf(before!);
+      next.insert(index < 0 ? next.length : index, key);
+    }
+    return next;
+  }
+}
+
 abstract interface class DirectTransport {
   Future<Message?> reread(String documentId);
   Stream<MessageRemovals> watchRemovals(int owner);
@@ -153,6 +171,8 @@ abstract interface class DirectTransport {
   Future<void> shareContactProfile(String name);
   Stream<ContactApproval?> watchApproval(int owner);
   Stream<Map<String, int>> hiddenChats(int owner);
+  Stream<List<String>> watchPins(int owner);
+  Future<void> changePin(PinChange change);
   Stream<List<int>> legacyHiddenContacts(int owner);
   Future<void> restoreLegacyContact(int peer);
   Future<void> hideChat(String key);

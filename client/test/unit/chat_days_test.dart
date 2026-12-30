@@ -10,6 +10,44 @@ import 'package:material_ui/material_ui.dart';
 import '../support/direct_fake.dart';
 
 void main() {
+  test(
+    'inbox selects the most recent call per peer across both directions',
+    () async {
+      final older = CallEntry(DateTime(2026, 1, 1), false, 'Пропущен');
+      final newer = CallEntry(DateTime(2026, 1, 3), false, 'Пропущен');
+      final outgoing = CallEntry(DateTime(2026, 1, 2), true, 'Без ответа');
+      final incomingCalls = callActivityProvider((
+        owner: 100001,
+        outgoing: false,
+      ));
+      final outgoingCalls = callActivityProvider((
+        owner: 100001,
+        outgoing: true,
+      ));
+      final scope = ProviderContainer(
+        overrides: [
+          incomingCalls.overrideWith(
+            (ref) => Stream.value({
+              100002: [newer, older],
+              100003: [older],
+            }),
+          ),
+          outgoingCalls.overrideWith(
+            (ref) => Stream.value({
+              100002: [outgoing],
+              100003: [outgoing],
+            }),
+          ),
+        ],
+      );
+      addTearDown(scope.dispose);
+      final latest = scope.listen(lastCallsProvider(100001), (_, _) {});
+      await scope.read(incomingCalls.future);
+      await scope.read(outgoingCalls.future);
+      expect(latest.read(), {100002: newer, 100003: outgoing});
+    },
+  );
+
   test('calendar labels handle January 1 and leap day', () {
     final today = DateTime(2026, 1, 1);
     expect(chatDayLabel(DateTime(2025, 12, 31), today), 'Вчера');
@@ -85,7 +123,7 @@ void main() {
             directTransportProvider.overrideWithValue(direct),
             callHistoryProvider((owner: 100001, peer: 100002, outgoing: false))
                 .overrideWith(
-                  (ref) => Stream.value([
+                  (ref) => AsyncData<List<CallEntry>>([
                     CallEntry(
                       yesterday.subtract(const Duration(minutes: 5)),
                       false,

@@ -32,6 +32,27 @@ beforeEach(async () => {
 });
 after(async () => { await environment?.cleanup(); });
 
+test('only the subscriber can sync a validated private pin order', async () => {
+  const path = 'subscribers/' + a + '/preferences/pins';
+  const mine = doc(client(a), path), other = doc(client(b), path);
+  const write = order => ({order, at:serverTimestamp()});
+  const mixed = 'group:0123456789abcdefghij,chat:100004,chat:100001,';
+  await assertSucceeds(setDoc(mine, write(mixed)));
+  const linked = environment.authenticatedContext(String(a), {device:'second'}).firestore();
+  assert.equal((await assertSucceeds(getDoc(doc(linked, path)))).data().order, mixed);
+  await assertFails(getDoc(other));
+  await assertFails(setDoc(other, write('')));
+  await assertFails(deleteDoc(other));
+  await assertFails(getDoc(doc(environment.unauthenticatedContext().firestore(), path)));
+  await assertFails(setDoc(mine, {...write(mixed), owner:b}));
+  await assertFails(setDoc(mine, {order:mixed}));
+  await assertFails(setDoc(mine, {order:mixed, at:1}));
+  for (const bad of [false, ['chat:100004'], 'chat:0,', 'group:bad,', '../contacts,', 'chat:1,'.repeat(40000)]) {
+    await assertFails(setDoc(mine, write(bad)));
+  }
+  await assertSucceeds(setDoc(mine, write('')));
+});
+
 test('a suspended number loses contacts, messages and calls on every device until restored', async () => {
   const reset = 'accountResets/' + b;
   const phone = client(b);
@@ -523,6 +544,11 @@ test('call history query is private and only the ringing callee can decline', as
     else assert.equal((await assertSucceeds(getDocs(pair))).size, 1);
   }
   await assertFails(getDocs(collection(client(a), 'calls')));
+  for (const [field, owner] of [['caller', a], ['callee', b]]) {
+    const history = viewer => query(collection(client(viewer), 'calls'), where(field, '==', owner));
+    assert.equal((await assertSucceeds(getDocs(history(owner)))).size, 1);
+    await assertFails(getDocs(history(c)));
+  }
   const decline = { state: 'ended', endedAt: serverTimestamp(), declined: true };
   await assertFails(updateDoc(doc(client(a), 'calls/' + callId), decline));
   await assertSucceeds(updateDoc(doc(client(b), 'calls/' + callId), decline));

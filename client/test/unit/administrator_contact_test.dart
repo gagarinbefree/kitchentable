@@ -99,6 +99,8 @@ void main() {
     expect(direct.sharedProfiles, isEmpty);
     await tester.tap(find.byTooltip('Редактировать имя абонента 100009'));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль абонента'));
+    await tester.pumpAndSettle();
     expect(find.text('Скрыть из списка'), findsOneWidget);
     for (final action in ['Заблокировать', 'Разблокировать']) {
       await tester.tap(find.text(action));
@@ -199,6 +201,8 @@ void main() {
       );
       expect(find.text('Старая подпись'), findsNothing);
       await tester.tap(find.byTooltip('Профиль администратора'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Профиль абонента'));
       await tester.pumpAndSettle();
       expect(find.text('Номер абонента: 100001'), findsOneWidget);
       expect(find.text('Юра Админ'), findsOneWidget);

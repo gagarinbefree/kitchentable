@@ -76,6 +76,10 @@ void main() {
     }) async {
       await tester.tap(find.byTooltip(tooltip));
       await tester.pumpAndSettle();
+      if (tooltip != 'Мой профиль') {
+        await tester.tap(find.text('Профиль абонента'));
+        await tester.pumpAndSettle();
+      }
       await tester.enterText(find.byType(TextField), value);
       await tester.tap(find.text(cancel ? 'Отмена' : 'Сохранить'));
       await tester.pumpAndSettle();
@@ -91,6 +95,8 @@ void main() {
     expect(find.textContaining('100001'), findsNothing);
     expect(find.textContaining('100002'), findsNothing);
     await tester.tap(find.byTooltip(peerEdit));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль абонента'));
     await tester.pumpAndSettle();
     expect(find.text('Миша'), findsOneWidget);
     expect(find.text('Номер абонента: 100002'), findsOneWidget);

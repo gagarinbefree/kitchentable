@@ -44,6 +44,9 @@ extension LocalChanges on List<Json> {
   }
 }
 
+PinChange queuedPin(Json row) =>
+    PinChange(row['id'], row['pinned'], before: row['before']);
+
 // A durable journal of absolute operations, never "toggle" or "increment".
 // Replace a pending vote/read cursor, but keep the original revision for edits.
 class Deferred extends Notifier<List<Json>> {
@@ -91,7 +94,8 @@ class Deferred extends Notifier<List<Json>> {
     Json fields,
   ) async {
     await _mutate((items) {
-      final old = items.lookup(kind, id, group);
+      // A later move may depend on the position set by an earlier move.
+      final old = kind == 'pin' ? null : items.lookup(kind, id, group);
       if (kind == 'read' &&
           old != null &&
           old['message']['id'] >= fields['message']['id']) {
@@ -113,6 +117,10 @@ class Deferred extends Notifier<List<Json>> {
 
   Future<void> react(String id, int vote, {String? group}) =>
       _enqueue('vote', id, group, {'vote': vote});
+  Future<void> pin(PinChange change) => _enqueue('pin', change.key, null, {
+    'pinned': change.pinned,
+    'before': change.before,
+  });
   Future<void> delete(String id, {String? group}) =>
       _enqueue('delete', id, group, {});
   Future<void> read(Message m) => _enqueue('read', m.sender.toString(), null, {
@@ -141,6 +149,8 @@ class Deferred extends Notifier<List<Json>> {
     final id = action['id'] as String;
     final group = action['group'] as String?;
     switch (action['kind']) {
+      case 'pin':
+        await api.changePin(queuedPin(action));
       case 'vote':
         await api.react(id, action['vote'], group: group);
       case 'delete':
@@ -174,9 +184,14 @@ class Deferred extends Notifier<List<Json>> {
     _timer?.cancel();
     _busy = true;
     final tried = <Json>{};
+    var pinsBlocked = false;
     try {
       while (online) {
-        final item = state.where((e) => !tried.contains(e)).firstOrNull;
+        final item = state
+            .where(
+              (e) => !tried.contains(e) && !(pinsBlocked && e['kind'] == 'pin'),
+            )
+            .firstOrNull;
         if (item == null) break;
         tried.add(item);
         try {
@@ -191,6 +206,7 @@ class Deferred extends Notifier<List<Json>> {
                     'permission-denied',
                     'invalid-argument',
                   }.contains(error.code))) {
+            if (item['kind'] == 'pin') pinsBlocked = true;
             continue;
           }
           if (item['kind'] != 'read' && item['kind'] != 'groupRead') {

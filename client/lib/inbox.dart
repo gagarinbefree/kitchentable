@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'chat.dart';
+import 'call_history.dart';
 import 'avatars.dart';
 import 'deferred.dart';
 import 'offline.dart';
@@ -252,9 +253,6 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       );
     });
     final inbox = ref.watch(directChatProvider);
-    if (inbox.number case final owner?) {
-      ref.watch(outboxProvider(owner).notifier);
-    }
     if (inbox.connection == Connection.banned) {
       return Scaffold(
         body: SafeArea(
@@ -318,26 +316,61 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     for (final peer in inbox.contacts) {
       ref.listen(avatarProvider(AvatarId.user(peer)), (_, _) {});
     }
+    final changes = inbox.number == null
+        ? const <Json>[]
+        : ref.watch(deferredProvider(inbox.number!));
+    final activity = <String, int>{};
+    final previews = <int, String>{};
+    final queuedGroups = <String, String>{};
+    void directPreview(int peer, DateTime time, String text) {
+      final key = 'chat:$peer';
+      if ((activity[key] ?? -1) > time.microsecondsSinceEpoch) return;
+      activity[key] = time.microsecondsSinceEpoch;
+      previews[peer] = text;
+    }
+
     // Keep the first page even for groups below the visible part of the list.
     for (final entry in allGroups) {
       ref.watch(groupDetailsProvider(entry.id));
       if (entry.session case final session?) {
         ref.listen(avatarProvider(AvatarId.group(entry.id)), (_, _) {});
-        ref.watch(
-          groupHistoryProvider((session: session, limit: historyPageSize)),
-        );
+        final post = latestGroupPost(ref, session, changes);
+        final at = post?.sentAt;
+        if (at != null) {
+          activity['group:${entry.id}'] = at.microsecondsSinceEpoch;
+        }
       }
     }
-    final previews = <int, String>{};
-    final changes = inbox.number == null
-        ? const <Json>[]
-        : ref.watch(deferredProvider(inbox.number!));
     for (final message
         in inbox.messages.map(changes.applyDirect).whereType<Message>()) {
       final peer = message.sender == inbox.number
           ? message.recipient
           : message.sender;
-      previews[peer] = message.text;
+      directPreview(peer, message.time, message.text);
+    }
+    if (inbox.number case final owner?) {
+      for (final call in ref.watch(lastCallsProvider(owner)).entries) {
+        directPreview(call.key, call.value.time, call.value.label);
+      }
+      for (final job in ref.watch(outboxProvider(owner))) {
+        if (job.sent || job.failure != null) continue;
+        final label = switch (job) {
+          QueuedMessage(:final body) when body.isNotEmpty => body,
+          QueuedMessage(file: final file?) => file.name,
+          QueuedMessage(voice: != null) => 'Голосовое сообщение',
+          QueuedMessage(round: != null) => 'Видеокружок',
+          QueuedMessage(link: true) => 'Ссылка',
+          _ => 'Фото',
+        };
+        if (job.peer case final peer?) {
+          directPreview(peer, job.time, label);
+        } else if (job.group case final group?) {
+          final key = 'group:$group';
+          if ((activity[key] ?? -1) > job.time.microsecondsSinceEpoch) continue;
+          activity[key] = job.time.microsecondsSinceEpoch;
+          queuedGroups[group] = label;
+        }
+      }
     }
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -492,6 +525,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 ),
               Expanded(
                 child: InboxList(
+                  activity: activity,
                   ids: [
                     for (final group in groups) 'group:${group.id}',
                     for (final peer in contacts) 'chat:$peer',
@@ -501,6 +535,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       final group = groups[index];
                       return GroupTile(
                         group,
+                        queuedPreview: queuedGroups[group.id],
                         onOpen: _openGroup,
                         key: ValueKey(group.id),
                       );
@@ -515,13 +550,16 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                             ? adminShield
                             : const Icon(Icons.person_outline),
                       ),
-                      title: Text(
-                        names[peer] ?? 'Абонент $peer',
-                        style: admin
-                            ? const TextStyle(fontWeight: FontWeight.bold)
-                            : null,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                      title: InboxTitle(
+                        'chat:$peer',
+                        Text(
+                          names[peer] ?? 'Абонент $peer',
+                          style: admin
+                              ? const TextStyle(fontWeight: FontWeight.bold)
+                              : null,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -539,12 +577,12 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                                     );
                             },
                           ),
-                          IconButton(
+                          InboxMenu(
+                            'chat:$peer',
                             tooltip: admin
                                 ? 'Профиль администратора'
                                 : 'Редактировать имя абонента ${names[peer] ?? peer}',
-                            icon: const Icon(Icons.more_vert),
-                            onPressed: () => _edit(ProfileEditor(number: peer)),
+                            onProfile: () => _edit(ProfileEditor(number: peer)),
                           ),
                         ],
                       ),

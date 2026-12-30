@@ -15,6 +15,8 @@
 // Optional replyTo is the original document key in the same chat. Only an incoming
 // post visible at send time may be quoted. No quoted body or profile name is copied.
 rules_version = '2';
+// subscribers/{uid}/preferences/pins is a private display preference only.
+// order is a sequence of comma-terminated chat/group IDs. It grants no access.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -257,6 +259,16 @@ service cloud.firestore {
       allow create, update: if own(owner) && canHide()
         && request.resource.data.keys().hasOnly(['at'])
         && request.resource.data.at == request.time;
+    }
+    match /subscribers/{owner}/preferences/pins {
+      function validPins(data) {
+        return data.keys().hasOnly(['order', 'at'])
+          && data.at == request.time && data.order is string
+          && data.order.size() <= 262144
+          && data.order.matches('^((chat:[1-9][0-9]{0,15}|group:[A-Za-z0-9]{20}),)*$');
+      }
+      allow get: if own(owner);
+      allow create, update: if own(owner) && validPins(request.resource.data);
     }
     // Only the backend publishes versions. The actual JPEG stays on the VPS.
     match /userAvatars/{owner} {

@@ -84,6 +84,21 @@ class DirectFake implements DirectTransport {
   Stream<ContactApproval?> watchApproval(int owner) => Stream.value(null);
 
   final hidden = <String, int>{};
+  List<String> pins = [];
+  @override
+  Stream<List<String>> watchPins(int owner) async* {
+    yield List.of(pins);
+    await for (final _ in _visibility.stream) {
+      yield List.of(pins);
+    }
+  }
+
+  @override
+  Future<void> changePin(PinChange change) async {
+    if (change.pinned && hidden.containsKey(change.key)) return;
+    pins = change.apply(pins);
+    _visibility.add(null);
+  }
   final legacyHidden = <int>[];
   final _visibility = StreamController<void>.broadcast();
 
@@ -112,6 +127,7 @@ class DirectFake implements DirectTransport {
 
   @override
   Future<void> hideChat(String key) async {
+    pins.remove(key);
     hidden[key] = DateTime.now().microsecondsSinceEpoch;
     _visibility.add(null);
   }

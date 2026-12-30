@@ -1,27 +1,40 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/inbox_list.dart';
-import 'package:kitchentable/profiles.dart';
+import 'package:kitchentable/inbox_pins.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../support/device_preferences.dart';
-
 void main() {
+  test('activity sorts only unpinned rows and empty chats stay last', () {
+    const ids = ['group:a', 'chat:1', 'chat:2', 'group:b', 'chat:3'];
+    const pins = ['chat:2', 'group:later', 'group:a'];
+    final activity = {'chat:1': 40, 'group:b': 60, 'group:a': 90};
+    expect(inboxOrder(ids, pins, activity), [
+      'chat:2',
+      'group:a',
+      'group:b',
+      'chat:1',
+      'chat:3',
+    ]);
+    activity['chat:1'] = 100;
+    expect(inboxOrder(ids, pins, activity), [
+      'chat:2',
+      'group:a',
+      'chat:1',
+      'group:b',
+      'chat:3',
+    ]);
+  });
+
   testWidgets('scroll keeps order and delayed groups return to their slots', (
     tester,
   ) async {
-    final prefs = DevicePreferences();
     final items = ValueNotifier([for (var i = 1; i <= 30; i++) 'chat:$i']);
     addTearDown(items.dispose);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          initialInboxOrderProvider.overrideWithValue([
-            'chat:2',
-            'group:1',
-            'chat:1',
-          ]),
-          profilePreferencesProvider.overrideWithValue(prefs),
+          inboxPinsProvider.overrideWithValue(['chat:2', 'group:1', 'chat:1']),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -46,6 +59,5 @@ void main() {
     await tester.drag(find.text('chat:6'), const Offset(0, -160));
     await tester.pumpAndSettle();
     expect(y('chat:6'), lessThan(before));
-    expect(prefs.values, isEmpty);
   });
 }

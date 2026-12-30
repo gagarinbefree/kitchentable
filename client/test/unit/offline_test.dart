@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
 import 'package:kitchentable/hidden_chats.dart';
+import 'package:kitchentable/inbox_pins.dart';
 import 'package:kitchentable/offline.dart';
 import 'package:kitchentable/room_transport.dart';
 
@@ -29,6 +30,54 @@ Future<void> eventually(bool Function() check) async {
 }
 
 void main() {
+  test(
+    'offline pin moves survive restart and merge with other device pins',
+    () async {
+      final disk = MemoryPhotos();
+      final cache = await OfflineStore.open(disk, 'offline-user');
+      cache.capture(
+        const ChatState([], Connection.online, 100001, [100002, 100003]),
+      );
+      cache.remember(100001, 'pins', ['chat:100002', 'chat:100003']);
+      await cache.flush();
+      Future<ProviderContainer> restart(DirectFake direct) async {
+        final store = await OfflineStore.open(disk, 'offline-user');
+        return ProviderContainer(
+          overrides: [
+            offlineProvider.overrideWithValue(store),
+            directTransportProvider.overrideWithValue(direct),
+          ],
+        );
+      }
+
+      final first = await restart(_Disconnected());
+      final pins = first.listen(inboxPinsProvider, (_, _) {});
+      expect(pins.read(), ['chat:100002', 'chat:100003']);
+      final queue = first.read(deferredProvider(100001).notifier);
+      await queue.pin(const PinChange('group:a', true, before: 'chat:100002'));
+      await queue.pin(const PinChange('chat:100003', true, before: 'group:a'));
+      await queue.pin(const PinChange('group:a', false));
+      expect(pins.read(), ['chat:100003', 'chat:100002']);
+      first.dispose();
+      final restored = await restart(_Disconnected());
+      expect(restored.read(inboxPinsProvider), ['chat:100003', 'chat:100002']);
+      restored.dispose();
+      final direct = DirectFake()
+        ..peers.addAll([100002, 100003])
+        ..pins = ['chat:100002', 'chat:100003', 'group:b'];
+      final online = await restart(direct);
+      addTearDown(online.dispose);
+      final synced = online.listen(inboxPinsProvider, (_, _) {});
+      await eventually(
+        () =>
+            online.read(deferredProvider(100001)).isEmpty &&
+            synced.read().contains('group:b'),
+      );
+      expect(direct.pins, ['chat:100003', 'chat:100002', 'group:b']);
+      expect(synced.read(), direct.pins);
+    },
+  );
+
   test('offline restart preserves hidden chats but never hides 100001', () async {
     final disk = MemoryPhotos();
     final cache = await OfflineStore.open(disk, 'offline-user');
@@ -185,6 +234,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Идёт подключение...'), findsOneWidget);
       expect(find.text('Маша'), findsOneWidget);
+      double y(String title) => tester.getCenter(find.text(title)).dy;
+      final scope = ProviderScope.containerOf(
+        tester.element(find.text('Друзья')),
+      );
+      final outbox = scope.read(outboxProvider(100001).notifier);
+      await outbox.enqueue(peer: 100002, body: 'Личное');
+      await tester.pumpAndSettle();
+      expect(y('Маша'), lessThan(y('Друзья')));
+      expect(find.text('Личное'), findsOneWidget);
+      await outbox.enqueue(
+        session: MemoryGroups().session('one'),
+        body: 'В группу',
+      );
+      await tester.pumpAndSettle();
+      expect(y('Друзья'), lessThan(y('Маша')));
+      expect(find.text('В группу'), findsOneWidget);
       await tester.tap(find.text('Друзья'));
       await tester.pumpAndSettle();
       expect(find.text('старое'), findsOneWidget);

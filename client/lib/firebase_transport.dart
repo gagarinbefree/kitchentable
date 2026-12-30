@@ -570,16 +570,51 @@ class FirebaseDirect
       .collection('subscribers/$owner/hiddenChats')
       .snapshots(includeMetadataChanges: true)
       .where((s) => !s.metadata.isFromCache && !s.metadata.hasPendingWrites)
-      .map((s) => {
-        for (final doc in s.docs)
-          doc.id: (doc.data()['at'] as Timestamp).microsecondsSinceEpoch,
-      });
+      .map(
+        (s) => {
+          for (final doc in s.docs)
+            doc.id: (doc.data()['at'] as Timestamp).microsecondsSinceEpoch,
+        },
+      );
+
+  List<String> _pins(Map<String, dynamic>? data) =>
+      (data?['order'] as String? ?? '')
+          .split(',')
+          .where((s) => s.isNotEmpty)
+          .toSet()
+          .toList();
+
+  @override
+  Stream<List<String>> watchPins(int owner) => database
+      .doc('subscribers/$owner/preferences/pins')
+      .snapshots(includeMetadataChanges: true)
+      .where(
+        (doc) => !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites,
+      )
+      .map((doc) => _pins(doc.data()));
+
+  @override
+  Future<void> changePin(PinChange change) => _updatePins(change);
 
   @override
   Future<void> hideChat(String key) async {
     if (key == 'chat:$administratorNumber') return;
-    await database.doc('subscribers/$number/hiddenChats/$key').set({
-      'at': FieldValue.serverTimestamp(),
+    await _updatePins(PinChange(key, false), hide: true);
+  }
+
+  Future<void> _updatePins(PinChange change, {bool hide = false}) {
+    final pins = database.doc('subscribers/$number/preferences/pins');
+    final hidden = database.doc(
+      'subscribers/$number/hiddenChats/${change.key}',
+    );
+    return database.monitoredTransaction<void>((tx) async {
+      final data = (await tx.get(pins)).data();
+      if (change.pinned && (await tx.get(hidden)).exists) return;
+      final order = change.apply(_pins(data)).map((key) => '$key,').join();
+      if (order != (data?['order'] ?? '')) {
+        tx.set(pins, {'order': order, 'at': FieldValue.serverTimestamp()});
+      }
+      if (hide) tx.set(hidden, {'at': FieldValue.serverTimestamp()});
     });
   }
 

@@ -167,7 +167,13 @@ Widget groupConversation(GroupSession session, String title) =>
     );
 
 class GroupTile extends ConsumerStatefulWidget {
-  const GroupTile(this.entry, {required this.onOpen, super.key});
+  const GroupTile(
+    this.entry, {
+    required this.onOpen,
+    this.queuedPreview,
+    super.key,
+  });
+  final String? queuedPreview;
   final void Function(GroupSession, String) onOpen;
   final GroupEntry entry;
   @override
@@ -224,20 +230,24 @@ class _GroupTileState extends ConsumerState<GroupTile> {
         entry.session == null ? null : AvatarId.group(entry.id),
         fallback: const Icon(Icons.groups_outlined),
       ),
-      title: Text(label ?? 'Загрузка группы…'),
-      trailing: offline || entry.session == null || label == null
+      title: InboxTitle('group:${entry.id}', Text(label ?? 'Загрузка группы…')),
+      trailing: entry.session == null || label == null
           ? null
-          : IconButton(
+          : InboxMenu(
+              'group:${entry.id}',
               tooltip: 'Участники группы $label',
-              icon: const Icon(Icons.more_vert),
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => _GroupMembersPage(entry.id, label),
-                ),
-              ),
+              onProfile: offline
+                  ? null
+                  : () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => _GroupMembersPage(entry.id, label),
+                      ),
+                    ),
             ),
       subtitle: inviter == null
-          ? (entry.session == null ? null : _GroupPreview(entry))
+          ? (entry.session == null
+                ? null
+                : _GroupPreview(entry, widget.queuedPreview))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -271,8 +281,20 @@ class _GroupTileState extends ConsumerState<GroupTile> {
   }
 }
 
+GroupPost? latestGroupPost(
+  WidgetRef ref,
+  GroupSession session,
+  List<Json> changes,
+) => ref
+    .watch(groupHistoryProvider((session: session, limit: historyPageSize)))
+    .value
+    ?.map((p) => changes.applyPost(p, session.id))
+    .whereType<GroupPost>()
+    .firstOrNull;
+
 class _GroupPreview extends ConsumerWidget {
-  const _GroupPreview(this.entry);
+  const _GroupPreview(this.entry, this.queued);
+  final String? queued;
   final GroupEntry entry;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -281,13 +303,12 @@ class _GroupPreview extends ConsumerWidget {
     final changes = owner == null
         ? const <Json>[]
         : ref.watch(deferredProvider(owner));
-    final post = ref
-        .watch(groupHistoryProvider((session: session, limit: historyPageSize)))
-        .value
-        ?.map((p) => changes.applyPost(p, session.id))
-        .whereType<GroupPost>()
-        .firstOrNull;
-    if (post == null) return const SizedBox.shrink();
+    final post = latestGroupPost(ref, session, changes);
+    if (post == null) {
+      return queued == null
+          ? const SizedBox.shrink()
+          : Text(queued!, maxLines: 1, overflow: TextOverflow.ellipsis);
+    }
     final number = owner;
     final author =
         ref.watch(displayNamesProvider)[post.sender == number
@@ -315,7 +336,10 @@ class _GroupPreview extends ConsumerWidget {
       children: [
         Expanded(
           child: Text(
-            post.joined ? '${post.body} · $author' : '$author: ${post.body}',
+            queued ??
+                (post.joined
+                    ? '${post.body} · $author'
+                    : '$author: ${post.body}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),

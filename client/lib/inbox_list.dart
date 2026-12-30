@@ -1,28 +1,11 @@
-import 'dart:convert';
-
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'avatars.dart';
-import 'profiles.dart';
-
-const _key = 'inbox.order';
-final initialInboxOrderProvider = Provider((ref) => const <String>[]);
-
-Future<List<String>> readInboxOrder(SharedPreferencesAsync prefs) async {
-  final saved = await prefs.getString(_key);
-  if (saved != null) {
-    try {
-      final ids = jsonDecode(saved);
-      if (ids is List) return ids.whereType<String>().toSet().toList();
-    } on FormatException {
-      // An unreadable preference should not prevent opening the inbox.
-    }
-  }
-  return const [];
-}
+import 'inbox_pins.dart';
+import 'menu_label.dart';
+import 'room_transport.dart' show PinChange;
 
 class InboxAvatar extends StatelessWidget {
   const InboxAvatar(this.id, {required this.fallback, super.key});
@@ -43,60 +26,139 @@ class InboxAvatar extends StatelessWidget {
   }
 }
 
-class InboxList extends ConsumerStatefulWidget {
-  const InboxList({required this.ids, required this.itemBuilder, super.key});
+class InboxTitle extends ConsumerWidget {
+  const InboxTitle(this.id, this.title, {super.key});
+  final String id;
+  final Widget title;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(inboxPinsProvider.select((pins) => pins.contains(id)))) {
+      return title;
+    }
+    return Row(
+      spacing: 6,
+      children: [
+        Flexible(child: title),
+        Icon(
+          Icons.push_pin,
+          size: 16,
+          semanticLabel: 'Закреплено',
+          color: Theme.of(context).colorScheme.primary,
+        ),
+      ],
+    );
+  }
+}
+
+class InboxMenu extends ConsumerWidget {
+  const InboxMenu(this.id, {required this.tooltip, this.onProfile, super.key});
+  final String id;
+  final String tooltip;
+  final VoidCallback? onProfile;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final pinned = ref.watch(
+      inboxPinsProvider.select((pins) => pins.contains(id)),
+    );
+    return PopupMenuButton<String>(
+      tooltip: tooltip,
+      icon: const Icon(Icons.more_vert),
+      onSelected: (action) {
+        if (action == 'profile') {
+          onProfile?.call();
+        } else {
+          savePin(context, ref, PinChange(id, !pinned));
+        }
+      },
+      itemBuilder: (context) => [
+        if (onProfile != null)
+          PopupMenuItem(
+            value: 'profile',
+            child: id.startsWith('group:')
+                ? const MenuLabel(Icons.groups_outlined, 'Участники группы')
+                : const MenuLabel(Icons.person_outline, 'Профиль абонента'),
+          ),
+        PopupMenuItem(
+          value: 'pin',
+          child: pinned
+              ? Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 12,
+                  children: [
+                    Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        const Icon(Icons.push_pin_outlined, size: 20),
+                        Transform.rotate(
+                          angle: 0.7854,
+                          child: Container(
+                            width: 22,
+                            height: 2,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Flexible(child: Text('Открепить')),
+                  ],
+                )
+              : const MenuLabel(Icons.push_pin_outlined, 'Закрепить'),
+        ),
+      ],
+    );
+  }
+}
+
+class InboxList extends ConsumerWidget {
+  const InboxList({
+    required this.ids,
+    required this.itemBuilder,
+    this.activity = const {},
+    super.key,
+  });
 
   final List<String> ids;
   final IndexedWidgetBuilder itemBuilder;
+  final Map<String, int> activity;
 
   @override
-  ConsumerState<InboxList> createState() => _InboxListState();
-}
-
-class _InboxListState extends ConsumerState<InboxList> {
-  late List<String> _order = ref.read(initialInboxOrderProvider);
-  Future<void> _pending = Future.value();
-
-  void _move(List<String> visible, int from, int to) {
-    final next = List.of(visible);
-    next.insert(to, next.removeAt(from));
-    setState(() => _order = next);
-    final prefs = ref.read(profilePreferencesProvider);
-    _pending = _pending
-        .then((_) => prefs.setString(_key, jsonEncode(next)))
-        .catchError((Object _) {
-          if (mounted && _order == next) {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Не удалось сохранить порядок чатов'),
-              ),
-            );
-          }
-        });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (widget.ids.isEmpty) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ids.isEmpty) {
       return const Center(child: Text('Пока нет абонентов'));
     }
-    final indices = {for (final (i, id) in widget.ids.indexed) id: i};
-    // Groups and contacts arrive independently. Never persist a partial
-    // snapshot just because one of the streams has not loaded yet.
-    final visible = {
-      ..._order.where(indices.containsKey),
-      ...widget.ids,
-    }.toList();
+    final pins = ref.watch(inboxPinsProvider);
+    final indices = {for (final (i, id) in ids.indexed) id: i};
+    final visible = inboxOrder(ids, pins, activity);
+    final count = pins.where(indices.containsKey).length;
     return ReorderableListView.builder(
       buildDefaultDragHandles: false,
       itemCount: visible.length,
-      onReorderItem: (from, to) => _move(visible, from, to),
+      onReorderItem: (from, to) {
+        if (from >= count) return;
+        final target = to.clamp(0, count - 1);
+        if (from == target) return;
+        final pinned = visible.take(count).toList();
+        final id = pinned.removeAt(from);
+        savePin(
+          context,
+          ref,
+          PinChange(
+            id,
+            true,
+            before: target < pinned.length ? pinned[target] : null,
+          ),
+        );
+      },
       itemBuilder: (context, index) {
         final id = visible[index];
         return Listener(
           key: ValueKey(id),
           onPointerDown: (event) {
-            if (visible.length < 2 || event.buttons != kPrimaryButton) return;
+            if (index >= count || count < 2 || event.buttons != kPrimaryButton) {
+              return;
+            }
             // Choose per pointer so Windows touchscreens can still scroll.
             final MultiDragGestureRecognizer recognizer =
                 event.kind == PointerDeviceKind.mouse
@@ -117,7 +179,7 @@ class _InboxListState extends ConsumerState<InboxList> {
             visualDensity: VisualDensity(
               vertical: Theme.of(context).visualDensity.vertical,
             ),
-            child: widget.itemBuilder(context, indices[id]!),
+            child: itemBuilder(context, indices[id]!),
           ),
         );
       },

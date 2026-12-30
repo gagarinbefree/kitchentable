@@ -10,7 +10,7 @@ import 'package:image/image.dart' as img;
 import 'package:kitchentable/avatars.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
-import 'package:kitchentable/inbox_list.dart';
+import 'package:kitchentable/room_transport.dart' show Message, PinChange;
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/message_bubble.dart';
 import 'package:kitchentable/message_edit.dart';
@@ -199,10 +199,6 @@ Future<void> open(
           direct ?? (DirectFake()..peers.addAll([100002, 100003])),
         ),
         if (prefs != null) profilePreferencesProvider.overrideWithValue(prefs),
-        if (prefs != null)
-          initialInboxOrderProvider.overrideWithValue(
-            await readInboxOrder(prefs),
-          ),
         groupStoreProvider.overrideWithValue(groups),
         if (saveEdit != null) saveEditProvider.overrideWithValue(saveEdit),
         initialProfileNamesProvider.overrideWithValue({
@@ -217,6 +213,71 @@ Future<void> open(
 }
 
 void main() {
+  testWidgets(
+    'recent messages mix groups and chats, deletion and hiding restore order',
+    (tester) async {
+      final groups = MemoryGroups();
+      addTearDown(groups.changed.close);
+      await groups.create('g', 'Кухня', [100002], 'Я');
+      await groups.send(groups.session('g'), 'a', 'Новое');
+      final at = groups.posts.first.sentAt!.toDate();
+      final direct = DirectFake()
+        ..peers.addAll([100002, 100003])
+        ..rows.add(
+          Message(
+            1,
+            100002,
+            'Фото',
+            at.subtract(const Duration(minutes: 1)),
+            recipient: 100001,
+            photoId: 'pic',
+          ),
+        );
+      await open(tester, groups, direct: direct);
+      double y(String text) => tester.getCenter(find.text(text)).dy;
+      expect(y('Кухня'), lessThan(y('Миша')));
+      expect(y('Миша'), lessThan(y('Абонент 100003')));
+      direct.rows.add(
+        Message(
+          2,
+          100001,
+          'Ответ',
+          at.add(const Duration(seconds: 1)),
+          recipient: 100002,
+        ),
+      );
+      direct.changed();
+      await tester.pumpAndSettle();
+      expect(y('Миша'), lessThan(y('Кухня')));
+      final scope = ProviderScope.containerOf(
+        tester.element(find.text('Кухня')),
+      );
+      await scope.read(directChatProvider.notifier).deleteMessage('2');
+      await tester.pumpAndSettle();
+      expect(y('Кухня'), lessThan(y('Миша')));
+      await direct.changePin(const PinChange('chat:100003', true));
+      await tester.pumpAndSettle();
+      expect(y('Абонент 100003'), lessThan(y('Кухня')));
+      await direct.hideChat('chat:100003');
+      await tester.pumpAndSettle();
+      expect(find.text('Абонент 100003'), findsNothing);
+      direct.rows.add(
+        Message(
+          3,
+          100003,
+          'Привет',
+          DateTime.now().add(const Duration(minutes: 2)),
+          recipient: 100001,
+        ),
+      );
+      direct.changed();
+      await tester.pumpAndSettle();
+      expect(y('Абонент 100003'), lessThan(y('Кухня')));
+      expect(find.byIcon(Icons.push_pin), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('a group joins service events and messages under one day', (
     tester,
   ) async {
@@ -271,81 +332,100 @@ void main() {
     }
   });
 
-  testWidgets('mouse drag or touch hold mixes chats and groups and persists their order', (
-    tester,
-  ) async {
-    await tester.binding.setSurfaceSize(const Size(360, 740));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    final prefs = DevicePreferences();
-    final groups = MemoryGroups();
-    addTearDown(groups.changed.close);
-    final direct = DirectFake()..peers.addAll([100002, 100003]);
-    await groups.create('100002', 'Кухня', [100002], 'Я');
-    await groups.create('friends', 'Друзья', [100002], 'Я');
-    await open(tester, groups, prefs: prefs, direct: direct);
+  testWidgets(
+    'only pinned chats and groups can be dragged and keep their order',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 740));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final prefs = DevicePreferences();
+      final groups = MemoryGroups();
+      addTearDown(groups.changed.close);
+      final direct = DirectFake()..peers.addAll([100002, 100003]);
+      await groups.create('100002', 'Кухня', [100002], 'Я');
+      await groups.create('friends', 'Друзья', [100002], 'Я');
+      await open(tester, groups, prefs: prefs, direct: direct);
 
-    void expectOrder(List<String> labels) {
-      final positions = labels
-          .map((label) => tester.getCenter(find.text(label)).dy)
-          .toList();
-      expect(positions, orderedEquals([...positions]..sort()));
-    }
-
-    Future<void> move(String from, String to) async {
-      Rect tile(String label) => tester.getRect(
-        find.ancestor(of: find.text(label), matching: find.byType(ListTile)),
-      );
-      final start = tile(from);
-      final end = tile(to);
-      final delta = start.top < end.top
-          ? end.bottom - start.bottom
-          : end.top - start.top;
-      final mouse = defaultTargetPlatform == TargetPlatform.windows;
-      final gesture = await tester.startGesture(
-        start.center,
-        kind: mouse ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
-      );
-      if (!mouse) await tester.pump(const Duration(milliseconds: 650));
-      for (var step = 0; step < 12; step++) {
-        await gesture.moveBy(Offset(0, delta / 12));
-        await tester.pump(const Duration(milliseconds: 16));
+      void expectOrder(List<String> labels) {
+        final positions = labels
+            .map((label) => tester.getCenter(find.text(label)).dy)
+            .toList();
+        expect(positions, orderedEquals([...positions]..sort()));
       }
-      await tester.pumpAndSettle();
-      await gesture.up();
-      await tester.pumpAndSettle();
-    }
 
-    expectOrder(['Кухня', 'Друзья', 'Миша', 'Абонент 100003']);
-    await move('Миша', 'Кухня');
-    expectOrder(['Миша', 'Кухня', 'Друзья', 'Абонент 100003']);
-    await move('Кухня', 'Абонент 100003');
-    expectOrder(['Миша', 'Друзья', 'Абонент 100003', 'Кухня']);
-    await groups.rename('friends', 'Семья');
-    await tester.pumpAndSettle();
-    expectOrder(['Миша', 'Семья', 'Абонент 100003', 'Кухня']);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await open(tester, groups, prefs: prefs, direct: direct);
-    expectOrder(['Миша', 'Семья', 'Абонент 100003', 'Кухня']);
-    await direct.hideChat('chat:100003');
-    direct.peers.add(100004);
-    direct.changed();
-    await tester.pumpAndSettle();
-    expect(find.text('Абонент 100003'), findsNothing);
-    expectOrder(['Миша', 'Семья', 'Кухня', 'Абонент 100004']);
-    await tester.tap(find.text('Миша'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Видеозвонок'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
-  }, variant: const TargetPlatformVariant({
-    TargetPlatform.android,
-    TargetPlatform.windows,
-  }));
+      Future<void> move(String from, String to) async {
+        Rect tile(String label) => tester.getRect(
+          find.ancestor(of: find.text(label), matching: find.byType(ListTile)),
+        );
+        final start = tile(from);
+        final end = tile(to);
+        final delta = start.top < end.top
+            ? end.bottom - start.bottom
+            : end.top - start.top;
+        final mouse = defaultTargetPlatform == TargetPlatform.windows;
+        final gesture = await tester.startGesture(
+          start.center,
+          kind: mouse ? PointerDeviceKind.mouse : PointerDeviceKind.touch,
+        );
+        if (!mouse) await tester.pump(const Duration(milliseconds: 650));
+        for (var step = 0; step < 12; step++) {
+          await gesture.moveBy(Offset(0, delta / 12));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pumpAndSettle();
+        await gesture.up();
+        await tester.pumpAndSettle();
+      }
+
+      expectOrder(['Кухня', 'Друзья', 'Миша', 'Абонент 100003']);
+      await move('Миша', 'Кухня');
+      expectOrder(['Кухня', 'Друзья', 'Миша', 'Абонент 100003']);
+      Future<void> pin(String tooltip, {bool remove = false}) async {
+        await tester.tap(find.byTooltip(tooltip));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(remove ? 'Открепить' : 'Закрепить'));
+        await tester.pumpAndSettle();
+      }
+
+      await pin('Участники группы Кухня');
+      await pin('Участники группы Друзья');
+      await pin('Редактировать имя абонента Миша');
+      expect(find.byIcon(Icons.push_pin), findsNWidgets(3));
+      await move('Миша', 'Кухня');
+      expectOrder(['Миша', 'Кухня', 'Друзья', 'Абонент 100003']);
+      await move('Кухня', 'Абонент 100003');
+      expectOrder(['Миша', 'Друзья', 'Кухня', 'Абонент 100003']);
+      await groups.rename('friends', 'Семья');
+      await tester.pumpAndSettle();
+      expectOrder(['Миша', 'Семья', 'Кухня', 'Абонент 100003']);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await open(tester, groups, prefs: prefs, direct: direct);
+      expectOrder(['Миша', 'Семья', 'Кухня', 'Абонент 100003']);
+      await pin('Участники группы Семья', remove: true);
+      expectOrder(['Миша', 'Кухня', 'Семья', 'Абонент 100003']);
+      await direct.hideChat('chat:100003');
+      direct.peers.add(100004);
+      direct.changed();
+      await tester.pumpAndSettle();
+      expect(find.text('Абонент 100003'), findsNothing);
+      expectOrder(['Миша', 'Кухня', 'Семья', 'Абонент 100004']);
+      await tester.tap(find.text('Миша'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Видеозвонок'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
 
   testWidgets('only my own profile offers the avatar editor', (tester) async {
     final groups = MemoryGroups();
     addTearDown(groups.changed.close);
     await open(tester, groups);
     await tester.tap(find.byTooltip('Редактировать имя абонента Миша'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Профиль абонента'));
     await tester.pumpAndSettle();
     expect(find.text('Изменить фото'), findsNothing);
     await tester.pageBack();
@@ -427,6 +507,8 @@ void main() {
     final groupMenu = dots('Участники группы Кухня');
     expect(tester.getCenter(groupMenu).dx, profileX);
     await tester.tap(groupMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Участники группы'));
     await tester.pumpAndSettle();
     expect(find.text('Участники'), findsOneWidget);
     expect(find.byTooltip('Управление группой'), findsOneWidget);
@@ -824,6 +906,8 @@ void main() {
       await groups.send(groups.session('group'), 'old', 'Старый текст');
       await open(tester, groups);
       await tester.tap(find.byTooltip('Участники группы Кухня'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Участники группы'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Скрыть из списка'));
       await tester.pumpAndSettle();

@@ -51,6 +51,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Редактировать имя абонента Миша'));
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Профиль абонента'));
+      await tester.pumpAndSettle();
       Future<void> confirmDialog() async {
         await tester.tap(find.text('Скрыть из списка'));
         await tester.pumpAndSettle();

@@ -66,35 +66,76 @@ class CallEntry implements ChatEntry {
 
 typedef CallDirection = ({int owner, int peer, bool outgoing});
 
-final callHistoryProvider = StreamProvider.autoDispose
-    .family<List<CallEntry>, CallDirection>((ref, direction) {
+final lastCallsProvider = Provider.autoDispose.family<Map<int, CallEntry>, int>(
+  (ref, owner) {
+    final latest = <int, CallEntry>{};
+    for (final outgoing in [false, true]) {
+      final calls = ref
+          .watch(callActivityProvider((owner: owner, outgoing: outgoing)))
+          .value;
+      if (calls == null) continue;
+      for (final conversation in calls.entries) {
+        for (final call in conversation.value) {
+          final previous = latest[conversation.key];
+          if (previous == null || call.time.isAfter(previous.time)) {
+            latest[conversation.key] = call;
+          }
+        }
+      }
+    }
+    return latest;
+  },
+);
+
+final callHistoryProvider = Provider.autoDispose
+    .family<AsyncValue<List<CallEntry>>, CallDirection>((ref, direction) {
+      return ref
+          .watch(
+            callActivityProvider((
+              owner: direction.owner,
+              outgoing: direction.outgoing,
+            )),
+          )
+          .whenData((calls) => calls[direction.peer] ?? const <CallEntry>[]);
+    });
+
+// Share one listener per direction across the inbox and the open conversation.
+final callActivityProvider = StreamProvider.autoDispose
+    .family<Map<int, List<CallEntry>>, ({int owner, bool outgoing})>((
+      ref,
+      direction,
+    ) {
       final transport = ref.watch(directTransportProvider);
-      if (transport is! FirebaseDirect) return Stream.value([]);
+      if (transport is! FirebaseDirect) return Stream.value({});
       final archive = ref.watch(offlineProvider);
-      final key = 'calls-${direction.peer}-${direction.outgoing}';
+      final outgoing = direction.outgoing;
       if (ref.watch(directChatProvider.select((s) => s.connection)) !=
           Connection.online) {
-        final saved = archive?.extra[key] as List? ?? [];
-        return Stream.value([
-          for (final row in saved)
-            CallEntry(
-              DateTime.fromMillisecondsSinceEpoch(row[0]),
-              direction.outgoing,
-              row[1],
-              voice: row[2],
-            ),
-        ]);
+        final saved = <int, List<CallEntry>>{};
+        if (archive?.initial?.number == direction.owner) {
+          for (final item in archive!.extra.entries) {
+            if (!item.key.startsWith('calls-') ||
+                !item.key.endsWith('-$outgoing')) {
+              continue;
+            }
+            final peer = int.tryParse(item.key.split('-')[1]);
+            if (peer == null) continue;
+            saved[peer] = [
+              for (final row in item.value as List)
+                CallEntry(
+                  DateTime.fromMillisecondsSinceEpoch(row[0]),
+                  outgoing,
+                  row[1],
+                  voice: row[2],
+                ),
+            ];
+          }
+        }
+        return Stream.value(saved);
       }
       final calls = FirebaseFirestore.instance
           .collection('calls')
-          .where(
-            'caller',
-            isEqualTo: direction.outgoing ? direction.owner : direction.peer,
-          )
-          .where(
-            'callee',
-            isEqualTo: direction.outgoing ? direction.peer : direction.owner,
-          );
+          .where(outgoing ? 'caller' : 'callee', isEqualTo: direction.owner);
 
       return Stream.multi((controller) {
         Timer? expiry;
@@ -112,7 +153,7 @@ final callHistoryProvider = StreamProvider.autoDispose
                   expiry?.cancel();
                   final now = DateTime.now();
                   DateTime? earliest;
-                  final entries = <CallEntry>[];
+                  final entries = <int, List<CallEntry>>{};
                   for (final data in records) {
                     final entry = CallEntry.fromData(
                       data,
@@ -120,21 +161,29 @@ final callHistoryProvider = StreamProvider.autoDispose
                       now,
                     );
                     if (entry != null) {
-                      entries.add(entry);
+                      final peer = data[outgoing ? 'callee' : 'caller'] as int;
+                      (entries[peer] ??= []).add(entry);
                     } else if (data['state'] == 'ringing' &&
                         data['createdAt'] is Timestamp) {
                       final deadline = (data['createdAt'] as Timestamp)
                           .toDate()
                           .add(ringWindow);
-                      if (earliest == null || deadline.isBefore(earliest)) {
+                      if (deadline.isAfter(now) &&
+                          (earliest == null || deadline.isBefore(earliest))) {
                         earliest = deadline;
                       }
                     }
                   }
-                  archive?.remember(direction.owner, key, [
-                    for (final e in entries)
-                      [e.time.millisecondsSinceEpoch, e.result, e.voice],
-                  ]);
+                  for (final calls in entries.entries) {
+                    archive?.remember(
+                      direction.owner,
+                      'calls-${calls.key}-$outgoing',
+                      [
+                        for (final e in calls.value)
+                          [e.time.millisecondsSinceEpoch, e.result, e.voice],
+                      ],
+                    );
+                  }
                   controller.add(entries);
                   if (earliest != null) {
                     expiry = Timer(earliest.difference(now), publish);

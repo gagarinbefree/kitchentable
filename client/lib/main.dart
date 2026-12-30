@@ -16,7 +16,6 @@ import 'call_history.dart';
 import 'device_services.dart';
 import 'device_setup.dart';
 import 'inbox.dart';
-import 'inbox_list.dart';
 import 'interface_scale.dart';
 import 'link_draft.dart';
 import 'edit_composer.dart';
@@ -48,7 +47,6 @@ Future<void> main() async {
   final profilePrefs = openProfilePreferences();
   final qrNames = <int, String>{};
   final names = await readProfileNames(profilePrefs, qrNames: qrNames);
-  final order = await readInboxOrder(profilePrefs);
   final unread = await loadUnread(prefs);
   final disk = PhotoStorage();
   final offline = await OfflineStore.open(disk, credential);
@@ -67,7 +65,6 @@ Future<void> main() async {
         profilePreferencesProvider.overrideWithValue(profilePrefs),
         initialProfileNamesProvider.overrideWithValue(names),
         initialQrNamesProvider.overrideWithValue(qrNames),
-        initialInboxOrderProvider.overrideWithValue(order),
       ],
       child: MyApp(home: startupHome(setup)),
     ),
