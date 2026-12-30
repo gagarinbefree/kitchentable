@@ -48,6 +48,42 @@ public sealed class AvatarTests
         Assert.Throws<PhotoFailure>(() => AvatarKey.Parse("group", "../bad"));
     }
 
+    [Fact, Trait("Category", "Unit")]
+    public void News_avatar_is_a_valid_group_path_even_for_readers()
+    {
+        Assert.Equal($"groupAvatars/{NewsGroup.Id}", AvatarKey.Parse("group", NewsGroup.Id).Path);
+        Assert.False(new PhotoTarget(null, NewsGroup.Id).Valid(100002));
+    }
+
+    [Fact, Trait("Category", "Integration")]
+    public async Task Only_admin_changes_news_avatar_and_only_active_readers_can_download_it()
+    {
+        var db = new FirestoreDbBuilder { ProjectId = "demo-avatar-" + Guid.NewGuid().ToString("N")[..12],
+            EmulatorDetection = EmulatorDetection.EmulatorOnly }.Build();
+        var temp = Directory.CreateTempSubdirectory("kt-news-avatars-");
+        try
+        {
+            var service = new AvatarStore(db, new PhotoFiles(temp.FullName));
+            var key = AvatarKey.Parse("group", NewsGroup.Id);
+            var group = db.Document($"groups/{key.Id}");
+            await group.SetAsync(new { owner = 100001L, news = true, title = "Анонсы" });
+            await group.Collection("groupMembers").Document("100001").SetAsync(NewsGroup.Member(100001));
+            var reader = group.Collection("groupMembers").Document("100002");
+            await reader.SetAsync(NewsGroup.Member(100002));
+            var version = await service.Change(key, 100001, Photo(), default);
+            Assert.Equal(Photo(), await service.Read(key, 100002, version!, default));
+            foreach (var image in new byte[]?[] { Photo(), null })
+                Assert.Equal(403, (await Assert.ThrowsAsync<PhotoFailure>(
+                    () => service.Change(key, 100002, image, default))).Status);
+            await reader.SetAsync(new { state = "excluded" });
+            Assert.Equal(403, (await Assert.ThrowsAsync<PhotoFailure>(
+                () => service.Read(key, 100002, version!, default))).Status);
+            await service.Change(key, 100001, null, default);
+            Assert.False((await db.Document(key.Path).GetSnapshotAsync()).Exists);
+        }
+        finally { temp.Delete(true); }
+    }
+
     [Fact, Trait("Category", "Integration")]
     public async Task Replacements_are_private_and_old_files_are_removed()
     {

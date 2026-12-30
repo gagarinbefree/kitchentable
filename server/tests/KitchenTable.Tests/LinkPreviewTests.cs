@@ -7,6 +7,66 @@ namespace KitchenTable.Tests;
 [Trait("Category", "Unit")]
 public class LinkPreviewTests
 {
+    [Fact]
+    public void Tilda_uses_photos_from_the_linked_section_before_the_site_card()
+    {
+        var item = LinkPreview.Parse(new Uri("https://gknw.tilda.ws/#rec1923247181"), """
+            <meta property="og:image" content="/shared.jpg">
+            <div class="t-rec" id="rec1"><img class="t-img" data-original="/other.jpg"></div>
+            <div class="r t-rec" id="rec1923247181">
+              <img class="t847__img t-img" src="/-/empty/a.jpg" data-original="/a.jpg">
+              <img class="t847__img t-img" src="/-/empty/b.jpg" data-original="/b.jpg">
+              <img class="t-img" data-original="/a.jpg">
+              <div class="t-bgimg" data-original="http://localhost/private"></div>
+            </div>
+            """);
+        Assert.Equal(new[] { "/a.jpg", "/b.jpg", "/shared.jpg" },
+            item.Images.Select(image => image.AbsolutePath));
+    }
+
+    [Fact]
+    public void Tilda_uses_small_cdn_photos_without_rewriting_third_party_urls()
+    {
+        var item = LinkPreview.Parse(new Uri("https://gknw.tilda.ws/#rec42"), """
+            <div class="t-rec" id="rec42">
+              <img class="t-img" data-original="https://static.tildacdn.com/tild3465-3964-4264-b332-333430356134/a.jpg">
+              <img class="t-img" data-original="https://static.tildacdn.com.example.org/tild123/b.jpg">
+            </div>
+            """);
+        Assert.Equal(new[] {
+            "https://thb.tildacdn.com/tild3465-3964-4264-b332-333430356134/-/resize/504x/a.jpg",
+            "https://static.tildacdn.com.example.org/tild123/b.jpg"
+        }, item.Images.Select(image => image.AbsoluteUri));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("#rec404")]
+    [InlineData("#other")]
+    public void Tilda_without_matching_record_keeps_the_default_cover_and_skips_placeholders(string fragment)
+    {
+        var item = LinkPreview.Parse(new Uri("https://gknw.tilda.ws/" + fragment), """
+            <meta property="og:image" content="/shared.jpg">
+            <div class="t-rec" id="other">
+              <img src="/logo.png">
+              <img class="t-img" src="/-/empty/a.jpg">
+              <div class="t-bgimg" data-original="/photo.jpg"></div>
+              <div class="t-cover__carrier" data-content-cover-bg="/background.png"></div>
+            </div>
+            """);
+        Assert.Equal(new[] { "/shared.jpg", "/photo.jpg", "/background.png" },
+            item.Images.Select(image => image.AbsolutePath));
+    }
+
+    [Fact]
+    public void Non_tilda_pages_do_not_pick_up_arbitrary_lazy_images()
+    {
+        var item = LinkPreview.Parse(new Uri("https://tilda.ws.example.org/#rec42"), """
+            <div id="rec42" class="t-rec"><img class="t-img" data-original="/logo.png"></div>
+            """);
+        Assert.Empty(item.Images);
+    }
+
     [Theory]
     [InlineData("127.0.0.1")]
     [InlineData("10.2.3.4")]

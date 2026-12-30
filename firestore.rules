@@ -337,6 +337,9 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && getAfter(groupMemberPath(group, me())).data.state == 'active'
         && getAfter(groupMemberPath(group, request.resource.data.firstGuest)).data.state == 'invited';
+      allow update: if newsAdmin() && resource.data.news == true && myMembership().state == 'active'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title'])
+        && validText(request.resource.data.title, 256);
       allow update: if !news() && groupOwner(group) && resource.data.get('deleting', false) == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting'])
         && request.resource.data.deleting == true;

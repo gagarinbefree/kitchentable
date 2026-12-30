@@ -47,9 +47,9 @@ class LinkService {
         .post(
           Uri.parse('$chatServer/links/preview${choices ? '?choices=1' : ''}'),
           headers: await api.apiHeaders(),
-          body: utf8.encode(uri.removeFragment().toString()),
+          body: utf8.encode(previewAddress(uri).toString()),
         )
-        .timeout(const Duration(seconds: 6));
+        .timeout(Duration(seconds: isTildaPage(uri) ? 11 : 6));
     if (result.statusCode != 200) return {};
     return jsonDecode(utf8.decode(result.bodyBytes)) as Map<String, dynamic>;
   }

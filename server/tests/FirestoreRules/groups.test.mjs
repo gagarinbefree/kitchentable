@@ -58,6 +58,27 @@ test('news is reserved, even an owner cannot transfer or erase it',async()=>{
   await assertFails(deleteDoc(doc(admin,reader(alice))));
   await assertFails(setDoc(doc(admin,reader(alice)),{state:'excluded'}));
 });
+test('only admin renames news, preserving its identity, membership and exclusions',async()=>{
+  await seedNews();
+  const admin=db(alice), user=db(bob);
+  const ref=doc(admin,news);
+  await assertSucceeds(setDoc(doc(admin,reader(firstGuest)),{state:'excluded'}));
+  await assertFails(updateDoc(doc(user,news),{title:'Other'}));
+  for (const change of [{title:' '},{title:'a'.repeat(257)},{news:false},{owner:bob},
+      {deleting:true},{createdAt:serverTimestamp()},{avatar:'fake'}]) {
+    await assertFails(updateDoc(ref,{title:'Анонсы', ...change}));
+  }
+  await assertSucceeds(updateDoc(ref,{title:'Анонсы'}));
+  const data=(await assertSucceeds(getDoc(doc(user,news)))).data();
+  assert.equal(data.title,'Анонсы');
+  assert.equal(data.news,true);
+  assert.equal(data.owner,alice);
+  await assertFails(getDoc(doc(db(firstGuest),news)));
+  assert.equal((await getDoc(doc(admin,reader(firstGuest)))).data().state,'excluded');
+  await assertFails(getDocs(collection(user,news+'/groupMembers')));
+  await assertFails(setDoc(doc(collection(user,news+'/messages')),
+    {sender:bob,authorName:'Reader',body:'Update',sentAt:serverTimestamp()}));
+});
 test('only admin posts news, ordinary readers can read and acknowledge but cannot impersonate or reply',async()=>{
   await seedNews();
   const admin=db(alice), user=db(bob);

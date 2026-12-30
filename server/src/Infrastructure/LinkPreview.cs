@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
+using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
 
 namespace KitchenTable.Infrastructure;
@@ -73,7 +74,7 @@ public sealed class LinkPreview : IDisposable
             if (!response.IsSuccessStatusCode || (image
                 ? type is not ("image/jpeg" or "image/png" or "image/webp")
                 : type is not ("text/html" or "application/xhtml+xml"))) break;
-            var cap = image ? 192 * 1024 : 128 * 1024;
+            var cap = image ? 192 * 1024 : IsTilda(url) ? 512 * 1024 : 128 * 1024;
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
             var buffer = new byte[cap + 1];
             int count = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
@@ -84,6 +85,30 @@ public sealed class LinkPreview : IDisposable
     }
 
     private const int MaxChoices = 5;
+
+    private static bool IsTilda(Uri page) =>
+        page.IdnHost.EndsWith(".tilda.ws", StringComparison.OrdinalIgnoreCase) ||
+        page.IdnHost.EndsWith(".tilda.ru", StringComparison.OrdinalIgnoreCase) ||
+        page.IdnHost.EndsWith(".tilda.site", StringComparison.OrdinalIgnoreCase);
+
+    private static IEnumerable<string> TildaImages(IParentNode root)
+    {
+        foreach (var tag in root.QuerySelectorAll("img.t-img, .t-bgimg, [data-content-cover-bg]"))
+        {
+            var source = tag.GetAttribute("data-original") ?? tag.GetAttribute("data-content-cover-bg")
+                ?? tag.GetAttribute("data-src") ?? tag.GetAttribute("src");
+            if (string.IsNullOrWhiteSpace(source) || source.Contains("/-/empty/")) continue;
+            // Use the CDN thumbnail format used for Tilda's own social cards.
+            if (Uri.TryCreate(source, UriKind.Absolute, out var cdn) && Allowed(cdn) &&
+                cdn is { Scheme: "https", IdnHost: "static.tildacdn.com", Query: "", Fragment: "" } &&
+                Regex.IsMatch(cdn.AbsolutePath, @"^/tild[a-f0-9-]+/[^/]+\.(jpg|jpeg|png|webp)$", RegexOptions.IgnoreCase))
+            {
+                var name = cdn.AbsolutePath.LastIndexOf('/') + 1;
+                yield return "https://thb.tildacdn.com" + cdn.AbsolutePath.Insert(name, "-/resize/504x/");
+            }
+            else yield return source;
+        }
+    }
 
     public sealed record Metadata(string Title, string Description, IReadOnlyList<Uri> Images)
     {
@@ -96,7 +121,8 @@ public sealed class LinkPreview : IDisposable
             {
                 if (ct.IsCancellationRequested) return null;
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                if (Images.Count > 1 && (choices || url == Image)) attempt.CancelAfter(TimeSpan.FromSeconds(2.5));
+                if (Images.Count > 1 && (choices || url == Image))
+                    attempt.CancelAfter(TimeSpan.FromSeconds(url.IdnHost == "thb.tildacdn.com" ? 4 : 2.5));
                 try
                 {
                     var data = await fetch(url, attempt.Token);
@@ -162,8 +188,17 @@ public sealed class LinkPreview : IDisposable
                 yield return img.GetAttribute("src");
             }
         }
+        IEnumerable<string?> sources = candidates.Concat(Additional());
+        if (IsTilda(page))
+        {
+            if (Regex.IsMatch(page.Fragment, @"^#rec[0-9]{1,20}$") &&
+                doc.GetElementById(page.Fragment[1..]) is { } section)
+                sources = TildaImages(section).Concat(sources);
+            else
+                sources = sources.Concat(TildaImages(doc));
+        }
         var images = new List<Uri>(MaxChoices);
-        foreach (var candidate in candidates.Concat(Additional()))
+        foreach (var candidate in sources)
         {
             if (string.IsNullOrWhiteSpace(candidate) || !Uri.TryCreate(page, candidate.Trim(), out var url)
                 || !Allowed(url) || url == page || images.Contains(url)) continue;
@@ -184,11 +219,13 @@ public sealed class LinkPreview : IDisposable
             || !Allowed(url)) return Results.BadRequest();
         if (!slots.Wait(0)) return Results.StatusCode(429);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(5));
+        limit.CancelAfter(TimeSpan.FromSeconds(IsTilda(url) ? 10 : 5));
         try
         {
             var page = await Fetch(url, false, limit.Token);
-            var parsed = Parse(page.Url, Encoding.UTF8.GetString(page.Bytes));
+            var target = IsTilda(url) && IsTilda(page.Url) && page.Url.Fragment.Length == 0
+                ? new UriBuilder(page.Url) { Fragment = url.Fragment }.Uri : page.Url;
+            var parsed = Parse(target, Encoding.UTF8.GetString(page.Bytes));
             var choices = request.Query["choices"] == "1";
             var images = await parsed.LoadImages(async (uri, token) => (await Fetch(uri, true, token)).Bytes,
                 limit.Token, choices);

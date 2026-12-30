@@ -87,7 +87,11 @@ class MessageComposer extends StatelessWidget {
                   child: ValueListenableBuilder<TextEditingValue>(
                     valueListenable: controller,
                     builder: (context, value, _) {
-                      final send = value.text.trim().isEmpty || sending
+                      final choosingCover =
+                          controller is LinkDraft &&
+                          (controller as LinkDraft).picking;
+                      final send =
+                          value.text.trim().isEmpty || sending || choosingCover
                           ? null
                           : onSend;
                       return LayoutBuilder(

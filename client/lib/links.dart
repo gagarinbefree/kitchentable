@@ -8,6 +8,17 @@ import 'photo_validation.dart';
 import 'secure_messages.dart';
 
 typedef TextLink = ({int start, int end, Uri uri});
+
+// Only Tilda's public record IDs are useful for choosing a section cover.
+// Other fragments may contain private information such as access tokens.
+bool isTildaPage(Uri uri) =>
+    const ['.tilda.ws', '.tilda.ru', '.tilda.site'].any(uri.host.endsWith);
+
+Uri previewAddress(Uri uri) =>
+    isTildaPage(uri) && RegExp(r'^rec[0-9]{1,20}$').hasMatch(uri.fragment)
+    ? uri
+    : uri.removeFragment();
+
 final _web = RegExp(
   r'''(?:https?://|www\.)[^\s<>"'\u00ab\u00bb]+''',
   caseSensitive: false,

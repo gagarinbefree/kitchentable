@@ -1,16 +1,132 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:kitchentable/link_draft.dart';
+import 'package:kitchentable/link_cover.dart';
 import 'package:kitchentable/link_widgets.dart';
 import 'package:kitchentable/message_composer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kitchentable/links.dart';
 
 void main() {
+  const winter = 'https://gknw.tilda.ws/#rec1923247181';
+  testWidgets('Windows mouse selects the second photo of the linked section', (
+    tester,
+  ) async {
+    final first = img.encodePng(img.Image(width: 8, height: 6));
+    final second = img.encodePng(img.Image(width: 9, height: 6));
+    final draft = LinkDraft(
+      (uri) async => {
+        'image': base64Encode(first),
+        if (previewAddress(uri).toString() == winter)
+          'alternatives': [base64Encode(second)],
+      },
+    );
+    addTearDown(draft.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MessageComposer(
+            controller: draft,
+            sending: false,
+            onSend: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), winter);
+    await tester.pump(const Duration(milliseconds: 701));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byTooltip('Следующая обложка'),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    final sent = LinkContent.decode((await draft.resolve()).encode());
+    expect(sent.first.toString(), winter);
+    expect(sent.image, second);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  test('only numeric Tilda record anchors are sent for preview', () {
+    expect(previewAddress(Uri.parse(winter)).toString(), winter);
+    for (final url in [
+      'https://example.org/#rec1923247181',
+      'https://gknw.tilda.ws.example.org/#rec1923247181',
+      'https://gknw.tilda.ws/#access_token=secret',
+      '$winter&key=secret',
+    ]) {
+      expect(previewAddress(Uri.parse(url)).hasFragment, isFalse);
+    }
+  });
+
+  testWidgets('Windows can choose a local cover when a site has none', (
+    tester,
+  ) async {
+    final local = img.encodePng(img.Image(width: 8, height: 6));
+    final draft = LinkDraft((_) async => {}, pickCover: () async => local);
+    addTearDown(draft.dispose);
+    draft.text = winter;
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: DraftPreview(draft, sending: false))),
+    );
+    await tester.pump(const Duration(milliseconds: 701));
+    await tester.tap(
+      find.byTooltip('Выбрать обложку с устройства'),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.pumpAndSettle();
+    final sent = LinkContent.decode((await draft.resolve()).encode());
+    expect(sent.first.toString(), winter);
+    expect(sent.image, local);
+    expect(tester.takeException(), isNull);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
+  testWidgets(
+    'a slow site cannot overwrite a chosen cover or move it to another URL',
+    (tester) async {
+      final response = Completer<Map<String, dynamic>>();
+      final local = img.encodePng(img.Image(width: 8, height: 6));
+      final other = img.encodePng(img.Image(width: 10, height: 6));
+      final draft = LinkDraft(
+        (_) => response.future,
+        pickCover: () async => local,
+      );
+      addTearDown(draft.dispose);
+      draft.text = winter;
+      await tester.pump(const Duration(milliseconds: 701));
+      await draft.chooseCover();
+      expect(draft.needsPreview, isFalse);
+      response.complete({'image': base64Encode(other)});
+      await tester.pump();
+      expect(draft.content.image, local);
+      draft.moveCover(1);
+      expect(draft.content.image, other);
+      final picking = draft.chooseCover();
+      draft.text = 'https://gknw.tilda.ws/#rec1';
+      await picking;
+      expect(draft.content.image, isNull);
+      draft.clear();
+    },
+  );
+
+  test('local cover is resized and fits the link packet budget', () async {
+    final png = img.encodePng(img.Image(width: 1500, height: 750));
+    final cover = await prepareLinkCover(png);
+    expect(cover.length, lessThanOrEqualTo(192 * 1024));
+    final result = img.decodeJpg(cover)!;
+    expect(result.width, 640);
+    expect(result.height, 320);
+    expect(
+      LinkContent.decode(LinkContent(winter, image: cover).encode()).image,
+      cover,
+    );
+  });
+
   testWidgets(
     'a late lookup cannot replace another link or a dismissed preview',
     (tester) async {

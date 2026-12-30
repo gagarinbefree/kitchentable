@@ -576,11 +576,10 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                     news ? 'Добавить абонента' : 'Пригласить абонента',
                   ),
                 ),
-                if (!news)
-                  const PopupMenuItem(
-                    value: 'rename',
-                    child: MenuLabel(Icons.edit_outlined, 'Переименовать'),
-                  ),
+                const PopupMenuItem(
+                  value: 'rename',
+                  child: MenuLabel(Icons.edit_outlined, 'Переименовать'),
+                ),
                 if (!news)
                   const PopupMenuItem(
                     value: 'delete',

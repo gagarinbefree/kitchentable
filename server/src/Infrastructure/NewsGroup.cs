@@ -60,7 +60,28 @@ public static class NewsGroup
     public static bool StableTag(string? tag) => tag is { Length: <= 32 }
         && Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z");
 
-    public static Task Announce(FirestoreDb db, string tag, DateTimeOffset published, CancellationToken ct)
+    public static string Announcement(string tag, string? notes)
+    {
+        var title = $"Вышла новая версия KitchenTable {tag[1..]}.";
+        const string prompt = "Обновите приложение.";
+        // Only the leading list written by our release job belongs in the chat.
+        // The remainder includes Windows setup and GitHub-generated notes.
+        using var lines = new StringReader(notes ?? "");
+        var changes = new List<string>();
+        if (lines.ReadLine() == "## Что нового")
+        {
+            while (changes.Count < 7 && lines.ReadLine() is { } line && line.StartsWith("- ", StringComparison.Ordinal))
+            {
+                var change = line[2..].Trim();
+                if (change.Length is > 0 and <= 240 && !changes.Contains(change))
+                    changes.Add(change);
+            }
+        }
+        return changes.Count == 0 ? $"{title} {prompt}"
+            : $"{title}\n\nЧто нового\n• {string.Join("\n• ", changes)}\n\n{prompt}";
+    }
+
+    public static Task Announce(FirestoreDb db, string tag, DateTimeOffset published, CancellationToken ct, string? notes = null)
     {
         if (!StableTag(tag)) throw new ArgumentException("Expected a stable version tag", nameof(tag));
         var group = db.Document($"groups/{Id}");
@@ -75,7 +96,7 @@ public static class NewsGroup
             tx.Create(post, new
             {
                 sender = Admin, authorName = Name, sentAt = FieldValue.ServerTimestamp,
-                body = $"Вышла новая версия KitchenTable {tag[1..]}. Обновите приложение в настройках."
+                body = Announcement(tag, notes)
             });
             // Keep the marker after an admin deletes the post.
             tx.Create(marker, new { message = post.Id, publishedAt = Timestamp.FromDateTimeOffset(published) });
@@ -86,7 +107,7 @@ public static class NewsGroup
 public sealed record NewsRelease(
     [property:JsonPropertyName("tag_name")] string Tag,
     [property:JsonPropertyName("published_at")] DateTimeOffset? Published,
-    bool Draft, bool Prerelease)
+    bool Draft, bool Prerelease, string? Body = null)
 {
     public bool Ready => !Draft && !Prerelease && Published.HasValue && NewsGroup.StableTag(Tag);
 }
@@ -117,7 +138,7 @@ public sealed class ReleaseNewsWorker(FirestoreDb db, IHttpClientFactory clients
                     {
                         var since = group.GetValue<Timestamp>("createdAt").ToDateTimeOffset();
                         foreach (var item in releases.Where(r => r.Ready && r.Published >= since).OrderBy(r => r.Published))
-                            await NewsGroup.Announce(db, item.Tag, item.Published!.Value, ct);
+                            await NewsGroup.Announce(db, item.Tag, item.Published!.Value, ct, item.Body);
                         etag = response.Headers.ETag;
                     }
                 }

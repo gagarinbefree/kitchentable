@@ -211,12 +211,23 @@ public class NewsTests
         var post=Assert.Single(await messages.GetSnapshotAsync());
         Assert.Equal(Admin,post.GetValue<long>("sender"));
         Assert.Equal("Юра Админ",post.GetValue<string>("authorName"));
-        Assert.Contains("1.0.987",post.GetValue<string>("body"));
+        Assert.Equal("Вышла новая версия KitchenTable 1.0.987. Обновите приложение.",post.GetValue<string>("body"));
         Assert.Equal(20,post.Id.Length);
         await post.Reference.DeleteAsync();
         await Restart(db);
         await Post();
         Assert.Empty(await messages.GetSnapshotAsync());
+    }
+
+    [Fact, Trait("Category","Unit")]
+    public void Release_news_includes_only_unique_user_facing_changes()
+    {
+        var notes = "## Что нового\r\n- Аватарки.\r\n- Аватарки.\r\n- Выбор обложки.\r\n\r\nWindows x64\n## Changes\n- Internal";
+        Assert.Equal("Вышла новая версия KitchenTable 1.0.133.\n\nЧто нового\n• Аватарки.\n• Выбор обложки.\n\nОбновите приложение.",
+            NewsGroup.Announcement("v1.0.133", notes));
+        foreach (var other in new[] { null, "", "Windows x64\n- Internal", "## Что нового\n- " + new string('x', 300) })
+            Assert.Equal("Вышла новая версия KitchenTable 1.0.133. Обновите приложение.",
+                NewsGroup.Announcement("v1.0.133", other));
     }
 
     private sealed class ReleaseFeed : HttpMessageHandler, IHttpClientFactory
@@ -228,10 +239,11 @@ public class NewsTests
             Url = request.RequestUri;
             var now = DateTimeOffset.UtcNow.AddMinutes(1);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) {
-                Content = JsonContent.Create(new[] {
+                Content = JsonContent.Create(new object[] {
                     new {tag_name="v1.0.204", published_at=now, draft=true, prerelease=false},
                     new {tag_name="v1.0.203", published_at=now, draft=false, prerelease=true},
-                    new {tag_name="v1.0.202", published_at=now, draft=false, prerelease=false},
+                    new {tag_name="v1.0.202", published_at=now, draft=false, prerelease=false,
+                        body="## Что нового\n- Можно выбрать обложку.\n\nWindows x64"},
                     new {tag_name="v1.0.201", published_at=now.AddDays(-1), draft=false, prerelease=false}
                 })
             });
@@ -257,7 +269,8 @@ public class NewsTests
         Assert.Equal("api.github.com",feed.Url!.Host);
         Assert.Equal("/repos/gagarinbefree/kitchentable/releases",feed.Url.AbsolutePath);
         var post = Assert.Single(await messages.GetSnapshotAsync());
-        Assert.Contains("1.0.202",post.GetValue<string>("body"));
+        Assert.Equal("Вышла новая версия KitchenTable 1.0.202.\n\nЧто нового\n• Можно выбрать обложку.\n\nОбновите приложение.",
+            post.GetValue<string>("body"));
         Assert.Equal(Admin,post.GetValue<long>("sender"));
     }
 

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'link_cover.dart';
 import 'link_service.dart';
 import 'links.dart';
 import 'chat.dart';
@@ -12,10 +13,12 @@ import 'groups.dart';
 import 'outbox.dart';
 
 class LinkDraft extends TextEditingController {
-  LinkDraft(this.lookup) {
+  LinkDraft(this.lookup, {this.pickCover = pickLinkCover}) {
     addListener(_changed);
   }
   final Future<Map<String, dynamic>> Function(Uri) lookup;
+  final Future<Uint8List?> Function() pickCover;
+  bool picking = false;
   Timer? _timer;
   Uri? url;
   bool dismissed = false, loading = false;
@@ -27,6 +30,30 @@ class LinkDraft extends TextEditingController {
   int get coverIndex => _selected;
   bool get needsPreview => loading && !dismissed && _covers.isEmpty;
   Future<void>? _pending;
+
+  Future<void> chooseCover() async {
+    if (picking || dismissed || url == null) return;
+    final revision = _revision;
+    picking = true;
+    notifyListeners();
+    try {
+      final bytes = await pickCover();
+      if (revision != _revision || bytes == null) return;
+      final index = _covers.indexWhere((cover) => listEquals(cover, bytes));
+      if (index >= 0) {
+        _selected = index;
+      } else {
+        if (_covers.length == 5) _covers.removeLast();
+        _covers.add(bytes);
+        _selected = _covers.length - 1;
+      }
+    } finally {
+      if (revision == _revision) {
+        picking = false;
+        notifyListeners();
+      }
+    }
+  }
 
   void moveCover(int step) {
     if (dismissed || _covers.length < 2) return;
@@ -63,6 +90,7 @@ class LinkDraft extends TextEditingController {
     _pending = null;
     _preview = null;
     _covers.clear();
+    picking = false;
     _selected = 0;
     dismissed = false;
     loading = current != null;
@@ -78,7 +106,8 @@ class LinkDraft extends TextEditingController {
   Future<void> _load(Uri uri, int revision) async {
     Map<String, dynamic> result;
     try {
-      result = await lookup(uri).timeout(const Duration(seconds: 7));
+      result = await lookup(uri)
+          .timeout(Duration(seconds: isTildaPage(uri) ? 12 : 7));
     } catch (_) {
       result = {};
     }
@@ -101,6 +130,7 @@ class LinkDraft extends TextEditingController {
     _revision++;
     _timer?.cancel();
     dismissed = true;
+    picking = false;
     loading = false;
     _pending = null;
     notifyListeners();
@@ -264,6 +294,33 @@ class DraftPreview extends StatelessWidget {
                         ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Выбрать обложку с устройства',
+                  onPressed: sending || draft.picking
+                      ? null
+                      : () async {
+                          try {
+                            await draft.chooseCover();
+                          } catch (error) {
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  error is FormatException
+                                      ? error.message
+                                      : 'Не удалось открыть фото.',
+                                ),
+                              ),
+                            );
+                          }
+                        },
+                  icon: draft.picking
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.add_photo_alternate_outlined),
                 ),
                 IconButton(
                   tooltip: 'Убрать предпросмотр',

@@ -12,7 +12,7 @@ public sealed record AvatarKey(bool Group, string Id)
     {
         if (kind == "user" && long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out var n)
             && n > 0 && id == n.ToString(CultureInfo.InvariantCulture)) return new(false, id);
-        if (kind == "group" && new PhotoTarget(null, id).Valid(1)) return new(true, id);
+        if (kind == "group" && PhotoTarget.ValidGroupId(id)) return new(true, id);
         throw new PhotoFailure(400);
     }
 }
@@ -55,7 +55,8 @@ public sealed class AvatarStore(FirestoreDb db, PhotoFiles disk)
             var group = db.Document($"groups/{key.Id}");
             var header = await tx.GetSnapshotAsync(group, ct);
             if (!header.Exists || header.ContainsField("deleted") || header.ContainsField("deleting") ||
-                (editing && header.GetValue<long>("owner") != actor)) throw new PhotoFailure(403);
+                (editing && (header.GetValue<long>("owner") != actor || !NewsGroup.CanPublish(key.Id, actor))))
+                throw new PhotoFailure(403);
             var me = await tx.GetSnapshotAsync(group.Collection("groupMembers").Document($"{actor}"), ct);
             if (!me.Exists || me.GetValue<string>("state") != "active") throw new PhotoFailure(403);
         }

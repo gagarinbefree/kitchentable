@@ -15,10 +15,12 @@ public sealed record LinkPacket(long[] Audience, byte[] Data, string? Cipher)
 
 public sealed record PhotoTarget(long? Peer, string? Group, bool Saved = false)
 {
+    public static bool ValidGroupId(string? id) => id is { Length: > 0 and <= 128 } &&
+        id.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+
     public bool Valid(long owner) => Saved ? owner > 0 && Peer == owner && Group == null :
         Peer.HasValue ? Group == null && Peer > 0 && Peer != owner :
-        NewsGroup.CanPublish(Group, owner) && Group is { Length: > 0 and <= 128 } &&
-        Group.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+        ValidGroupId(Group) && NewsGroup.CanPublish(Group, owner);
 }
 
 public sealed class PhotoRecords(FirestoreDb db)
