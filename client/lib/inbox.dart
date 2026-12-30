@@ -429,26 +429,30 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     ),
                   ExcludeFocus(
                     excluding: isWindowsDesktop,
-                    child: PopupMenuButton<String>(
+                    child: PopupMenuButton<Widget>(
                       tooltip: 'Меню',
                       icon: const Icon(Icons.more_vert),
-                      onSelected: (item) => Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => item == 'photos'
-                              ? const SavedPhotos()
-                              : const CreateGroupPage(),
-                        ),
+                      onSelected: (page) => Navigator.of(context).push(
+                        MaterialPageRoute<void>(builder: (_) => page),
                       ),
                       itemBuilder: (_) => [
                         const PopupMenuItem(
-                          value: 'photos',
+                          value: SavedPhotos(),
                           child: MenuLabel(
                             Icons.photo_library_outlined,
                             'Сохранённые фото',
                           ),
                         ),
                         PopupMenuItem(
-                          value: 'group',
+                          value: const ContactInvitePage(),
+                          enabled: inbox.connection == Connection.online,
+                          child: const MenuLabel(
+                            Icons.person_add_outlined,
+                            'Добавить абонента',
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: const CreateGroupPage(),
                           enabled: ref.read(groupStoreProvider) != null,
                           child: const MenuLabel(
                             Icons.group_add_outlined,
@@ -507,9 +511,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                 Connection.online => 'На связи',
                 Connection.banned => 'Доступ заблокирован администратором',
               }, style: Theme.of(context).textTheme.bodySmall),
-              if (!short) const SizedBox(height: 16),
               if (isWindowsDesktop &&
-                  inbox.connection == Connection.unconfigured)
+                  inbox.connection == Connection.unconfigured) ...[
+                if (!short) const SizedBox(height: 16),
                 FilledButton.icon(
                   onPressed: () => openSite(
                     context,
@@ -517,20 +521,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   ),
                   icon: const Icon(Icons.open_in_new),
                   label: const Text('Открыть веб-версию'),
-                )
-              else
-                FilledButton(
-                  onPressed: inbox.connection == Connection.online
-                      ? () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (_) => const ContactInvitePage(),
-                            ),
-                          );
-                        }
-                      : null,
-                  child: const Text('Добавить абонента'),
                 ),
+              ],
               if (!short) const SizedBox(height: 12),
               const Divider(height: 1),
               if (memberships.hasError)

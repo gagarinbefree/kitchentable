@@ -65,8 +65,14 @@ void main() {
       expect(find.text('Номер абонента'), findsNothing);
       expect(find.text('Общий чат'), findsNothing);
       expect(find.text('Избранное'), findsOneWidget);
+      expect(find.text('Добавить абонента'), findsNothing);
+      await tester.tap(find.byTooltip('Меню'));
+      await tester.pumpAndSettle();
+      expect(find.text('Создать группу'), findsOneWidget);
+      expect(find.byIcon(Icons.person_add_outlined), findsOneWidget);
       await tester.tap(find.text('Добавить абонента'));
       await tester.pumpAndSettle();
+      expect(find.text('Добавить по номеру'), findsOneWidget);
       expect(find.text('Сканировать QR'), findsOneWidget);
       direct.peers.add(100002);
       direct.changed();

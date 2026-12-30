@@ -62,6 +62,7 @@ class Hub:
 
 
 def scan_invite(device):
+    ui.click(device, "Меню")
     ui.click(device, "Добавить абонента")
     ui.displayed(device, "Сканировать QR")
     for _ in range(12):

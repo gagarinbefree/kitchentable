@@ -46,9 +46,12 @@ void main() {
       expect(button.hasFocus, isFalse);
 
       Future<void> openMenu() async {
+        expect(find.text('Добавить абонента'), findsNothing);
         await tester.tap(dots, kind: PointerDeviceKind.mouse);
         await tester.pumpAndSettle();
         expect(find.text('Сохранённые фото'), findsOneWidget);
+        expect(find.text('Добавить абонента'), findsOneWidget);
+        expect(find.text('Создать группу'), findsOneWidget);
       }
 
       await openMenu();

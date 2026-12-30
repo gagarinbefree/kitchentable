@@ -80,6 +80,8 @@ void main() {
         expect(surface('Абонент 100002'), expected);
         await tester.pageBack();
         await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Меню'));
+        await tester.pumpAndSettle();
         await tester.tap(find.text('Добавить абонента'));
         await tester.pumpAndSettle();
         expect(surface('Сканировать QR'), expected);
