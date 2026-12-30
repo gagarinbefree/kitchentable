@@ -5,6 +5,7 @@ import 'chat.dart';
 import 'deferred.dart';
 import 'offline.dart';
 import 'link_draft.dart';
+import 'links.dart';
 import 'message_composer.dart';
 import 'message_edit.dart';
 import 'photo_transfer.dart';
@@ -35,7 +36,7 @@ class _EditComposerState extends ConsumerState<EditComposer> {
     final target = widget.target;
     final id = target.linkId;
     var original = target.text;
-    bool preview = true;
+    LinkContent? previous;
     if (id != null) {
       busy = true;
       try {
@@ -43,7 +44,7 @@ class _EditComposerState extends ConsumerState<EditComposer> {
         if (!mounted) return;
         if (content == null) throw const FormatException();
         original = content.text;
-        preview = content.preview;
+        previous = content;
       } catch (_) {
         if (mounted) {
           widget.close();
@@ -60,7 +61,7 @@ class _EditComposerState extends ConsumerState<EditComposer> {
       text: original,
       selection: TextSelection.collapsed(offset: original.length),
     );
-    if (!preview) draft.dismiss();
+    if (previous != null) draft.restorePreview(previous);
     if (busy) setState(() => busy = false);
     focus.requestFocus();
   }
@@ -79,7 +80,7 @@ class _EditComposerState extends ConsumerState<EditComposer> {
             job,
             value,
             link: draft.url == null ? null : draft.content,
-            needsPreview: draft.loading && !draft.dismissed,
+            needsPreview: draft.needsPreview,
           );
         case EditTarget target:
           if (ref.read(offlineProvider) != null &&

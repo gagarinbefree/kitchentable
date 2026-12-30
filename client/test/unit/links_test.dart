@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:kitchentable/link_draft.dart';
 import 'package:kitchentable/link_widgets.dart';
 import 'package:kitchentable/message_composer.dart';
@@ -9,6 +11,120 @@ import 'package:material_ui/material_ui.dart';
 import 'package:kitchentable/links.dart';
 
 void main() {
+  testWidgets(
+    'a late lookup cannot replace another link or a dismissed preview',
+    (tester) async {
+      final old = Completer<Map<String, dynamic>>();
+      final current = Completer<Map<String, dynamic>>();
+      final draft = LinkDraft(
+        (uri) => uri.path == '/one' ? old.future : current.future,
+      );
+      addTearDown(draft.dispose);
+      draft.text = 'https://example.org/one';
+      await tester.pump(const Duration(milliseconds: 701));
+      draft.text = 'https://example.org/two';
+      await tester.pump(const Duration(milliseconds: 701));
+      old.complete({
+        'title': 'Old',
+        'image': base64Encode(img.encodePng(img.Image(width: 4, height: 4))),
+      });
+      await tester.pump();
+      expect(draft.coverCount, 0);
+      expect(draft.needsPreview, isTrue);
+      draft.dismiss();
+      current.complete({'title': 'Current'});
+      await tester.pump();
+      expect(draft.content.preview, isFalse);
+      expect(draft.content.title, isEmpty);
+    },
+  );
+
+  testWidgets('editing keeps the saved cover before and after a fresh lookup', (
+    tester,
+  ) async {
+    final saved = img.encodePng(img.Image(width: 6, height: 4));
+    final other = img.encodePng(img.Image(width: 8, height: 4));
+    final draft = LinkDraft(
+      (_) async => {
+        'image': base64Encode(other),
+        'alternatives': [base64Encode(saved)],
+      },
+    );
+    addTearDown(draft.dispose);
+    const url = 'https://example.org/page';
+    draft.text = url;
+    draft.restorePreview(LinkContent(url, image: saved));
+    draft.text = 'Изменено $url';
+    expect(draft.needsPreview, isFalse);
+    expect((await draft.resolve()).image, saved);
+    await tester.pump(const Duration(milliseconds: 701));
+    expect(draft.coverCount, 2);
+    expect(draft.content.image, saved);
+    draft.moveCover(1);
+    expect(draft.content.image, other);
+  });
+
+  testWidgets('draft cycles valid covers and only sends the chosen image', (
+    tester,
+  ) async {
+    final first = img.encodePng(img.Image(width: 8, height: 6));
+    final second = img.encodePng(img.Image(width: 9, height: 6));
+    final draft = LinkDraft(
+      (uri) async => {
+        'image': base64Encode(first),
+        if (uri.path == '/one')
+          'alternatives': [
+            'not valid',
+            base64Encode(first),
+            base64Encode(second),
+          ],
+      },
+    );
+    addTearDown(draft.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 300,
+            child: MessageComposer(
+              controller: draft,
+              sending: false,
+              onSend: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'https://example.org/one');
+    await tester.pump(const Duration(milliseconds: 701));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+    expect(draft.content.image, first);
+    await tester.tap(find.byTooltip('Следующая обложка'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField),
+      'Текст https://example.org/one',
+    );
+    await tester.pumpAndSettle();
+    final sent = jsonDecode(utf8.decode((await draft.resolve()).encode()));
+    expect(sent['image'], base64Encode(second));
+    expect(sent.containsKey('alternatives'), isFalse);
+    await tester.drag(find.byType(Image), const Offset(95, 0));
+    await tester.pumpAndSettle();
+    expect(draft.content.image, first);
+    await tester.tap(find.byTooltip('Предыдущая обложка'));
+    await tester.pumpAndSettle();
+    expect(draft.content.image, second);
+    await tester.enterText(find.byType(TextField), 'https://example.org/two');
+    await tester.pump(const Duration(milliseconds: 701));
+    await tester.pumpAndSettle();
+    expect(draft.content.image, first);
+    expect(find.byTooltip('Следующая обложка'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('one preview after typing, dismissal preserves the address', (
     tester,
   ) async {

@@ -42,10 +42,10 @@ class LinkService {
   LinkService(this.api);
   final FirebaseDirect api;
 
-  Future<Map<String, dynamic>> preview(Uri uri) async {
+  Future<Map<String, dynamic>> preview(Uri uri, {bool choices = false}) async {
     final result = await http
         .post(
-          Uri.parse('$chatServer/links/preview'),
+          Uri.parse('$chatServer/links/preview${choices ? '?choices=1' : ''}'),
           headers: await api.apiHeaders(),
           body: utf8.encode(uri.removeFragment().toString()),
         )

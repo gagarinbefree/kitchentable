@@ -83,15 +83,20 @@ public sealed class LinkPreview : IDisposable
         throw new HttpRequestException();
     }
 
-    public sealed record Metadata(string Title, string Description, Uri? Image, Uri? Fallback)
+    private const int MaxChoices = 5;
+
+    public sealed record Metadata(string Title, string Description, IReadOnlyList<Uri> Images)
     {
-        public async Task<byte[]?> LoadImage(Func<Uri, CancellationToken, Task<byte[]>> fetch, CancellationToken ct)
+        public Uri? Image => Images.FirstOrDefault();
+
+        public async Task<List<byte[]>> LoadImages(Func<Uri, CancellationToken, Task<byte[]>> fetch,
+            CancellationToken ct, bool choices = false)
         {
-            foreach (var url in new[] { Image, Fallback })
+            async Task<byte[]?> Read(Uri url)
             {
-                if (url == null || ct.IsCancellationRequested) break;
+                if (ct.IsCancellationRequested) return null;
                 using var attempt = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                if (url == Image && Fallback != null) attempt.CancelAfter(TimeSpan.FromSeconds(2.5));
+                if (Images.Count > 1 && (choices || url == Image)) attempt.CancelAfter(TimeSpan.FromSeconds(2.5));
                 try
                 {
                     var data = await fetch(url, attempt.Token);
@@ -100,8 +105,23 @@ public sealed class LinkPreview : IDisposable
                          data.AsSpan(8, 4).SequenceEqual("WEBP"u8))) return data;
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException) { }
+                return null;
             }
-            return null;
+
+            // Legacy callers only need the first usable cover. Drafts may request
+            // alternatives, with at most two downloads at once per preview.
+            var result = new List<byte[]>();
+            foreach (var batch in Images.Take(choices ? MaxChoices : 2).Chunk(choices ? 2 : 1))
+            {
+                if (ct.IsCancellationRequested) break;
+                foreach (var bytes in await Task.WhenAll(batch.Select(Read)))
+                {
+                    if (bytes == null || result.Any(other => other.AsSpan().SequenceEqual(bytes))) continue;
+                    result.Add(bytes);
+                    if (!choices) return result;
+                }
+            }
+            return result;
         }
     }
 
@@ -124,17 +144,35 @@ public sealed class LinkPreview : IDisposable
             doc.QuerySelector("link[rel='image_src']")?.GetAttribute("href"),
             cover?.GetAttribute("data-src"), cover?.GetAttribute("src")
         ];
-        var images = new List<Uri>(2);
-        foreach (var candidate in candidates)
+        // Keep the existing default and fallback first. More than one tag
+        // can match the same source, for example several article figures.
+        IEnumerable<string?> Additional()
+        {
+            foreach (var tag in doc.QuerySelectorAll("meta[property^='og:image'], meta[name^='twitter:image'], " +
+                "meta[property^='twitter:image'], meta[name^='og:image']"))
+            {
+                if ((tag.GetAttribute("property") ?? tag.GetAttribute("name")) is
+                    "og:image" or "og:image:secure_url" or "og:image:url" or "twitter:image" or "twitter:image:src")
+                    yield return tag.GetAttribute("content");
+            }
+            foreach (var img in doc.QuerySelectorAll("img.premium-header__image, img[itemprop='image'], " +
+                "article figure img, main figure img, article img[width]"))
+            {
+                yield return img.GetAttribute("data-src");
+                yield return img.GetAttribute("src");
+            }
+        }
+        var images = new List<Uri>(MaxChoices);
+        foreach (var candidate in candidates.Concat(Additional()))
         {
             if (string.IsNullOrWhiteSpace(candidate) || !Uri.TryCreate(page, candidate.Trim(), out var url)
                 || !Allowed(url) || url == page || images.Contains(url)) continue;
             images.Add(url);
-            if (images.Count == 2) break;
+            if (images.Count == MaxChoices) break;
         }
         return new(Short(Meta("og:title") ?? doc.Title, 160),
             Short(Meta("og:description") ?? Meta("description"), 300),
-            images.FirstOrDefault(), images.ElementAtOrDefault(1));
+            images);
     }
 
     public async Task<IResult> Preview(HttpRequest request, CancellationToken ct)
@@ -151,8 +189,12 @@ public sealed class LinkPreview : IDisposable
         {
             var page = await Fetch(url, false, limit.Token);
             var parsed = Parse(page.Url, Encoding.UTF8.GetString(page.Bytes));
-            var image = await parsed.LoadImage(async (uri, token) => (await Fetch(uri, true, token)).Bytes, limit.Token);
-            return Results.Ok(new { title = parsed.Title, description = parsed.Description, image });
+            var choices = request.Query["choices"] == "1";
+            var images = await parsed.LoadImages(async (uri, token) => (await Fetch(uri, true, token)).Bytes,
+                limit.Token, choices);
+            var image = images.FirstOrDefault();
+            if (!choices) return Results.Ok(new { title = parsed.Title, description = parsed.Description, image });
+            return Results.Ok(new { title = parsed.Title, description = parsed.Description, image, alternatives = images.Skip(1) });
         }
         catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException)
         {

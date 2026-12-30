@@ -48,6 +48,38 @@ public class LinkPreviewTests
         Assert.Equal("https://example.org/share.jpg", item.Image?.AbsoluteUri);
     }
 
+    [Fact]
+    public async Task Draft_offers_up_to_five_distinct_valid_covers_in_page_priority_order()
+    {
+        var item = LinkPreview.Parse(new Uri("https://example.org/news/"), """
+            <meta property="og:image" content="/first.jpg">
+            <meta property="og:image" content="/second.jpg">
+            <meta name="twitter:image" content="/first.jpg">
+            <article>
+              <figure><img src="http://localhost/private"></figure>
+              <figure><img src="/broken.jpg"></figure>
+              <figure><img src="/copy.jpg"></figure>
+              <figure><img data-src="/third.jpg"></figure>
+              <figure><img src="/extra.jpg"></figure>
+            </article>
+            """);
+        var calls = new System.Collections.Concurrent.ConcurrentBag<string>();
+        var choices = await item.LoadImages((uri, _) =>
+        {
+            calls.Add(uri.AbsolutePath);
+            return Task.FromResult<byte[]>(uri.AbsolutePath switch
+            {
+                "/first.jpg" or "/copy.jpg" => [255, 216, 255, 1],
+                "/second.jpg" => [255, 216, 255, 2],
+                "/broken.jpg" => [0],
+                "/third.jpg" => [255, 216, 255, 3],
+                _ => throw new InvalidOperationException()
+            });
+        }, CancellationToken.None, choices: true);
+        Assert.Equal(5, calls.Count);
+        Assert.Equal(new byte[] { 1, 2, 3 }, choices.Select(x => x[^1]));
+    }
+
     [Theory]
     [InlineData("error", 2)]
     [InlineData("invalid", 2)]
@@ -61,7 +93,7 @@ public class LinkPreviewTests
             """);
         var requests = new List<string>();
         byte[] jpeg = [0xff, 0xd8, 0xff, 0xe0];
-        var result = await item.LoadImage((uri, _) =>
+        var result = await item.LoadImages((uri, _) =>
         {
             requests.Add(uri.AbsolutePath);
             if (uri.AbsolutePath == "/share.jpg")
@@ -71,7 +103,7 @@ public class LinkPreviewTests
             }
             return Task.FromResult(jpeg);
         }, CancellationToken.None);
-        Assert.Equal(jpeg, result);
+        Assert.Equal(jpeg, Assert.Single(result));
         Assert.Equal(new[] { "/share.jpg", "/cover.jpg" }.Take(count), requests);
     }
 
