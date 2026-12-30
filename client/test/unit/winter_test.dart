@@ -206,6 +206,22 @@ void main() {
               ? Colors.black
               : Colors.amber,
         );
+        final canvas = TestRecordingCanvas();
+        painter.paint(canvas, const Size(320, 680));
+        final opacity = canvas.invocations
+            .map((call) => call.invocation)
+            .where((call) => call.memberName == #drawPath)
+            .map((call) => (call.positionalArguments.last as Paint).color.a);
+        expect(opacity, isNotEmpty);
+        // Paint rounds alpha to 8 bits on some platforms.
+        expect(
+          opacity,
+          everyElement(
+            theme == spectrumLight
+                ? inInclusiveRange(.058, .092)
+                : inInclusiveRange(.118, .172),
+          ),
+        );
         await tester.tap(find.text('OK'));
         await tester.binding.setSurfaceSize(const Size(320, 680));
         await tester.pumpAndSettle();

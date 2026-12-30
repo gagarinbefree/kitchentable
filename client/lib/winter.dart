@@ -39,7 +39,12 @@ class SeasonalBody extends ConsumerWidget {
         if (ref.watch(winterSeasonProvider))
           IgnorePointer(
             child: RepaintBoundary(
-              child: CustomPaint(painter: SnowPainter(color)),
+              child: CustomPaint(
+                painter: SnowPainter(
+                  color,
+                  dark: theme.brightness == Brightness.dark,
+                ),
+              ),
             ),
           ),
         SafeArea(child: child),
@@ -49,8 +54,9 @@ class SeasonalBody extends ConsumerWidget {
 }
 
 class SnowPainter extends CustomPainter {
-  const SnowPainter(this.color);
+  const SnowPainter(this.color, {required this.dark});
   final Color color;
+  final bool dark;
 
   // A single path per crystal keeps overlapping branches at the same opacity.
   static final _crystals = List.generate(3, (kind) {
@@ -86,6 +92,8 @@ class SnowPainter extends CustomPainter {
       ..strokeCap = StrokeCap.round;
     // Seed each row separately so resizing a desktop window only reveals more snow.
     const gap = 82.0;
+    final minAlpha = dark ? .12 : .06;
+    final variation = dark ? .05 : .03;
     for (var row = 0; row * gap < size.height; row++) {
       final random = math.Random(731 + row);
       for (var col = 0; col * gap < size.width; col++) {
@@ -93,7 +101,9 @@ class SnowPainter extends CustomPainter {
         final y = (row + .23 + random.nextDouble() * .54) * gap;
         final radius = 8 + random.nextDouble() * 10;
         ink
-          ..color = color.withValues(alpha: .045 + random.nextDouble() * .025)
+          ..color = color.withValues(
+            alpha: minAlpha + random.nextDouble() * variation,
+          )
           ..strokeWidth = 1.3 / radius;
         canvas.save();
         canvas.translate(x, y);
@@ -106,5 +116,6 @@ class SnowPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(SnowPainter oldDelegate) => oldDelegate.color != color;
+  bool shouldRepaint(SnowPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.dark != dark;
 }
