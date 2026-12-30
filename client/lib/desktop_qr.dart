@@ -8,6 +8,8 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:zxing2/qrcode.dart' as zxing;
 
+import 'localization.dart';
+
 String? decodeDesktopQr((int, int, Int32List) frame) {
   final (width, height, pixels) = frame;
   final source = zxing.RGBLuminanceSource(width, height, pixels);
@@ -71,9 +73,7 @@ class _DesktopQrState extends State<DesktopQr> {
       }
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _notice = 'Камера недоступна. Выберите изображение с QR-кодом.',
-        );
+        setState(() => _notice = strings.cameraUnavailableChooseAnImageWithAQr);
       }
     }
   }
@@ -95,7 +95,7 @@ class _DesktopQrState extends State<DesktopQr> {
     ));
     if (!mounted || (!file && _busy)) return;
     if (value == null) {
-      if (file) setState(() => _notice = 'На изображении не найден QR-код.');
+      if (file) setState(() => _notice = strings.noQrCodeFoundInTheImage);
       return;
     }
     _busy = true;
@@ -129,7 +129,7 @@ class _DesktopQrState extends State<DesktopQr> {
       }
     } catch (_) {
       if (mounted) {
-        setState(() => _notice = 'Не удалось прочитать изображение.');
+        setState(() => _notice = strings.couldNotReadTheImage);
       }
     } finally {
       _busy = false;
@@ -163,7 +163,7 @@ class _DesktopQrState extends State<DesktopQr> {
       OutlinedButton.icon(
         onPressed: _choose,
         icon: const Icon(Icons.image_outlined),
-        label: const Text('Выбрать изображение с QR-кодом'),
+        label: Text(context.strings.chooseAQrCodeImage),
       ),
     ],
   );

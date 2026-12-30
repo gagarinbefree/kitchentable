@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import 'localization.dart';
 import 'chat.dart';
 import 'firebase_transport.dart';
 import 'links.dart';
@@ -104,7 +105,7 @@ class LinkService {
           .get(const GetOptions(source: Source.server));
       peers.addAll(members.docs.map((m) => m.data()['number'] as int));
       if (!peers.remove(sender)) {
-        throw const FormatException('Группа недоступна');
+        throw FormatException(strings.groupUnavailable);
       }
     }
     final packet = await sealLink(

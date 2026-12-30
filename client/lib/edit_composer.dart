@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'deferred.dart';
 import 'offline.dart';
@@ -49,9 +50,7 @@ class _EditComposerState extends ConsumerState<EditComposer> {
         if (mounted) {
           widget.close();
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Ссылка пока недоступна на этом устройстве.'),
-            ),
+            SnackBar(content: Text(strings.thisLinkIsNotAvailableOnThisDevice)),
           );
         }
         return;
@@ -101,11 +100,9 @@ class _EditComposerState extends ConsumerState<EditComposer> {
       setState(() {
         busy = false;
         error = switch (e) {
-          EditConflict() =>
-            'Сообщение изменилось или недоступно. Откройте его заново.',
-          MissingMessagingKey() =>
-            'Не удалось зашифровать правку. Попробуйте позже.',
-          _ => 'Не удалось сохранить изменения. Попробуйте ещё раз.',
+          EditConflict() => strings.theMessageHasChangedOrIsUnavailableReopen,
+          MissingMessagingKey() => strings.couldNotEncryptTheEditTryAgainLater,
+          _ => strings.couldNotSaveChangesTryAgain,
         };
       });
     }
@@ -126,7 +123,7 @@ class _EditComposerState extends ConsumerState<EditComposer> {
     reply: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('Редактирование сообщения'),
+        Text(context.strings.editingMessage),
         if (error != null)
           Text(
             error!,

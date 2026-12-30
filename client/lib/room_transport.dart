@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import 'chat_file.dart';
+import 'localization.dart';
 
 const administratorNumber = 100001;
 const initialAdministratorName = 'Юра Админ';
@@ -73,6 +74,45 @@ class Message implements ChatEntry {
   final String text;
   @override
   final DateTime time;
+}
+
+// The server sends Russian placeholder text to legacy clients. Require
+// matching metadata before translating it, so typed messages stay verbatim.
+String attachmentLabel(
+  String body, {
+  String? photoId,
+  String? linkId,
+  int? roundSeconds,
+  int? voiceSeconds,
+  ChatFile? file,
+}) {
+  if (linkId != null && body == russianStrings.labelLinkDetail) {
+    return strings.labelLinkDetail;
+  }
+  if (photoId == null) return body;
+  if (file != null && body == russianStrings.labelFile) {
+    return strings.labelFile;
+  }
+  if (voiceSeconds != null && body == russianStrings.voiceMessage) {
+    return strings.voiceMessage;
+  }
+  if (roundSeconds != null && body == russianStrings.videoMessage) {
+    return strings.videoMessage;
+  }
+  return body == russianStrings.photo ? strings.photo : body;
+}
+
+extension MessageDisplay on Message {
+  String get displayText => review != null
+      ? strings.contactRequest
+      : attachmentLabel(
+          text,
+          photoId: photoId,
+          linkId: linkId,
+          roundSeconds: roundSeconds,
+          voiceSeconds: voiceSeconds,
+          file: file,
+        );
 }
 
 enum ReceiptKind { delivered, read }

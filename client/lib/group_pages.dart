@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'avatars.dart';
 import 'avatar_editor.dart';
@@ -61,7 +62,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Не удалось создать группу. Проверьте связь и выбранные контакты.';
+          _error = strings.couldNotCreateTheGroupCheckYourConnection;
         });
       }
     }
@@ -76,7 +77,7 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
     final validTitle = validGroupName(_title.text);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Новая группа'),
+        title: Text(context.strings.newGroup),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 8),
@@ -85,7 +86,9 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                   !_saving && validTitle && guests.isNotEmpty && store != null
                   ? () => _create(store, guests)
                   : null,
-              child: Text(_saving ? 'Создание…' : 'Создать'),
+              child: Text(
+                _saving ? context.strings.creating : context.strings.create,
+              ),
             ),
           ),
         ],
@@ -105,22 +108,20 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                         enabled: !_saving,
                         onChanged: (_) => setState(() {}),
                         decoration: InputDecoration(
-                          labelText: 'Название группы',
+                          labelText: context.strings.groupName,
                           errorText:
                               _title.text.trim().isNotEmpty && !validTitle
-                              ? 'Сократите название группы'
+                              ? context.strings.shortenTheGroupName
                               : null,
                         ),
                       ),
                       if (_error != null) Text(_error!),
                       if (contacts.isEmpty)
-                        const ListTile(
-                          title: Text('Сначала добавьте абонента по QR-коду'),
+                        ListTile(
+                          title: Text(context.strings.addAContactByQrCodeFirst),
                         ),
                       if (guests.length == maxInitialGuests)
-                        const Text(
-                          'При создании можно пригласить до 8 абонентов',
-                        ),
+                        Text(context.strings.youCanInviteUpTo8ContactsWhen),
                     ],
                   ),
                   SliverList.builder(
@@ -132,7 +133,10 @@ class _CreateGroupPageState extends ConsumerState<CreateGroupPage> {
                           AvatarId.user(peer),
                           fallback: const Icon(Icons.person_outline),
                         ),
-                        title: Text(names[peer] ?? 'Абонент $peer'),
+                        title: Text(
+                          names[peer] ??
+                              context.strings.contactNumberLabel(peer),
+                        ),
                         value: _selected.contains(peer),
                         onChanged:
                             _saving ||
@@ -194,10 +198,8 @@ class _GroupTileState extends ConsumerState<GroupTile> {
     } on Exception {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Не удалось ответить. Проверьте связь и актуальность приглашения.',
-            ),
+          SnackBar(
+            content: Text(strings.couldNotRespondCheckYourConnectionAndMake),
           ),
         );
       }
@@ -215,16 +217,17 @@ class _GroupTileState extends ConsumerState<GroupTile> {
     final names = ref.watch(displayNamesProvider);
     if (title.hasError) {
       return ListTile(
-        title: const Text('Не удалось загрузить группу'),
+        title: Text(context.strings.couldNotLoadTheGroup),
         trailing: IconButton(
-          tooltip: 'Повторить',
+          tooltip: context.strings.labelRetry,
           icon: const Icon(Icons.refresh),
           onPressed: () => ref.invalidate(groupDetailsProvider(entry.id)),
         ),
       );
     }
     if (title.hasValue && title.value == null) return const SizedBox.shrink();
-    final label = title.value?.title;
+    final rawTitle = title.value?.title;
+    final label = rawTitle == null ? null : groupLabel(entry.id, rawTitle);
     return ListTile(
       leading: InboxAvatar(
         entry.session == null ? null : AvatarId.group(entry.id),
@@ -234,12 +237,15 @@ class _GroupTileState extends ConsumerState<GroupTile> {
               : Icons.groups_outlined,
         ),
       ),
-      title: InboxTitle('group:${entry.id}', Text(label ?? 'Загрузка группы…')),
+      title: InboxTitle(
+        'group:${entry.id}',
+        Text(label ?? context.strings.loadingGroup),
+      ),
       trailing: entry.session == null || label == null
           ? null
           : InboxMenu(
               'group:${entry.id}',
-              tooltip: 'Участники группы $label',
+              tooltip: context.strings.membersOf(label),
               onProfile: offline
                   ? null
                   : () => Navigator.of(context).push(
@@ -255,10 +261,12 @@ class _GroupTileState extends ConsumerState<GroupTile> {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Приглашает ${names[inviter] ?? 'абонент $inviter'}'),
-                const Text(
-                  'После вступления вы и участники группы появитесь друг у друга в контактах.',
+                Text(
+                  context.strings.invitedBy(
+                    names[inviter] ?? strings.invitingContact(inviter),
+                  ),
                 ),
+                Text(context.strings.whenYouJoinYouAndTheGroupMembers),
                 Wrap(
                   spacing: 8,
                   children: [
@@ -266,13 +274,13 @@ class _GroupTileState extends ConsumerState<GroupTile> {
                       onPressed: offline || _saving || label == null
                           ? null
                           : () => _respond(true),
-                      child: const Text('Принять'),
+                      child: Text(context.strings.accept),
                     ),
                     TextButton(
                       onPressed: offline || _saving || label == null
                           ? null
                           : () => _respond(false),
-                      child: const Text('Отклонить'),
+                      child: Text(context.strings.decline),
                     ),
                   ],
                 ),
@@ -318,7 +326,7 @@ class _GroupPreview extends ConsumerWidget {
         ref.watch(displayNamesProvider)[post.sender == number
             ? null
             : post.sender] ??
-        post.author;
+        post.displayAuthor;
     final at = post.sentAt;
     final marker = changes.lookup('groupRead', session.id, session.id);
     final unread =
@@ -342,8 +350,8 @@ class _GroupPreview extends ConsumerWidget {
           child: Text(
             queued ??
                 (post.joined
-                    ? '${post.body} · $author'
-                    : '$author: ${post.body}'),
+                    ? '${post.displayBody} · $author'
+                    : '$author: ${post.displayBody}'),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -378,10 +386,8 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Не удалось изменить группу. Проверьте подключение и права владельца.',
-            ),
+          SnackBar(
+            content: Text(strings.couldNotUpdateTheGroupCheckYourConnection),
           ),
         );
       }
@@ -392,11 +398,9 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
 
   Future<void> _hide() async {
     final confirmed = await confirm(
-      'Скрыть группу?',
-      'Скрыть',
-      explanation:
-          'Вы останетесь в группе. Чат вернётся при новом входящем '
-          'сообщении. Его также можно вернуть в настройках.',
+      strings.hideGroup,
+      strings.labelHide,
+      explanation: strings.hideGroupInfo,
     );
     if (!confirmed || !mounted) return;
     setState(() => saving = true);
@@ -409,8 +413,8 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
       if (!mounted) return;
       setState(() => saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Не удалось скрыть группу. Проверьте подключение.'),
+        SnackBar(
+          content: Text(strings.couldNotHideTheGroupCheckYourConnection),
         ),
       );
     }
@@ -429,7 +433,7 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
+              child: Text(strings.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
@@ -454,8 +458,8 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
       );
     } else if (action == 'delete') {
       if (await confirm(
-            'Удалить группу «$title» и её переписку у всех участников?',
-            'Удалить',
+            strings.confirmDeleteGroup(title),
+            strings.labelDelete,
           ) &&
           mounted) {
         await apply((store) => store.deleteGroup(widget.id), close: true);
@@ -466,7 +470,7 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
         context: context,
         builder: (ctx) => StatefulBuilder(
           builder: (ctx, update) => AlertDialog(
-            title: const Text('Название группы'),
+            title: Text(strings.groupName),
             content: TextFormField(
               initialValue: title,
               autofocus: true,
@@ -475,13 +479,13 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Отмена'),
+                child: Text(strings.cancel),
               ),
               FilledButton(
                 onPressed: validGroupName(draft) && draft.trim() != title
                     ? () => Navigator.pop(ctx, draft.trim())
                     : null,
-                child: const Text('Сохранить'),
+                child: Text(strings.save),
               ),
             ],
           ),
@@ -502,14 +506,14 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
         builder: (ctx) => SimpleDialog(
           title: Text(
             widget.id == newsGroupId
-                ? 'Добавить абонента'
-                : 'Пригласить абонента',
+                ? strings.addContact
+                : strings.inviteContact,
           ),
           children: [
             if (contacts.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.all(16),
-                child: Text('Все ваши контакты уже в группе или приглашены.'),
+                child: Text(strings.allYourContactsAreAlreadyMembersOrHave),
               ),
             for (final n in contacts)
               SimpleDialogOption(
@@ -521,13 +525,15 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                       fallback: const Icon(Icons.person_outline),
                     ),
                     const SizedBox(width: 12),
-                    Expanded(child: Text(names[n] ?? 'Абонент $n')),
+                    Expanded(
+                      child: Text(names[n] ?? strings.contactNumberLabel(n)),
+                    ),
                   ],
                 ),
               ),
             SimpleDialogOption(
               onPressed: () => Navigator.pop(ctx),
-              child: const MenuLabel(Icons.close, 'Отмена'),
+              child: MenuLabel(Icons.close, strings.cancel),
             ),
           ],
         ),
@@ -557,33 +563,41 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     final members = roster?.asData?.value;
     return Scaffold(
       appBar: AppBar(
-        title: Text(details?.title ?? widget.title),
+        title: Text(groupLabel(widget.id, details?.title ?? widget.title)),
         actions: [
           if (owner && active && members != null)
             PopupMenuButton<String>(
-              tooltip: 'Управление группой',
+              tooltip: context.strings.manageGroup,
               enabled: !saving,
               onSelected: (a) => manage(a, details.title, members),
               itemBuilder: (_) => [
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'photo',
-                  child: MenuLabel(Icons.add_a_photo_outlined, 'Изменить фото'),
+                  child: MenuLabel(
+                    Icons.add_a_photo_outlined,
+                    context.strings.changePhoto,
+                  ),
                 ),
                 PopupMenuItem(
                   value: 'invite',
                   child: MenuLabel(
                     Icons.person_add_outlined,
-                    news ? 'Добавить абонента' : 'Пригласить абонента',
+                    news
+                        ? context.strings.addContact
+                        : context.strings.inviteContact,
                   ),
                 ),
-                const PopupMenuItem(
+                PopupMenuItem(
                   value: 'rename',
-                  child: MenuLabel(Icons.edit_outlined, 'Переименовать'),
+                  child: MenuLabel(Icons.edit_outlined, context.strings.rename),
                 ),
                 if (!news)
-                  const PopupMenuItem(
+                  PopupMenuItem(
                     value: 'delete',
-                    child: MenuLabel(Icons.delete_outline, 'Удалить группу'),
+                    child: MenuLabel(
+                      Icons.delete_outline,
+                      context.strings.deleteGroup,
+                    ),
                   ),
               ],
             ),
@@ -591,13 +605,13 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
       ),
       body: SafeArea(
         child: !active
-            ? const Center(child: Text('Группа недоступна'))
+            ? Center(child: Text(context.strings.groupUnavailable))
             : roster!.when(
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (_, _) => Center(
                   child: TextButton(
                     onPressed: () => ref.invalidate(groupRosterProvider(key)),
-                    child: const Text('Повторить загрузку участников'),
+                    child: Text(context.strings.reloadMembers),
                   ),
                 ),
                 data: (people) => ListView(
@@ -619,12 +633,14 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                     ),
                     TextButton.icon(
                       icon: const Icon(Icons.visibility_off_outlined),
-                      label: const Text('Скрыть из списка'),
+                      label: Text(context.strings.hideFromList),
                       onPressed: saving ? null : _hide,
                     ),
                     ListTile(
                       title: Text(
-                        news && !owner ? 'Администратор' : 'Участники',
+                        news && !owner
+                            ? context.strings.administrator
+                            : context.strings.members,
                       ),
                     ),
                     for (final person in people.entries)
@@ -632,8 +648,7 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                         builder: (_) {
                           final label =
                               names[person.key == number ? null : person.key] ??
-                              person.value ??
-                              'Абонент ${person.key}';
+                              memberLabel(person.key, person.value);
                           final pending = person.value == null;
                           return ListTile(
                             leading: pending
@@ -645,16 +660,21 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                             title: Text(label),
                             subtitle: Text(
                               [
-                                if (label != 'Абонент ${person.key}')
-                                  'Абонент ${person.key}',
-                                if (pending) 'Приглашение отправлено',
+                                if (label !=
+                                    context.strings.contactNumberLabel(
+                                      person.key,
+                                    ))
+                                  context.strings.contactNumberLabel(
+                                    person.key,
+                                  ),
+                                if (pending) context.strings.invitationSent,
                               ].join(' · '),
                             ),
                             trailing: owner && person.key != number
                                 ? IconButton(
                                     tooltip: pending
-                                        ? 'Отозвать приглашение'
-                                        : 'Удалить участника',
+                                        ? context.strings.revokeInvitation
+                                        : context.strings.removeMember,
                                     icon: const Icon(
                                       Icons.person_remove_outlined,
                                     ),
@@ -663,11 +683,19 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                                         : () async {
                                             if (await confirm(
                                                   pending
-                                                      ? 'Отозвать приглашение для «$label»?'
-                                                      : 'Удалить «$label» из группы?',
+                                                      ? context.strings
+                                                            .confirmRevoke(
+                                                              label,
+                                                            )
+                                                      : context.strings
+                                                            .confirmRemoveMember(
+                                                              label,
+                                                            ),
                                                   pending
-                                                      ? 'Отозвать'
-                                                      : 'Удалить',
+                                                      ? context.strings.revoke
+                                                      : context
+                                                            .strings
+                                                            .labelDelete,
                                                 ) &&
                                                 mounted) {
                                               await apply(

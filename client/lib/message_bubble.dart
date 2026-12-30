@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'appearance.dart';
 import 'avatars.dart';
 import 'chat_file.dart';
@@ -21,11 +22,11 @@ class _StatusIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (icon, label) = switch (status) {
-      MessageStatus.failed => (Icons.error_outline, 'Не отправлено'),
-      MessageStatus.sending => (Icons.schedule, 'Отправляется'),
-      MessageStatus.sent => (Icons.done, 'Отправлено'),
-      MessageStatus.delivered => (Icons.done_all, 'Доставлено'),
-      MessageStatus.read => (Icons.done_all, 'Прочитано'),
+      MessageStatus.failed => (Icons.error_outline, context.strings.notSent),
+      MessageStatus.sending => (Icons.schedule, context.strings.sending),
+      MessageStatus.sent => (Icons.done, context.strings.sent),
+      MessageStatus.delivered => (Icons.done_all, context.strings.delivered),
+      MessageStatus.read => (Icons.done_all, context.strings.labelRead),
     };
     const cyan = Color(0xFF00FFFF);
     final fill = Theme.of(context).colorScheme.primaryContainer;
@@ -85,8 +86,8 @@ class ReplyQuote extends ConsumerWidget {
             ),
           Text(
             loading
-                ? 'Загрузка сообщения…'
-                : link?.text ?? body ?? 'Сообщение недоступно',
+                ? context.strings.loadingMessage
+                : link?.text ?? body ?? context.strings.messageUnavailable,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: style,
@@ -140,39 +141,39 @@ class MessageBubble extends StatelessWidget {
       builder: (dialog) => AlertDialog(
         title: Text(
           saved
-              ? 'Удалить заметку?'
+              ? context.strings.deleteNote
               : queued
-              ? 'Удалить из очереди?'
-              : 'Удалить у всех?',
+              ? context.strings.removeFromQueue
+              : context.strings.deleteForEveryone,
         ),
         content: Text(
           saved
-              ? 'Заметка исчезнет на всех ваших устройствах.'
+              ? context.strings.thisNoteWillBeDeletedFromAllYour
               : queued
-              ? 'Сообщение исчезнет из очереди на этом устройстве.'
+              ? context.strings.thisMessageWillBeRemovedFromTheQueue
               : file != null
-              ? 'Файл исчезнет из чата у всех участников.'
+              ? context.strings.theFileWillBeRemovedFromTheChat
               : voiceSeconds != null
-              ? 'Голосовое сообщение исчезнет у всех участников чата.'
+              ? context.strings.theVoiceMessageWillBeDeletedForEveryone
               : roundSeconds != null
-              ? 'Видеокружок исчезнет у всех участников чата.'
+              ? context.strings.theVideoMessageWillBeDeletedForEveryone
               : photoId == null
-              ? 'Сообщение исчезнет у всех участников чата.'
-              : 'Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.',
+              ? context.strings.theMessageWillBeDeletedForEveryoneIn
+              : context.strings.thePhotoWillBeRemovedFromTheChat,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Отмена'),
+            child: Text(context.strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
             child: Text(
               saved
-                  ? 'Удалить'
+                  ? context.strings.labelDelete
                   : queued
-                  ? 'Отменить отправку'
-                  : 'Удалить у всех',
+                  ? context.strings.cancelSending
+                  : context.strings.deleteForEveryoneDetail,
             ),
           ),
         ],
@@ -184,8 +185,8 @@ class MessageBubble extends StatelessWidget {
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Не удалось удалить сообщение. Попробуйте ещё раз.'),
+          SnackBar(
+            content: Text(context.strings.couldNotDeleteTheMessageTryAgain),
           ),
         );
       }
@@ -268,7 +269,9 @@ class MessageBubble extends StatelessWidget {
                               bottom: 5,
                             ),
                             child: Text(
-                              edited ? '$label · изменено' : label,
+                              edited
+                                  ? context.strings.editedLabel(label)
+                                  : label,
                               style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(color: ink),
                             ),
@@ -283,7 +286,7 @@ class MessageBubble extends StatelessWidget {
                           SizedBox.fromSize(size: menuSize)
                         else if (!mine && onReply != null)
                           IconButton(
-                            tooltip: 'Ответить',
+                            tooltip: context.strings.reply,
                             onPressed: onReply,
                             color: ink,
                             iconSize: 19,
@@ -348,7 +351,7 @@ class MessageBubble extends StatelessWidget {
                 // the bubble when the message or its quote is wider.
                 if (hasMenu)
                   PopupMenuButton<String>(
-                    tooltip: 'Действия с сообщением',
+                    tooltip: context.strings.messageActions,
                     onSelected: (action) {
                       if (action == 'reply') {
                         onReply?.call();
@@ -360,21 +363,24 @@ class MessageBubble extends StatelessWidget {
                     },
                     itemBuilder: (_) => [
                       if (saved && onReply != null)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'reply',
-                          child: MenuLabel(Icons.reply, 'Ответить'),
+                          child: MenuLabel(Icons.reply, context.strings.reply),
                         ),
                       if (onEdit != null)
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: 'edit',
                           child: MenuLabel(
                             Icons.edit_outlined,
-                            'Редактировать',
+                            context.strings.edit,
                           ),
                         ),
-                      const PopupMenuItem(
+                      PopupMenuItem(
                         value: 'delete',
-                        child: MenuLabel(Icons.delete_outline, 'Удалить'),
+                        child: MenuLabel(
+                          Icons.delete_outline,
+                          context.strings.labelDelete,
+                        ),
                       ),
                     ],
                     child: SizedBox.fromSize(

@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'avatars.dart';
 import 'inbox_pins.dart';
 import 'menu_label.dart';
@@ -43,7 +44,7 @@ class InboxTitle extends ConsumerWidget {
         Icon(
           Icons.push_pin,
           size: 16,
-          semanticLabel: 'Закреплено',
+          semanticLabel: context.strings.pinned,
           color: Theme.of(context).colorScheme.primary,
         ),
       ],
@@ -77,10 +78,16 @@ class InboxMenu extends ConsumerWidget {
           PopupMenuItem(
             value: 'profile',
             child: id == 'saved'
-                ? const MenuLabel(Icons.bookmark_outline, 'Настройки чата')
+                ? MenuLabel(
+                    Icons.bookmark_outline,
+                    context.strings.chatSettings,
+                  )
                 : id.startsWith('group:')
-                ? const MenuLabel(Icons.groups_outlined, 'Участники группы')
-                : const MenuLabel(Icons.person_outline, 'Профиль абонента'),
+                ? MenuLabel(Icons.groups_outlined, context.strings.groupMembers)
+                : MenuLabel(
+                    Icons.person_outline,
+                    context.strings.contactProfile,
+                  ),
           ),
         PopupMenuItem(
           value: 'pin',
@@ -103,10 +110,10 @@ class InboxMenu extends ConsumerWidget {
                         ),
                       ],
                     ),
-                    const Flexible(child: Text('Открепить')),
+                    Flexible(child: Text(context.strings.unpin)),
                   ],
                 )
-              : const MenuLabel(Icons.push_pin_outlined, 'Закрепить'),
+              : MenuLabel(Icons.push_pin_outlined, context.strings.pin),
         ),
       ],
     );
@@ -128,7 +135,7 @@ class InboxList extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (ids.isEmpty) {
-      return const Center(child: Text('Пока нет абонентов'));
+      return Center(child: Text(context.strings.noContactsYet));
     }
     final pins = ref.watch(inboxPinsProvider);
     final indices = {for (final (i, id) in ids.indexed) id: i};

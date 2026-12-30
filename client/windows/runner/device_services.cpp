@@ -251,6 +251,17 @@ void StartDeviceServices(HWND window, flutter::BinaryMessenger* messenger) {
       result->NotImplemented();
     }
   });
+  flutter::MethodChannel<> language(messenger, "kitchentable/language",
+                                    &flutter::StandardMethodCodec::GetInstance());
+  language.SetMethodCallHandler([](const auto& call, auto result) {
+    const auto* code = std::get_if<std::string>(call.arguments());
+    if (call.method_name() == "select" && code) {
+      SetTrayEnglish(*code == "en");
+      result->Success();
+    } else {
+      result->NotImplemented();
+    }
+  });
   flutter::MethodChannel<> tray(messenger, "kitchentable/tray",
                                &flutter::StandardMethodCodec::GetInstance());
   tray.SetMethodCallHandler([window](const auto& call, auto result) {

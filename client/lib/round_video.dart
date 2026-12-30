@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
+import 'localization.dart';
 import 'activity_bar.dart';
 import 'photo_validation.dart';
 import 'voice_audio.dart';
@@ -37,7 +38,7 @@ class MicrophoneRecorder implements RoundRecorder {
   Future<void> _start() async {
     final recorder = _recorder = AudioRecorder();
     if (!await recorder.hasPermission()) {
-      throw const FormatException('Разрешите доступ к микрофону.');
+      throw FormatException(strings.allowMicrophoneAccess);
     }
     if (_closed) return;
     final stream = await recorder.startStream(
@@ -64,7 +65,7 @@ class MicrophoneRecorder implements RoundRecorder {
   @override
   Future<Uint8List> stop() async {
     await _recorder!.stop();
-    if (_failed) throw const FormatException('Запись прервана');
+    if (_failed) throw FormatException(strings.recordingInterrupted);
     return voiceWav(_pcm.takeBytes());
   }
 
@@ -164,8 +165,8 @@ class _RoundRecordingState extends State<RoundRecording>
       failure = e is FormatException
           ? e.message
           : widget.voice
-          ? 'Не удалось начать запись. Проверьте доступ к микрофону.'
-          : 'Не удалось начать запись. Проверьте доступ к камере и микрофону.';
+          ? strings.couldNotStartRecordingCheckMicrophonePermissions
+          : strings.couldNotStartRecordingCheckCameraAndMicrophone;
     });
   }
 
@@ -194,7 +195,7 @@ class _RoundRecordingState extends State<RoundRecording>
     } catch (e) {
       failure = e is FormatException
           ? e.message
-          : 'Не удалось сохранить запись';
+          : strings.couldNotSaveRecording;
     } finally {
       await _close();
       if (mounted) setState(() => phase = _Phase.done);
@@ -226,7 +227,9 @@ class _RoundRecordingState extends State<RoundRecording>
         !stopping) {
       _close();
       setState(() {
-        failure = recording ? 'Запись прервана' : 'Подготовка прервана';
+        failure = recording
+            ? strings.recordingInterrupted
+            : strings.setupInterrupted;
         phase = _Phase.done;
       });
     }
@@ -246,7 +249,11 @@ class _RoundRecordingState extends State<RoundRecording>
     final showPreview = ready || phase == _Phase.starting || recording;
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.voice ? 'Голосовое сообщение' : 'Видеокружок'),
+        title: Text(
+          widget.voice
+              ? context.strings.voiceMessage
+              : context.strings.videoMessage,
+        ),
       ),
       body: SafeArea(
         child: Column(
@@ -275,10 +282,10 @@ class _RoundRecordingState extends State<RoundRecording>
               ),
             ),
             if (!widget.voice && (showPreview || draft != null))
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(horizontal: 16),
                 child: Text(
-                  'Отправится весь кадр камеры, включая края за кругом.',
+                  context.strings.theEntireFrameWillBeSentIncludingThe,
                   textAlign: TextAlign.center,
                 ),
               ),
@@ -295,18 +302,18 @@ class _RoundRecordingState extends State<RoundRecording>
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(context),
-                    child: const Text('Отмена'),
+                    child: Text(context.strings.cancel),
                   ),
                   if (failure != null && !widget.voice)
                     FilledButton(
                       onPressed: _reopen,
-                      child: const Text('Повторить'),
+                      child: Text(context.strings.labelRetry),
                     ),
                   if (ready)
                     FilledButton.icon(
                       onPressed: _start,
                       icon: const Icon(Icons.fiber_manual_record),
-                      label: const Text('Начать запись'),
+                      label: Text(context.strings.startRecording),
                     ),
                   if (phase == _Phase.starting)
                     const SizedBox.square(
@@ -315,7 +322,7 @@ class _RoundRecordingState extends State<RoundRecording>
                     ),
                   if (recording)
                     IconButton.filled(
-                      tooltip: 'Остановить запись',
+                      tooltip: context.strings.stopRecording,
                       iconSize: 36,
                       onPressed: _finish,
                       icon: const Icon(Icons.stop_rounded),
@@ -324,7 +331,7 @@ class _RoundRecordingState extends State<RoundRecording>
                     FilledButton.icon(
                       onPressed: () => Navigator.pop(context, draft),
                       icon: const Icon(Icons.send),
-                      label: const Text('Отправить'),
+                      label: Text(context.strings.send),
                     ),
                 ],
               ),
@@ -488,10 +495,10 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
           children: [
             IconButton(
               tooltip: error
-                  ? 'Повторить'
+                  ? strings.labelRetry
                   : playing
-                  ? 'Пауза'
-                  : 'Прослушать',
+                  ? strings.pause
+                  : strings.playAudio,
               color: ink,
               onPressed: toggle,
               icon: loading
@@ -536,7 +543,7 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
     return SizedBox.square(
       dimension: playing ? diameter : diameter / 2,
       child: Tooltip(
-        message: playing ? 'Пауза' : 'Воспроизвести кружочек',
+        message: playing ? strings.pause : strings.playVideoMessage,
         child: GestureDetector(
           onTap: toggle,
           behavior: HitTestBehavior.opaque,
@@ -585,7 +592,7 @@ class _RoundPlayerState extends State<RoundPlayer> with WidgetsBindingObserver {
                         fit: BoxFit.scaleDown,
                         child: Text(
                           error
-                              ? 'Повторить'
+                              ? strings.labelRetry
                               : _clock(
                                   playing
                                       ? (duration * (1 - progress)).ceil()

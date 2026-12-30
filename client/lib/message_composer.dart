@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'link_draft.dart';
 
 class MessageComposer extends StatelessWidget {
@@ -41,8 +42,8 @@ class MessageComposer extends StatelessWidget {
                   Expanded(child: reply!),
                   IconButton(
                     tooltip: editing
-                        ? 'Отменить редактирование'
-                        : 'Отменить ответ',
+                        ? context.strings.cancelEditing
+                        : context.strings.cancelReply,
                     onPressed: onCancelReply,
                     icon: const Icon(Icons.close),
                   ),
@@ -55,13 +56,13 @@ class MessageComposer extends StatelessWidget {
             readOnly: editing && sending,
             controller: controller,
             focusNode: focusNode,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
               isDense: true,
               contentPadding: EdgeInsets.symmetric(
                 horizontal: 12,
                 vertical: 10,
               ),
-              hintText: 'Сообщение',
+              hintText: context.strings.message,
               border: OutlineInputBorder(),
               counterText: '',
             ),
@@ -98,14 +99,14 @@ class MessageComposer extends StatelessWidget {
                         builder: (context, constraints) {
                           if (constraints.maxWidth < 144) {
                             return IconButton.filled(
-                              tooltip: 'Отправить',
+                              tooltip: context.strings.send,
                               onPressed: send,
                               icon: const Icon(Icons.send),
                             );
                           }
                           return FilledButton(
                             onPressed: send,
-                            child: const Text('Отправить'),
+                            child: Text(context.strings.send),
                           );
                         },
                       );

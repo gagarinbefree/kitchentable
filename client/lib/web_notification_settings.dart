@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
+
 class WebNotificationSettings extends StatefulWidget {
   const WebNotificationSettings({
     super.key,
@@ -70,8 +72,7 @@ class _WebNotificationSettingsState extends State<WebNotificationSettings> {
           status = widget.permission();
           if (status == 'granted') status = 'retry';
           if (status == 'retry' || status == 'default') {
-            error =
-                'Не удалось подключить уведомления. Нажмите, чтобы повторить.';
+            error = strings.couldNotEnableNotificationsTapToRetry;
           }
         });
       }
@@ -86,22 +87,21 @@ class _WebNotificationSettingsState extends State<WebNotificationSettings> {
         ['default', 'granted', 'retry', 'unsynced'].contains(status) &&
         widget.configured;
     final label = switch (status) {
-      'install' => 'В Safari выберите «Поделиться» → «На экран Домой» и откройте KitchenTable с иконки.',
-      'denied' =>
-        'Разрешите уведомления в Настройки → Уведомления → KitchenTable.',
-      'unsupported' =>
-        'На iPhone требуется iOS 16.4 или новее и запуск с экрана «Домой».',
-      'granted' => 'Уведомления включены. Нажмите, чтобы выключить.',
-      'unsynced' => 'Разрешение получено. Для доставки уведомлений дождитесь подключения KitchenTable и нажмите здесь ещё раз.',
-      'loading' => 'Проверяем разрешение…',
+      'install' => context.strings.safariInstall,
+      'denied' => context.strings.allowNotifications,
+      'unsupported' => context.strings.iosVersion,
+      'granted' => context.strings.notificationsEnabledTapToTurnOff,
+      'unsynced' =>
+        context.strings.permissionGrantedWaitForKitchentableToConnectThen,
+      'loading' => context.strings.checkingPermission,
       _ =>
         !widget.configured
-            ? 'Уведомления недоступны в этой сборке.'
-            : 'Включить уведомления о сообщениях и звонках',
+            ? context.strings.notificationsAreUnavailableInThisBuild
+            : context.strings.enableMessageAndCallNotifications,
     };
     return ListTile(
       leading: const Icon(Icons.notifications_active_outlined),
-      title: const Text('Сообщения и звонки'),
+      title: Text(context.strings.messagesAndCalls),
       subtitle: Text(error ?? label),
       trailing: busy
           ? const SizedBox.square(

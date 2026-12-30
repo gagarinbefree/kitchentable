@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'call_history.dart';
 import 'avatars.dart';
@@ -13,7 +14,7 @@ import 'link_widgets.dart' show openSite;
 import 'approval_status.dart';
 import 'contact_invite.dart';
 import 'profiles.dart';
-import 'room_transport.dart' show administratorNumber, Message;
+import 'room_transport.dart' show administratorNumber, Message, MessageDisplay;
 import 'photo_widgets.dart';
 import 'photo_transfer.dart';
 import 'groups.dart';
@@ -100,7 +101,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
             name:
                 call.groupTitle ??
                 ref.watch(displayNamesProvider)[call.peer] ??
-                'Абонент ${call.peer}',
+                strings.contactNumberLabel(call.peer),
           ),
         ),
       );
@@ -247,10 +248,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     });
     ref.listen(deferredFailureProvider, (_, _) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Не удалось применить отложенное изменение. Проверьте сообщение.',
-          ),
+        SnackBar(
+          content: Text(context.strings.couldNotApplyAPendingChangeCheckThe),
         ),
       );
     });
@@ -270,8 +269,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     size: 48,
                   ),
                   const SizedBox(height: 16),
-                  const Text(
-                    'Доступ заблокирован администратором',
+                  Text(
+                    context.strings.theAdministratorBlockedYourAccess,
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 16),
@@ -280,7 +279,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                         .read(directChatProvider.notifier)
                         .retryAccess,
                     icon: const Icon(Icons.refresh),
-                    label: const Text('Проверить доступ'),
+                    label: Text(context.strings.checkAccess),
                   ),
                 ],
               ),
@@ -292,7 +291,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
     final names = ref.watch(displayNamesProvider);
     final adminShield = Icon(
       Icons.admin_panel_settings_outlined,
-      semanticLabel: 'Администратор',
+      semanticLabel: context.strings.administrator,
       color: Theme.of(context).colorScheme.primary,
     );
     final size = MediaQuery.sizeOf(context);
@@ -348,7 +347,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
       final peer = message.sender == inbox.number
           ? message.recipient
           : message.sender;
-      directPreview(peer, message.time, message.text);
+      directPreview(peer, message.time, message.displayText);
     }
     String? savedPreview;
     if (inbox.number case final owner?) {
@@ -367,10 +366,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
         final label = switch (job) {
           QueuedMessage(:final body) when body.isNotEmpty => body,
           QueuedMessage(file: final file?) => file.name,
-          QueuedMessage(voice: != null) => 'Голосовое сообщение',
-          QueuedMessage(round: != null) => 'Видеокружок',
-          QueuedMessage(link: true) => 'Ссылка',
-          _ => 'Фото',
+          QueuedMessage(voice: != null) => context.strings.voiceMessage,
+          QueuedMessage(round: != null) => context.strings.videoMessage,
+          QueuedMessage(link: true) => context.strings.labelLinkDetail,
+          _ => context.strings.photo,
         };
         if (job.peer == owner && job.media) {
           if ((activity['saved'] ?? -1) <= job.time.microsecondsSinceEpoch) {
@@ -405,7 +404,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       fit: BoxFit.scaleDown,
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        'Абоненты',
+                        context.strings.contacts,
                         maxLines: 1,
                         style: narrow
                             ? Theme.of(context).textTheme.titleMedium
@@ -414,7 +413,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Настройки',
+                    tooltip: context.strings.settings,
                     icon: const Icon(Icons.settings_outlined),
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -430,33 +429,32 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                   ExcludeFocus(
                     excluding: isWindowsDesktop,
                     child: PopupMenuButton<Widget>(
-                      tooltip: 'Меню',
+                      tooltip: context.strings.menu,
                       icon: const Icon(Icons.more_vert),
-                      onSelected: (page) => Navigator.of(context).push(
-                        MaterialPageRoute<void>(builder: (_) => page),
-                      ),
+                      onSelected: (page) => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => page)),
                       itemBuilder: (_) => [
-                        const PopupMenuItem(
+                        PopupMenuItem(
                           value: SavedPhotos(),
                           child: MenuLabel(
                             Icons.photo_library_outlined,
-                            'Сохранённые фото',
+                            context.strings.savedPhotos,
                           ),
                         ),
                         PopupMenuItem(
                           value: const ContactInvitePage(),
                           enabled: inbox.connection == Connection.online,
-                          child: const MenuLabel(
+                          child: MenuLabel(
                             Icons.person_add_outlined,
-                            'Добавить абонента',
+                            context.strings.addContact,
                           ),
                         ),
                         PopupMenuItem(
                           value: const CreateGroupPage(),
                           enabled: ref.read(groupStoreProvider) != null,
-                          child: const MenuLabel(
+                          child: MenuLabel(
                             Icons.group_add_outlined,
-                            'Создать группу',
+                            context.strings.createGroup,
                           ),
                         ),
                       ],
@@ -481,18 +479,20 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          names[null] ?? 'Мой профиль',
+                          names[null] ?? context.strings.myProfile,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium,
                         ),
                         if (inbox.number != null && names[null] == null)
-                          SelectableText('Мой номер: ${inbox.number}'),
+                          SelectableText(
+                            context.strings.myNumber(inbox.number!),
+                          ),
                       ],
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Мой профиль',
+                    tooltip: context.strings.myProfile,
                     icon: const Icon(Icons.more_vert),
                     onPressed: () => _edit(
                       ProfileEditor(number: inbox.number, isMine: true),
@@ -503,13 +503,15 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               if (approval != null && approval.status != 'approved')
                 ApprovalNotice(approval),
               Text(switch (inbox.connection) {
-                Connection.unconfigured when isWindowsDesktop => 'Для этой сборки Windows не настроено подключение к Firebase.',
+                Connection.unconfigured when isWindowsDesktop =>
+                  context.strings.firebaseIsNotConfiguredForThisWindowsBuild,
                 Connection.unconfigured =>
-                  'Веб-приложение ещё не подключено к серверу',
+                  context.strings.theWebAppIsNotConnectedToThe,
                 Connection.connecting ||
-                Connection.offline => 'Идёт подключение...',
-                Connection.online => 'На связи',
-                Connection.banned => 'Доступ заблокирован администратором',
+                Connection.offline => context.strings.connecting,
+                Connection.online => context.strings.online,
+                Connection.banned =>
+                  context.strings.theAdministratorBlockedYourAccess,
               }, style: Theme.of(context).textTheme.bodySmall),
               if (isWindowsDesktop &&
                   inbox.connection == Connection.unconfigured) ...[
@@ -520,7 +522,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                     Uri.parse('https://gagarinbefree.github.io/kitchentable/'),
                   ),
                   icon: const Icon(Icons.open_in_new),
-                  label: const Text('Открыть веб-версию'),
+                  label: Text(context.strings.openWebApp),
                 ),
               ],
               if (!short) const SizedBox(height: 12),
@@ -528,7 +530,7 @@ class _InboxPageState extends ConsumerState<InboxPage> {
               if (memberships.hasError)
                 TextButton(
                   onPressed: () => ref.invalidate(groupEntriesProvider),
-                  child: const Text('Не удалось загрузить группы · Повторить'),
+                  child: Text(context.strings.couldNotLoadGroupsRetry),
                 ),
               Expanded(
                 child: InboxList(
@@ -565,7 +567,8 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                       title: InboxTitle(
                         'chat:$peer',
                         Text(
-                          names[peer] ?? 'Абонент $peer',
+                          names[peer] ??
+                              context.strings.contactNumberLabel(peer),
                           style: admin
                               ? const TextStyle(fontWeight: FontWeight.bold)
                               : null,
@@ -583,7 +586,9 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                               return count == 0
                                   ? const SizedBox.shrink()
                                   : Semantics(
-                                      label: 'Непрочитанных сообщений: $count',
+                                      label: context.strings.unreadMessages(
+                                        count,
+                                      ),
                                       excludeSemantics: true,
                                       child: Badge.count(count: count),
                                     );
@@ -592,8 +597,10 @@ class _InboxPageState extends ConsumerState<InboxPage> {
                           InboxMenu(
                             'chat:$peer',
                             tooltip: admin
-                                ? 'Профиль администратора'
-                                : 'Редактировать имя абонента ${names[peer] ?? peer}',
+                                ? context.strings.administratorProfile
+                                : context.strings.editContactName(
+                                    (names[peer] ?? peer).toString(),
+                                  ),
                             onProfile: () => _edit(ProfileEditor(number: peer)),
                           ),
                         ],

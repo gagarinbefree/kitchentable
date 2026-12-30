@@ -18,7 +18,7 @@ class VoiceCallService : Service() {
         val channel = "active_voice"
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
-                NotificationChannel(channel, "Разговор", NotificationManager.IMPORTANCE_LOW)
+                NotificationChannel(channel, this@VoiceCallService.localized("Разговор", "Call in progress"), NotificationManager.IMPORTANCE_LOW)
                     .apply { setShowBadge(false) }
             )
         }
@@ -27,8 +27,8 @@ class VoiceCallService : Service() {
         }
         val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_message_notification)
-            .setContentTitle("Голосовой звонок")
-            .setContentText("Вернуться к разговору")
+            .setContentTitle(this@VoiceCallService.localized("Голосовой звонок", "Voice call"))
+            .setContentText(this@VoiceCallService.localized("Вернуться к разговору", "Return to call"))
             .setContentIntent(PendingIntent.getActivity(this, 7501, open,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

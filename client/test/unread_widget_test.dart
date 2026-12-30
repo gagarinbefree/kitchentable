@@ -66,7 +66,7 @@ void main() {
     expect(ledger.total, 1);
     await tester.pump(Duration.zero);
     expect(direct.confirmations, contains((4, ReceiptKind.read)));
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await receive(100002);
     expect(ledger.total, 2);

@@ -45,17 +45,23 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
     public Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false)
     {
         var type = approval ? "contactApproval" : file ? "file" : voice ? "voice" : video ? "roundVideo" : photo ? "photo" : "message";
-        return Deliver(registration, JsonSerializer.Serialize(new { type }), "messages", Math.Max(0, (int)remaining.TotalSeconds), ct);
+        return Deliver(registration, JsonSerializer.Serialize(new { type, language = UsesEnglish(registration) ? "en" : "ru" }), "messages", Math.Max(0, (int)remaining.TotalSeconds), ct);
     }
 
-    public static string CallPayload(bool voice, DateTimeOffset deadline,string? id=null, bool ended=false, bool replace=false, bool groupVideo=false) => JsonSerializer.Serialize(new
+    internal static bool UsesEnglish(DocumentSnapshot registration) =>
+        registration.TryGetValue<string>("language", out var language) && language == "en";
+
+    public static string CallPayload(bool voice, DateTimeOffset deadline,string? id=null, bool ended=false, bool replace=false, bool groupVideo=false, bool english=false) => JsonSerializer.Serialize(new
     {
         web_push = 8030,
         notification = new
         {
             title = "KitchenTable",
-            lang = "ru",
-            body = ended ? "Звонок завершён" :
+            lang = english ? "en" : "ru",
+            body = english ? (ended ? "Call ended" :
+                groupVideo ? "Incoming group video call. Tap to answer." :
+                voice ? "Incoming voice call. Tap to answer." : "Incoming video call. Tap to answer.")
+                : ended ? "Звонок завершён" :
                 groupVideo ? "Входящий групповой видеозвонок. Нажмите, чтобы ответить." :
                 voice ? "Входящий голосовой звонок. Нажмите, чтобы ответить." : "Входящий видеозвонок. Нажмите, чтобы ответить.",
             navigate = "https://gagarinbefree.github.io/kitchentable/",
@@ -118,7 +124,7 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
         if (registration.ContainsField("p256dh") && registration.ContainsField("auth"))
         {
             var replace = ended && endpoint.Host.EndsWith(".apple.com", StringComparison.OrdinalIgnoreCase);
-            if (!await Deliver(registration, CallPayload(voice, deadline,id,ended,replace,groupVideo), "calls", Math.Min(45, ttl), ct)) return;
+            if (!await Deliver(registration, CallPayload(voice, deadline,id,ended,replace,groupVideo, UsesEnglish(registration)), "calls", Math.Min(45, ttl), ct)) return;
         }
         else if (ended || !await SendLegacy(registration, endpoint, ttl, ct)) return;
         await marker.SetAsync(new Dictionary<string, object> { ["sentAt"] = FieldValue.ServerTimestamp }, cancellationToken: ct);

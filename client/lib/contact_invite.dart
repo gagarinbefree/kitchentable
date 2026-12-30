@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'client_platform.dart';
 import 'desktop_qr.dart';
@@ -111,8 +112,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     } on Exception {
       if (mounted) {
         setState(
-          () =>
-              _error = 'Не удалось получить приглашение. Проверьте соединение.',
+          () => _error = strings.couldNotGetAnInvitationCheckYourConnection,
         );
       }
     } finally {
@@ -135,7 +135,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     setState(() {
       _scanning = false;
       _busy = invite != null;
-      _error = invite == null ? 'Это не приглашение KitchenTable.' : null;
+      _error = invite == null ? strings.thisIsNotAKitchentableInvitation : null;
     });
     if (invite == null) return;
     await _submit(() async {
@@ -150,7 +150,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
             .read(profilePreferencesProvider)
             .setString('approvalName.${sha256.convert(bytes)}', name);
       }
-      if (!mounted) throw const FormatException('Экран закрыт');
+      if (!mounted) throw FormatException(strings.screenClosed);
       return ref.read(directChatProvider.notifier).requestApproval(token);
     }, name: invite.name);
   }
@@ -192,7 +192,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
     } on Exception {
       if (mounted) {
         setState(
-          () => _error = 'Не удалось отправить заявку. Проверьте соединение.',
+          () => _error = strings.couldNotSendTheRequestCheckYourConnection,
         );
       }
     } finally {
@@ -229,7 +229,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
         : _submitted;
     if (approval != null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Добавить абонента')),
+        appBar: AppBar(title: Text(context.strings.addContact)),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(20),
@@ -237,13 +237,13 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
               Text(
                 ref.watch(displayNamesProvider)[approval.peer] ??
                     _scannedName ??
-                    'Абонент ${approval.peer}',
+                    context.strings.contactNumberLabel(approval.peer),
               ),
               ApprovalNotice(approval),
               if (approval.status != 'pending')
                 OutlinedButton(
                   onPressed: _generate,
-                  child: const Text('Показать мой QR'),
+                  child: Text(context.strings.showMyQrCode),
                 ),
             ],
           ),
@@ -255,7 +255,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
         ? null
         : contactInviteCode(_ownToken!, _includeName ? ownName : null);
     return Scaffold(
-      appBar: AppBar(title: const Text('Добавить абонента')),
+      appBar: AppBar(title: Text(context.strings.addContact)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(20),
@@ -264,7 +264,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
               OutlinedButton.icon(
                 onPressed: _busy ? null : _byNumber,
                 icon: const Icon(Icons.dialpad),
-                label: const Text('Добавить по номеру'),
+                label: Text(context.strings.addByNumber),
               ),
               const SizedBox(height: 12),
             ],
@@ -279,9 +279,9 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
                       _detected(capture.barcodes.first.rawValue);
                     }
                   },
-                  errorBuilder: (_, _) => const Center(
+                  errorBuilder: (_, _) => Center(
                     child: Text(
-                      'Для сканирования разрешите доступ к камере в настройках приложения.',
+                      context.strings.allowCameraAccessInAppSettingsToScan,
                     ),
                   ),
                 ),
@@ -295,18 +295,16 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
                   size: 240,
                   backgroundColor: Colors.white,
                   padding: const EdgeInsets.all(20),
-                  semanticsLabel: 'Мой QR-код',
+                  semanticsLabel: context.strings.myQrCode,
                 ),
               )
             else if (ownCode != null)
-              const Text(
-                'Имя слишком длинное для QR-кода. Сократите его в профиле.',
-              ),
+              Text(context.strings.yourNameIsTooLongForAQr),
             if (ownCode == null && _error == null && !_scanning && !_busy)
-              const Text('Срок действия QR-кода истёк.'),
+              Text(context.strings.thisQrCodeHasExpired),
             if (!_scanning && ownCode != null && ownCode.length <= 2800)
-              const Center(
-                child: Text('Покажите код собеседнику. Он действует 5 минут.'),
+              Center(
+                child: Text(context.strings.showThisCodeToYourContactItIs),
               ),
             if (_error != null)
               Padding(
@@ -317,7 +315,7 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
             if (!_scanning)
               FilledButton(
                 onPressed: _busy ? null : _scan,
-                child: const Text('Сканировать QR'),
+                child: Text(context.strings.scanQrCode),
               ),
             if (!_scanning &&
                 _ownToken != null &&
@@ -326,13 +324,19 @@ class _ContactInvitePageState extends ConsumerState<ContactInvitePage> {
               OutlinedButton(
                 onPressed: () => setState(() => _includeName = !_includeName),
                 child: Text(
-                  _includeName ? 'QR для старой версии' : 'QR с именем',
+                  _includeName
+                      ? context.strings.qrForOlderVersions
+                      : context.strings.qrWithName,
                 ),
               ),
             const SizedBox(height: 8),
             OutlinedButton(
               onPressed: _busy ? null : _generate,
-              child: Text(_scanning ? 'Показать мой QR' : 'Обновить мой QR'),
+              child: Text(
+                _scanning
+                    ? context.strings.showMyQrCode
+                    : context.strings.refreshMyQrCode,
+              ),
             ),
           ],
         ),
@@ -360,7 +364,7 @@ class _NumberDialogState extends ConsumerState<_NumberDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     scrollable: true,
-    title: const Text('Добавить по номеру'),
+    title: Text(context.strings.addByNumber),
     content: Form(
       key: _form,
       child: Column(
@@ -370,8 +374,8 @@ class _NumberDialogState extends ConsumerState<_NumberDialog> {
             autofocus: true,
             keyboardType: TextInputType.number,
             textInputAction: TextInputAction.done,
-            decoration: const InputDecoration(
-              labelText: 'Номер абонента',
+            decoration: InputDecoration(
+              labelText: context.strings.contactNumber,
               errorMaxLines: 3,
             ),
             validator: (input) {
@@ -380,29 +384,29 @@ class _NumberDialogState extends ConsumerState<_NumberDialog> {
               if (!RegExp(r'^[1-9][0-9]{0,15}$').hasMatch(text) ||
                   n == null ||
                   n > 9007199254740991) {
-                return 'Проверьте номер абонента';
+                return context.strings.checkTheContactNumber;
               }
               final chat = ref.read(directChatProvider);
-              if (n == chat.number) return 'Это ваш номер';
-              if (chat.contacts.contains(n)) return 'Абонент уже в списке';
+              if (n == chat.number) return context.strings.thisIsYourNumber;
+              if (chat.contacts.contains(n)) {
+                return context.strings.alreadyInYourContacts;
+              }
               return null;
             },
             onSaved: (text) => _number = int.parse(text!.trim()),
             onFieldSubmitted: (_) => _send(),
           ),
           const SizedBox(height: 12),
-          const Text(
-            'После подтверждения администратором вы появитесь друг у друга в контактах с именами из профилей.',
-          ),
+          Text(context.strings.onceTheAdministratorApprovesEachOfYouWill),
         ],
       ),
     ),
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Отмена'),
+        child: Text(context.strings.cancel),
       ),
-      FilledButton(onPressed: _send, child: const Text('Отправить заявку')),
+      FilledButton(onPressed: _send, child: Text(context.strings.sendRequest)),
     ],
   );
 }

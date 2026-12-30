@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'activity_bar.dart';
 import 'updates.dart';
 
@@ -62,7 +63,7 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
     } on Exception {
       if (mounted) {
         setState(
-          () => _message = 'Не удалось проверить обновления. Проверьте соединение и повторите попытку.',
+          () => _message = strings.couldNotCheckForUpdatesCheckYourConnection,
         );
       }
     } finally {
@@ -88,22 +89,19 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
       }, () => _active);
       if (mounted && result == 'permission') {
         setState(
-          () => _message = 'Для обновления разрешите установку из KitchenTable в настройках Android. Затем нажмите "Установить" ещё раз.',
+          () => _message =
+              strings.allowInstallsFromKitchentableInAndroidSettingsThen,
         );
       }
     } on PlatformException catch (error) {
       if (mounted) {
         setState(
-          () => _message =
-              error.message ?? 'Не удалось открыть установщик.',
+          () => _message = error.message ?? strings.couldNotOpenTheInstaller,
         );
       }
     } on Exception {
       if (mounted) {
-        setState(
-          () => _message =
-              'Не удалось загрузить или проверить обновление. Повторите попытку.',
-        );
+        setState(() => _message = strings.couldNotDownloadOrVerifyTheUpdateTry);
       }
     } finally {
       client.close();
@@ -120,25 +118,29 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
   Widget build(BuildContext context) {
     final release = _check?.available;
     return Scaffold(
-      appBar: AppBar(title: const Text('Обновления')),
+      appBar: AppBar(title: Text(context.strings.updates)),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (_check != null) Text('Установлена версия ${_check!.installed}'),
+            if (_check != null)
+              Text(context.strings.installedVersion(_check!.installed)),
             if (release != null) ...[
               const SizedBox(height: 8),
               Text(
-                'Доступна версия ${release.version}',
+                context.strings.availableVersion(release.version),
                 style: Theme.of(context).textTheme.titleLarge,
               ),
               Text(
-                '${release.windows ? "ZIP" : "APK"} · ${(release.size / 1048576).toStringAsFixed(1)} МБ',
+                context.strings.downloadSize(
+                  release.windows ? "ZIP" : "APK",
+                  (release.size / 1048576).toStringAsFixed(1),
+                ),
               ),
               if (release.windows)
-                const Text('После установки KitchenTable перезапустится.'),
+                Text(context.strings.kitchentableWillRestartAfterInstallation),
             ] else if (_check != null)
-              const Text('У вас последняя версия.'),
+              Text(context.strings.youHaveTheLatestVersion),
             if (_busy)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 16),
@@ -147,15 +149,15 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
                   children: [
                     Text(
                       _client == null
-                          ? 'Проверяем обновления…'
+                          ? context.strings.checkingForUpdates
                           : _progress >= 1
-                          ? 'Проверяем обновление…'
-                          : 'Загрузка обновления: ${(_progress * 100).floor()}%',
+                          ? context.strings.checkingUpdate
+                          : context.strings.downloadPercent(
+                              (_progress * 100).floor(),
+                            ),
                     ),
                     const SizedBox(height: 8),
-                    ActivityBar(
-                      value: _client == null ? null : _progress,
-                    ),
+                    ActivityBar(value: _client == null ? null : _progress),
                   ],
                 ),
               ),
@@ -168,16 +170,16 @@ class _UpdatePageState extends ConsumerState<UpdatePage> {
             if (release != null)
               FilledButton(
                 onPressed: _busy ? null : () => _install(release),
-                child: const Text('Установить'),
+                child: Text(context.strings.install),
               )
             else if (!_busy)
               OutlinedButton(
                 onPressed: _refresh,
-                child: const Text('Проверить снова'),
+                child: Text(context.strings.checkAgain),
               ),
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Отмена'),
+              child: Text(context.strings.cancel),
             ),
           ],
         ),

@@ -134,6 +134,10 @@ service cloud.firestore {
       allow read: if own(owner);
     }
     match /subscribers/{owner}/push/{platform} {
+      // Optional per-installation UI language. Older clients omit it.
+      function validPushLanguage() {
+        return request.resource.data.get('language', 'ru') in ['ru', 'en'];
+      }
       function installation(kind) {
         let device = request.auth.token.get('device','');
         return (device == '' && platform == kind) ||
@@ -141,14 +145,16 @@ service cloud.firestore {
       }
       allow get: if own(owner) && (installation('android') || installation('web'));
       allow create, update: if own(owner) && installation('android')
-        && request.resource.data.keys().hasOnly(['token', 'updatedAt'])
+        && validPushLanguage()
+        && request.resource.data.keys().hasOnly(['token', 'updatedAt', 'language'])
         && request.resource.data.keys().hasAll(['token', 'updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() >= 20 && request.resource.data.token.size() <= 4096
         && request.resource.data.updatedAt == request.time;
       allow create, update: if own(owner) && installation('web')
-        && (request.resource.data.keys().hasOnly(['endpoint','updatedAt'])
-          || (request.resource.data.keys().hasOnly(['endpoint','updatedAt','auth','p256dh'])
+        && validPushLanguage()
+        && (request.resource.data.keys().hasOnly(['endpoint','updatedAt','language'])
+          || (request.resource.data.keys().hasOnly(['endpoint','updatedAt','auth','p256dh','language'])
             && request.resource.data.auth.matches('^[A-Za-z0-9_-]{22}$')
             && request.resource.data.p256dh.matches('^B[A-Za-z0-9_-]{86}$')))
         && request.resource.data.updatedAt == request.time

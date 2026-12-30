@@ -58,12 +58,12 @@ class IncomingCallActivity : Activity() {
         })
         layout.addView(Button(this).apply {
             typeface = regular
-            text = "Принять"
+            text = this@IncomingCallActivity.localized("Принять", "Answer")
             setOnClickListener { accept() }
         })
         layout.addView(Button(this).apply {
             typeface = regular
-            text = "Отклонить"
+            text = this@IncomingCallActivity.localized("Отклонить", "Decline")
             setOnClickListener {
                 sendBroadcast(Intent(this@IncomingCallActivity, CallActionReceiver::class.java).putExtras(intent))
             }

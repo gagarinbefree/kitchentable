@@ -128,7 +128,7 @@ void main() {
       tester.view.physicalSize = const Size(680, 320);
       await tester.pumpAndSettle();
       expect(find.text('Draft'), findsOneWidget);
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(find.text('Абонент 100002').hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);

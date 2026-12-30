@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'localization.dart';
 import 'message_cipher.dart';
 import 'photo_validation.dart';
 import 'secure_messages.dart';
@@ -160,7 +161,7 @@ Future<LinkContent> openLink(
 ) async {
   final bytes = base64Decode(packet['data'] as String);
   if (!packet.containsKey('cipher')) return LinkContent.decode(bytes);
-  if (secure == null) throw const FormatException('Нет ключа');
+  if (secure == null) throw FormatException(strings.missingKey);
   final key = SecretKeyData(
     base64Decode(await secure.display(header, packet)),
     overwriteWhenDestroyed: true,

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'localization.dart';
 import 'diagnostics.dart';
 import 'chat.dart';
 import 'offline.dart';
@@ -17,7 +18,11 @@ import 'firebase_encryption.dart';
 import 'message_cipher.dart';
 import 'secure_messages.dart';
 import 'room_transport.dart'
-    show administratorNumber, initialAdministratorName, ChangeRejected;
+    show
+        administratorNumber,
+        initialAdministratorName,
+        ChangeRejected,
+        attachmentLabel;
 
 const newsGroupId = 'KitchenTableNews0001';
 
@@ -53,6 +58,7 @@ typedef GroupPost = ({
   int sender,
   String author,
   String body,
+  String? bodyEn,
   bool joined,
   Map<int, int> reactions,
   int revision,
@@ -65,6 +71,41 @@ typedef GroupPost = ({
   String? replyTo,
   Timestamp? sentAt,
 });
+
+// Translate only typed events and the alternative text of an unedited
+// announcement. User text and the offline cache always retain the original.
+extension GroupPostDisplay on GroupPost {
+  String get displayBody {
+    if (joined) {
+      // Preserve older wording on Russian devices, including cached events.
+      return strings.localeName == 'ru' ? body : strings.invitationAccepted;
+    }
+    if (strings.localeName == 'en' && revision == 0 && bodyEn != null) {
+      return bodyEn!;
+    }
+    return attachmentLabel(
+      body,
+      photoId: photoId,
+      linkId: linkId,
+      roundSeconds: roundSeconds,
+      voiceSeconds: voiceSeconds,
+      file: file,
+    );
+  }
+
+  String get displayAuthor => memberLabel(sender, author);
+}
+
+String memberLabel(int number, String? name) =>
+    name == null || name == russianStrings.contactNumberLabel(number)
+    ? strings.contactNumberLabel(number)
+    : name;
+
+String groupLabel(String id, String title) =>
+    id == newsGroupId && title == russianStrings.newsTitle
+    ? strings.newsTitle
+    : title;
+
 typedef GroupHistory = ({GroupSession session, int limit});
 
 final groupArchiveProvider = Provider((ref) {
@@ -409,6 +450,9 @@ class FirebaseGroups implements GroupStore {
       roundSeconds: data['roundSeconds'] as int?,
       voiceSeconds: data['voiceSeconds'] as int?,
       replyTo: data['replyTo'] as String?,
+      bodyEn: groupId == newsGroupId && data['sender'] == administratorNumber
+          ? data['bodyEn'] as String?
+          : null,
       joined: data['kind'] == 'memberJoined',
       reactions: {
         for (final entry in (data['reactions'] as Map? ?? const {}).entries)

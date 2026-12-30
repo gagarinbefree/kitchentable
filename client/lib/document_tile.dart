@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'activity_bar.dart';
 import 'chat_file.dart';
 import 'open_document_io.dart'
@@ -36,9 +37,8 @@ class DocumentTile extends ConsumerWidget {
       await openDocument(ref.read(photoStorageProvider), id, file);
     } catch (_) {
       if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось открыть файл')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(strings.couldNotOpenTheFile)));
       }
     }
   }
@@ -56,17 +56,17 @@ class DocumentTile extends ConsumerWidget {
       final status = ready
           ? receipt == null
                 ? null
-                : 'Доставлено ${receipt.saved} из ${receipt.total}'
+                : strings.deliveryProgress(receipt.saved, receipt.total)
           : available.isLoading
           ? null
           : expired
-          ? 'Срок хранения истёк'
+          ? strings.storagePeriodExpired
           : error != null
-          ? '$error · Повторить'
+          ? strings.retryWithError(error)
           : mine || available.hasError
-          ? 'Файл недоступен'
+          ? strings.fileUnavailable
           : progress == null
-          ? 'Ожидание'
+          ? strings.waiting
           : '${(100 * progress).round()}%';
       return InkWell(
         onTap: ready
@@ -102,7 +102,7 @@ class DocumentTile extends ConsumerWidget {
               ),
               if (ready)
                 SaveAttachmentButton(
-                  tooltip: 'Сохранить файл',
+                  tooltip: strings.saveFile,
                   color: ink,
                   save: () =>
                       saveDocument(ref.read(photoStorageProvider), id, file),

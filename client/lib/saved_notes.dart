@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'deferred.dart';
 import 'diagnostics.dart';
@@ -212,6 +213,7 @@ final savedProfileProvider = Provider.autoDispose.family<Json, int>((
   final local = cache?.initial?.number == owner
       ? cache?.extra['savedProfile'] as Json?
       : null;
+  ref.watch(languageProvider);
   final data = <String, dynamic>{
     ...?(ref.watch(_remoteProfile(owner)).value ?? local),
   };
@@ -219,7 +221,7 @@ final savedProfileProvider = Provider.autoDispose.family<Json, int>((
     if (action['kind'] == 'savedProfile') data[action['id']] = action['value'];
   }
   if ((data['name'] as String? ?? '').trim().isEmpty) {
-    data['name'] = 'Избранное';
+    data['name'] = strings.savedMessages;
   }
   return data;
 });

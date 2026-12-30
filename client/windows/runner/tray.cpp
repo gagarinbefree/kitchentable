@@ -12,6 +12,7 @@ constexpr UINT kMinimized = WM_APP + 754;
 const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
 NOTIFYICONDATAW icon{};
 bool installed = false;
+bool english = false;
 
 bool Install() {
   if (installed) return true;
@@ -54,9 +55,9 @@ void Menu() {
   GetCursorPos(&cursor);
   const auto menu = CreatePopupMenu();
   if (!menu) return;
-  AppendMenuW(menu, MF_STRING, 1, L"Открыть KitchenTable");
+  AppendMenuW(menu, MF_STRING, 1, english ? L"Open KitchenTable" : L"Открыть KitchenTable");
   AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-  AppendMenuW(menu, MF_STRING, 2, L"Выйти");
+  AppendMenuW(menu, MF_STRING, 2, english ? L"Exit" : L"Выйти");
   const auto app_bitmap = AppMenuBitmap();
   if (app_bitmap) SetMenuIcon(menu, 1, app_bitmap);
   SetMenuIcon(menu, 2, HBMMENU_POPUP_CLOSE);
@@ -80,6 +81,8 @@ bool RestoreExistingWindow() {
   if (process) AllowSetForegroundWindow(process);
   return PostMessageW(window, kRestore, 0, 0) != FALSE;
 }
+
+void SetTrayEnglish(bool value) { english = value; }
 
 void StartTray(HWND window) {
   icon.cbSize = sizeof(icon);

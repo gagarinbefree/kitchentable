@@ -60,7 +60,7 @@ void main() {
         await tester.tap(find.text('Изменить фото'));
         await tester.pumpAndSettle();
         expect(find.text('Выбрать фото'), findsOneWidget);
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Управление группой'));
         await tester.pumpAndSettle();

@@ -173,7 +173,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
         var conversation = message.Reference.Parent.Parent!;
         request.Content = AndroidPayload(registration.GetValue<string>("token"),
-            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval);
+            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval, WebCallPush.UsesEnglish(registration));
         using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return;
         if (!(await response.Content.ReadAsStringAsync(ct)).Contains("UNREGISTERED", StringComparison.Ordinal))
@@ -182,7 +182,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition) { }
     }
 
-    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false)
+    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false, bool english = false)
     {
         var tag = groupId != null ? $"group_message:{groupId}" : "direct_message";
         return JsonContent.Create(new
@@ -190,7 +190,9 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
             message = new
             {
                 token,
-                notification = new { title = "KitchenTable", body = approval ? "Заявка на добавление абонента" : file ? "Файл" : voice ? "Голосовое сообщение" : video ? "Видеокружок" : photo ? "Фото" : "Новое сообщение" },
+                notification = new { title = "KitchenTable", body = english
+                    ? (approval ? "Contact request" : file ? "File" : voice ? "Voice message" : video ? "Video message" : photo ? "Photo" : "New message")
+                    : approval ? "Заявка на добавление абонента" : file ? "Файл" : voice ? "Голосовое сообщение" : video ? "Видеокружок" : photo ? "Фото" : "Новое сообщение" },
                 android = new
                 {
                     priority = "high",

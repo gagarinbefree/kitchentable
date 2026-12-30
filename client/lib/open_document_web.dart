@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:web/web.dart' as web;
 
+import 'localization.dart';
 import 'chat_file.dart';
 import 'photo_storage.dart';
 import 'photo_validation.dart';
@@ -73,7 +74,7 @@ Future<String?> _save(Uint8List bytes, String name, String mime) async {
   try {
     web.document.body!.appendChild(anchor);
     anchor.click();
-    return 'Загрузка начата';
+    return strings.downloadStarted;
   } finally {
     anchor.remove();
     Timer(const Duration(minutes: 1), () => web.URL.revokeObjectURL(url));

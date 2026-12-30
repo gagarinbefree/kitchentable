@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
+import 'localization.dart';
 import 'web_notification_settings.dart';
 
 VoidCallback listenForWebCalls(VoidCallback onCall) {
@@ -54,6 +55,7 @@ Future<void> _save(
   final subscription = jsonDecode(encoded) as Map<String, dynamic>;
   final keys = subscription['keys'] as Map<String, dynamic>;
   final fields = {
+    'language': strings.localeName,
     'endpoint': subscription['endpoint'] as String,
     'p256dh': keys['p256dh'] as String,
     'auth': keys['auth'] as String,
@@ -80,7 +82,8 @@ class WebCallSettings extends StatelessWidget {
   @override
   Widget build(BuildContext context) => WebNotificationSettings(
     configured: _key.isNotEmpty && _pushBridge != null,
-    permission: () => _pushBridge == null ? 'unavailable' : _permission().toDart,
+    permission: () =>
+        _pushBridge == null ? 'unavailable' : _permission().toDart,
     subscribe: () async {
       await _enable(_key.toJS).toDart;
     },

@@ -56,7 +56,7 @@ class DocumentPicker(private val activity: Activity) {
         Thread {
             try {
                 val resolver = activity.contentResolver
-                var name = "Файл"
+                var name = activity.localized("Файл", "File")
                 var size = -1L
                 resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
                     if (it.moveToFirst()) {
@@ -131,7 +131,7 @@ fun registerDocuments(activity: Activity, picker: DocumentPicker, exporter: Atta
                 clipData = ClipData.newRawUri(name, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-            activity.startActivity(Intent.createChooser(share, "Сохранить или поделиться"))
+            activity.startActivity(Intent.createChooser(share, activity.localized("Сохранить или поделиться", "Save or share")))
             result.success(null)
         } catch (_: Exception) {
             result.error("unavailable", "Cannot open document", null)

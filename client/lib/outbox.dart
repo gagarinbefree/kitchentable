@@ -6,6 +6,7 @@ import 'package:cloud_firestore/cloud_firestore.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'diagnostics.dart';
 import 'chat_file.dart';
@@ -156,11 +157,11 @@ class Outbox extends Notifier<List<QueuedMessage>> {
   }) async {
     if (_loaded == null) _load();
     await _loaded;
-    if (_loaded == null) throw const FormatException('Очередь недоступна');
+    if (_loaded == null) throw FormatException(strings.queueUnavailable);
     if (!ref.mounted ||
         ref.read(directChatProvider).number != owner ||
         (peer == null) == (session == null)) {
-      throw const FormatException('Нет доступа к чату');
+      throw FormatException(strings.noAccessToThisChat);
     }
     final uuid = mediaId ?? const Uuid().v4();
     final id = session != null && media == null && link == null
@@ -267,7 +268,7 @@ class Outbox extends Notifier<List<QueuedMessage>> {
         ref.read(directChatProvider).number != owner ||
         body.isEmpty ||
         (link != null && link.text != body)) {
-      throw const FormatException('Сообщение недоступно');
+      throw FormatException(strings.messageUnavailable);
     }
     final disk = ref.read(photoStorageProvider);
     final data = Map.of(job.data)
@@ -302,7 +303,7 @@ class Outbox extends Notifier<List<QueuedMessage>> {
       if (!ref.mounted) return;
       if (!state.contains(job)) {
         await _clear(updated);
-        throw const FormatException('Сообщение уже отправлено');
+        throw FormatException(strings.messageAlreadySent);
       }
       state = [for (final item in state) identical(item, job) ? updated : item];
       _reset(job.target);
@@ -427,9 +428,9 @@ class Outbox extends Notifier<List<QueuedMessage>> {
       code: 'permission-denied' || 'invalid-argument' || 'not-found',
     ) ||
     LinkConflict() ||
-    SubscriberBanned() => 'Отправка недоступна',
+    SubscriberBanned() => strings.sendingUnavailable,
     FormatException(message: 'Disconnected' || 'App Check unavailable') => null,
-    FormatException() => 'Не удалось отправить сообщение',
+    FormatException() => strings.couldNotSendMessage,
     _ => null,
   };
 

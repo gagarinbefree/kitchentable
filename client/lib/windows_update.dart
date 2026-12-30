@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import 'localization.dart';
+
 const _helper = 'KitchenTable.Apply.exe';
 
 // Windows keeps the running helper locked until after the new app starts.
@@ -52,7 +54,7 @@ Future<String> installWindowsUpdate(
   if (!await helper.exists()) {
     throw PlatformException(
       code: 'missing',
-      message: 'Распакуйте архив KitchenTable целиком и повторите установку.',
+      message: strings.extractTheEntireKitchentableArchiveAndTryInstalling,
     );
   }
   late final Directory stage;
@@ -62,7 +64,7 @@ Future<String> installWindowsUpdate(
   } on FileSystemException {
     throw PlatformException(
       code: 'write',
-      message: 'Нет доступа для записи. Перенесите папку KitchenTable в свою папку пользователя.',
+      message: strings.noWriteAccessMoveTheKitchentableFolderTo,
     );
   }
   var handedOff = false;
@@ -75,6 +77,7 @@ Future<String> installWindowsUpdate(
       '${stage.path}/$_helper',
       ['$pid', version, digest],
       workingDirectory: stage.path,
+      environment: {'KITCHENTABLE_LANGUAGE': strings.localeName},
       mode: ProcessStartMode.detached,
     );
     final timer = Stopwatch()..start();
@@ -85,7 +88,7 @@ Future<String> installWindowsUpdate(
           timer.elapsed > const Duration(minutes: 2)) {
         throw PlatformException(
           code: 'prepare',
-          message: 'Не удалось подготовить обновление. Проверьте свободное место и доступ к папке приложения.',
+          message: strings.couldNotPrepareTheUpdateCheckYourStorage,
         );
       }
       await Future<void>.delayed(const Duration(milliseconds: 150));

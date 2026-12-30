@@ -11,6 +11,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 
+import 'localization.dart';
 import 'diagnostics.dart';
 import 'firebase_contacts.dart';
 import 'client_platform.dart';
@@ -531,12 +532,12 @@ class FirebaseDirect
         .timeout(const Duration(seconds: 20));
     if (response.statusCode != 200) {
       throw FormatException(switch (response.statusCode) {
-        410 => 'Срок действия QR-кода истёк. Попросите новый код.',
-        429 => 'Слишком много заявок. Повторите позже.',
+        410 => strings.qrCodeExpiredAskForANewOne,
+        429 => strings.tooManyRequestsTryAgainLater,
         409 when input.containsKey('number') =>
-          'Абонент уже в списке или есть другая заявка.',
-        409 => 'Этот код уже использован или есть другая заявка.',
-        _ => 'Не удалось отправить заявку. Проверьте соединение и повторите.',
+          strings.alreadyAContactOrAnotherRequestIsPending,
+        409 => strings.thisCodeWasAlreadyUsedOrAnotherRequest,
+        _ => strings.couldNotSendTheRequestCheckYourConnectionDetail,
       });
     }
     final data = jsonDecode(response.body) as Map<String, dynamic>;

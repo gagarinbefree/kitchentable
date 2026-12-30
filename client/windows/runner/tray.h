@@ -4,6 +4,7 @@
 inline constexpr wchar_t kKitchenTableClass[] = L"KitchenTable.Flutter.MainWindow";
 
 bool RestoreExistingWindow();
+void SetTrayEnglish(bool value);
 void StartTray(HWND window);
 void StopTray();
 void RestoreFromTray(HWND window);

@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'appearance.dart';
 import 'chat_history_list.dart';
 import 'menu_label.dart';
@@ -48,9 +49,8 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     } catch (_) {
       if (mounted) {
         setState(() => busy = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось сохранить оформление')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(strings.appearanceSaveError)));
       }
     }
   }
@@ -65,16 +65,16 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => AlertDialog(
-        title: const Text('Удалить схему?'),
+        title: Text(strings.deleteTheme),
         content: Text(widget.existing!.name),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(c, false),
-            child: const Text('Отмена'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(c, true),
-            child: const Text('Удалить'),
+            child: Text(strings.labelDelete),
           ),
         ],
       ),
@@ -90,7 +90,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
     final theme = customTheme(draft);
     void selectRole(SchemeRole next) => setState(() => role = next);
     return Scaffold(
-      appBar: AppBar(title: const Text('Редактор схемы')),
+      appBar: AppBar(title: Text(context.strings.themeEditor)),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -104,7 +104,9 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                     key: ValueKey(font),
                     initialValue: font,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Шрифт'),
+                    decoration: InputDecoration(
+                      labelText: context.strings.font,
+                    ),
                     items: [
                       for (final option in SchemeFont.values)
                         DropdownMenuItem(
@@ -129,8 +131,8 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                   DropdownButtonFormField<int>(
                     initialValue: scale,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Масштаб интерфейса',
+                    decoration: InputDecoration(
+                      labelText: context.strings.interfaceScale,
                     ),
                     items: [
                       for (final percent in UserScheme.scales)
@@ -150,7 +152,9 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                     key: ValueKey(palette),
                     initialValue: palette,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Палитра'),
+                    decoration: InputDecoration(
+                      labelText: context.strings.palette,
+                    ),
                     items: [
                       for (final option in SchemePalette.values)
                         DropdownMenuItem(
@@ -194,14 +198,16 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                             font = choices[random.nextInt(choices.length)];
                           }),
                     icon: const Icon(Icons.casino_outlined),
-                    label: const Text('Случайная схема'),
+                    label: Text(context.strings.randomTheme),
                   ),
                   const SizedBox(height: 16),
                   DropdownButtonFormField<SchemeRole>(
                     key: ValueKey(role),
                     initialValue: role,
                     isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'Элемент'),
+                    decoration: InputDecoration(
+                      labelText: context.strings.element,
+                    ),
                     items: [
                       for (final r in SchemeRole.values)
                         DropdownMenuItem(
@@ -227,7 +233,7 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                     children: [
                       if (role == SchemeRole.dateChip)
                         ChoiceChip(
-                          label: const Text('Авто'),
+                          label: Text(context.strings.auto),
                           selected: !colors.containsKey(role),
                           onSelected: (_) => setState(
                             () => colors = {...colors}..remove(role),
@@ -266,16 +272,16 @@ class _SchemeEditorState extends ConsumerState<SchemeEditor> {
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: busy ? null : save,
-                    child: const Text('Сохранить и применить'),
+                    child: Text(context.strings.saveAndApply),
                   ),
                   TextButton(
                     onPressed: busy ? null : () => Navigator.pop(context),
-                    child: const Text('Отмена'),
+                    child: Text(context.strings.cancel),
                   ),
                   if (widget.existing != null)
                     TextButton(
                       onPressed: busy ? null : remove,
-                      child: const Text('Удалить схему'),
+                      child: Text(context.strings.deleteThemeDetail),
                     ),
                 ],
               ),
@@ -354,7 +360,10 @@ class _Preview extends StatelessWidget {
                 Expanded(
                   child: target(
                     SchemeRole.background,
-                    Text('Предпросмотр', style: theme.textTheme.labelLarge),
+                    Text(
+                      context.strings.preview,
+                      style: theme.textTheme.labelLarge,
+                    ),
                   ),
                 ),
                 target(SchemeRole.badge, Badge.count(count: 3)),
@@ -364,29 +373,29 @@ class _Preview extends StatelessWidget {
               SchemeRole.dateChip,
               ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 48),
-                child: const Center(
+                child: Center(
                   heightFactor: 1.4,
-                  child: ChatDateChip('Сегодня'),
+                  child: ChatDateChip(context.strings.today),
                 ),
               ),
             ),
             target(
               SchemeRole.incoming,
               MessageBubble(
-                text: 'Как тебе цвета?',
+                text: context.strings.howDoYouLikeTheColors,
                 time: DateTime(2026, 1, 1, 12),
                 mine: false,
-                author: 'Саша',
+                author: context.strings.sasha,
                 status: null,
               ),
             ),
             target(
               SchemeRole.outgoing,
               MessageBubble(
-                text: 'Мне нравятся!',
+                text: context.strings.iLikeThem,
                 time: DateTime(2026, 1, 1, 12, 1),
                 mine: true,
-                author: 'Вы',
+                author: context.strings.you,
                 status: MessageStatus.read,
               ),
             ),
@@ -398,13 +407,13 @@ class _Preview extends StatelessWidget {
                   height: 36,
                   fit: BoxFit.fill,
                   filterQuality: FilterQuality.none,
-                  semanticLabel: 'Фото в сообщении',
+                  semanticLabel: context.strings.photoInMessage,
                 ),
                 const Spacer(),
                 Flexible(
                   child: FilledButton(
                     onPressed: () => select(SchemeRole.button),
-                    child: const Text('Отправить'),
+                    child: Text(context.strings.send),
                   ),
                 ),
               ],

@@ -142,9 +142,18 @@
     <button type="button" id="startup-retry" hidden>Повторить</button>
   </div>
   <script>
+    let english = false;
+    try {
+      english = JSON.parse(localStorage.getItem('kitchentable.language')) === 'en';
+    } catch { /* Storage may be disabled. */ }
+    if (english) {
+      document.documentElement.lang = 'en';
+      document.getElementById('startup-progress').setAttribute('aria-label', 'Loading KitchenTable');
+      document.getElementById('startup-retry').textContent = 'Retry';
+    }
     function showStartupError() {
       if (!document.getElementById('startup')) return;
-      document.getElementById('startup-label').textContent = 'Не удалось загрузить KitchenTable.';
+      document.getElementById('startup-label').textContent = english ? 'Could not load KitchenTable.' : 'Не удалось загрузить KitchenTable.';
       document.getElementById('startup-progress').hidden = true;
       document.getElementById('startup-track').hidden = true;
       document.getElementById('startup-retry').hidden = false;

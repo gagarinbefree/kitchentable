@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'activity_bar.dart';
 
 class WebUpdateView extends StatefulWidget {
@@ -25,7 +26,7 @@ class _WebUpdateViewState extends State<WebUpdateView> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Обновления')),
+    appBar: AppBar(title: Text(context.strings.updates)),
     body: SafeArea(
       child: Align(
         alignment: Alignment.topCenter,
@@ -34,7 +35,7 @@ class _WebUpdateViewState extends State<WebUpdateView> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text('Установлена версия ${widget.installed}'),
+              Text(context.strings.installedVersion(widget.installed)),
               const SizedBox(height: 16),
               FutureBuilder<String?>(
                 future: check,
@@ -45,26 +46,28 @@ class _WebUpdateViewState extends State<WebUpdateView> {
                   if (snapshot.hasError) {
                     return Column(
                       children: [
-                        const Text(
-                          'Не удалось проверить обновление. Проверьте соединение.',
+                        Text(
+                          context
+                              .strings
+                              .couldNotCheckForUpdatesCheckYourConnectionDetail,
                         ),
                         OutlinedButton(
                           onPressed: () =>
                               setState(() => check = widget.checkVersion()),
-                          child: const Text('Повторить'),
+                          child: Text(context.strings.labelRetry),
                         ),
                       ],
                     );
                   }
                   if (snapshot.data == null) {
-                    return const Text('У вас последняя версия.');
+                    return Text(context.strings.youHaveTheLatestVersion);
                   }
                   return Column(
                     children: [
-                      Text('Доступна версия ${snapshot.data}'),
+                      Text(context.strings.availableVersion(snapshot.data!)),
                       FilledButton(
                         onPressed: widget.apply,
-                        child: const Text('Обновить'),
+                        child: Text(context.strings.update),
                       ),
                     ],
                   );
@@ -72,7 +75,7 @@ class _WebUpdateViewState extends State<WebUpdateView> {
               ),
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Отмена'),
+                child: Text(context.strings.cancel),
               ),
             ],
           ),

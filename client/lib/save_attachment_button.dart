@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
+
 class SaveAttachmentButton extends StatefulWidget {
   const SaveAttachmentButton({
     required this.save,
@@ -27,7 +29,7 @@ class _SaveAttachmentButtonState extends State<SaveAttachmentButton> {
     } on FormatException catch (error) {
       message = error.message;
     } catch (_) {
-      message = 'Не удалось сохранить файл';
+      message = strings.couldNotSaveTheFile;
     }
     if (!mounted) return;
     setState(() => busy = false);

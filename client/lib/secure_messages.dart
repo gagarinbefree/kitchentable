@@ -3,10 +3,11 @@ import 'dart:convert';
 
 import 'package:cryptography/cryptography.dart';
 
+import 'localization.dart';
 import 'message_cipher.dart';
 
 const encryptedPlaceholder = 'Обновите KitchenTable для чтения сообщения';
-const unreadableMessage = 'Не удалось расшифровать сообщение';
+String get unreadableMessage => strings.couldNotDecryptMessage;
 
 class MissingMessagingKey implements Exception {
   const MissingMessagingKey(this.number);

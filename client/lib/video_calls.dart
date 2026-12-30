@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:uuid/uuid.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'diagnostics.dart';
 import 'client_platform.dart';
@@ -177,7 +178,7 @@ class VideoController extends ChangeNotifier {
     final remaining = expiresAt == null
         ? 45000
         : (expiresAt - DateTime.now().millisecondsSinceEpoch).clamp(0, 45000);
-    _limit(call, Duration(milliseconds: remaining), 'Нет ответа');
+    _limit(call, Duration(milliseconds: remaining), strings.noAnswerDetail);
     notifyListeners();
   }
 
@@ -195,7 +196,7 @@ class VideoController extends ChangeNotifier {
     try {
       await _wire.video('VideoStart', [call.id, peer, voice]);
     } catch (_) {
-      await _finish(call, 'Абонент занят или недоступен', signal: true);
+      await _finish(call, strings.contactBusyOrUnavailable, signal: true);
     }
   }
 
@@ -212,9 +213,9 @@ class VideoController extends ChangeNotifier {
     try {
       await (call.starting = _wire.video('GroupVideoStart', [call.id, group]));
     } on GroupVideoTooLarge {
-      await _finish(call, 'Видеозвонок доступен в группах до 24 участников');
+      await _finish(call, strings.videoCallsAreAvailableInGroupsOfUp);
     } catch (_) {
-      await _finish(call, 'Участники заняты или группа недоступна');
+      await _finish(call, strings.membersAreBusyOrTheGroupIsUnavailable);
     }
   }
 
@@ -230,13 +231,13 @@ class VideoController extends ChangeNotifier {
     try {
       await _wire!.video('VideoAccept', [call.id, call.voice]);
     } catch (_) {
-      await _finish(call, 'Вызов уже недоступен');
+      await _finish(call, strings.thisCallIsNoLongerAvailable);
     }
   }
 
   void _connecting(VideoSession call) {
     call.phase = VideoPhase.connecting;
-    _limit(call, const Duration(seconds: 60), 'Не удалось установить связь');
+    _limit(call, const Duration(seconds: 60), strings.couldNotConnect);
     notifyListeners();
   }
 
@@ -292,7 +293,7 @@ class VideoController extends ChangeNotifier {
         unawaited(
           _finish(
             call,
-            'Связь прервалась',
+            strings.connectionLost,
             signal:
                 call.groupTitle != null && call.phase != VideoPhase.incoming,
           ),
@@ -344,7 +345,10 @@ class VideoController extends ChangeNotifier {
     if (call == null || call.id != id) return;
     if (kind == 'ended' || kind == 'timeout') {
       unawaited(
-        _finish(call, kind == 'timeout' ? 'Нет ответа' : 'Вызов завершён'),
+        _finish(
+          call,
+          kind == 'timeout' ? strings.noAnswerDetail : strings.callEnded,
+        ),
       );
       return;
     }
@@ -361,7 +365,9 @@ class VideoController extends ChangeNotifier {
           unawaited(
             _finish(
               call,
-              call.voice ? 'Проверьте сеть и доступ к микрофону.' : 'Видеосвязь недоступна. Проверьте сеть и доступ к камере и микрофону.',
+              call.voice
+                  ? strings.checkYourConnectionAndMicrophonePermissions
+                  : strings.videoCallingUnavailableCheckYourConnectionAndCamera,
               signal: true,
             ),
           );
@@ -468,7 +474,7 @@ class VideoController extends ChangeNotifier {
             Object _,
           ) {
             if (current == call && call.phase != VideoPhase.connected) {
-              unawaited(_finish(call, 'Связь прервалась', signal: true));
+              unawaited(_finish(call, strings.connectionLost, signal: true));
             }
           }),
         );
@@ -493,11 +499,11 @@ class VideoController extends ChangeNotifier {
             .catchError((Object _) => null);
         notifyListeners();
       } else if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-          diagnostics.add(Incident.callFailed);
-        unawaited(_finish(call, 'Связь прервалась', signal: true));
+        diagnostics.add(Incident.callFailed);
+        unawaited(_finish(call, strings.connectionLost, signal: true));
       } else if (state ==
           RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
-        _limit(call, const Duration(seconds: 12), 'Связь прервалась');
+        _limit(call, const Duration(seconds: 12), strings.connectionLost);
       }
     };
     final media = call.capture = await navigator.mediaDevices.getUserMedia(

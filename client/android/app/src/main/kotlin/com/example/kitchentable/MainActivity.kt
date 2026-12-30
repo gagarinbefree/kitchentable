@@ -167,15 +167,33 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            notifications.createNotificationChannel(
-                NotificationChannel("incoming_messages", "Новые сообщения", NotificationManager.IMPORTANCE_DEFAULT)
-            )
-            notifications.createNotificationChannel(
-                NotificationChannel(CHANNEL, "Личные сообщения", NotificationManager.IMPORTANCE_LOW)
-                    .apply { setShowBadge(true) }
-            )
+        fun updateChannels() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                notifications.createNotificationChannel(
+                    NotificationChannel("incoming_messages", this@MainActivity.localized("Новые сообщения", "New messages"), NotificationManager.IMPORTANCE_DEFAULT)
+                )
+                notifications.createNotificationChannel(
+                    NotificationChannel(CHANNEL, this@MainActivity.localized("Личные сообщения", "Direct messages"), NotificationManager.IMPORTANCE_LOW)
+                        .apply { setShowBadge(true) }
+                )
+            }
         }
+        updateChannels()
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/language")
+            .setMethodCallHandler { call, result ->
+                val code = call.arguments as? String
+                if (call.method != "select" || (code != "en" && code != "ru")) {
+                    result.notImplemented()
+                } else {
+                    if (selectLanguage(code)) {
+                        updateChannels()
+                        if (com.google.firebase.FirebaseApp.getApps(this).isNotEmpty()) {
+                            CallNotifications.register(this)
+                        }
+                    }
+                    result.success(null)
+                }
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "kitchentable/unread")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -259,7 +277,7 @@ class MainActivity : FlutterActivity() {
         val item = NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_message_notification)
             .setContentTitle("KitchenTable")
-            .setContentText("Непрочитанных сообщений: $count")
+            .setContentText(this@MainActivity.localized("Непрочитанных сообщений: $count", "Unread messages: $count"))
             .setContentIntent(intent)
             .setOnlyAlertOnce(true)
             .setNumber(count)

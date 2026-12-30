@@ -3,7 +3,9 @@ import 'package:flutter/services.dart' show MethodChannel, appBuildName;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'appearance.dart';
+import 'language_picker.dart';
 import 'client_platform.dart';
 import 'firebase_transport.dart';
 import 'hidden_chats.dart';
@@ -72,15 +74,18 @@ class SettingsPage extends ConsumerWidget {
     final theme = Theme.of(context);
     final narrow = MediaQuery.sizeOf(context).width < 300;
     return Scaffold(
-      appBar: AppBar(title: const Text('Настройки')),
+      appBar: AppBar(title: Text(context.strings.settings)),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Text(
             mismatch
-                ? 'Версия $appBuildName · EXE $exe\nРаспакуйте ZIP целиком.'
-                : 'Версия $appBuildName',
+                ? context.strings.exeMismatch(
+                    (appBuildName).toString(),
+                    (exe).toString(),
+                  )
+                : context.strings.version(appBuildName ?? '?'),
             textAlign: TextAlign.center,
             style: theme.textTheme.bodySmall?.copyWith(
               color: mismatch
@@ -96,25 +101,33 @@ class SettingsPage extends ConsumerWidget {
           children: [
             ListTile(
               leading: const Icon(Icons.system_update),
-              title: const Text('Обновления'),
+              title: Text(context.strings.updates),
               onTap: () => Navigator.push(
                 context,
                 MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
               ),
             ),
+            ListTile(
+              leading: const Icon(Icons.language),
+              title: Text(context.strings.appLanguage),
+              trailing: Text(languageNames[ref.watch(languageProvider)]!),
+              onTap: () => chooseLanguage(context, ref),
+            ),
             if (kIsWeb) const WebCallSettings(),
             ListTile(
               leading: const Icon(Icons.visibility_off_outlined),
-              title: const Text('Скрытые чаты'),
+              title: Text(context.strings.hiddenChats),
               onTap: () => Navigator.push(
                 context,
-                MaterialPageRoute<void>(builder: (_) => const HiddenChatsPage()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const HiddenChatsPage(),
+                ),
               ),
             ),
             if (!isWindowsDesktop || FirebaseDirect.configured)
               ListTile(
                 leading: const Icon(Icons.devices),
-                title: const Text('Подключить устройство'),
+                title: Text(context.strings.linkDeviceDetail),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(
@@ -125,15 +138,15 @@ class SettingsPage extends ConsumerWidget {
             if (isAndroidDevice)
               ListTile(
                 leading: const Icon(Icons.notifications_active_outlined),
-                title: const Text('Входящие звонки'),
-                subtitle: const Text(
-                  'Разрешения звука и экрана вызова Android',
+                title: Text(context.strings.incomingCalls),
+                subtitle: Text(
+                  context.strings.soundAndCallScreenPermissionsOnAndroid,
                 ),
                 onTap: openAndroidCallSettings,
               ),
             for (final choice in [
-              (id: 'light', name: 'Светлая', custom: null),
-              (id: 'dark', name: 'Чёрная', custom: null),
+              (id: 'light', name: context.strings.light, custom: null),
+              (id: 'dark', name: context.strings.black, custom: null),
               if (appearance.custom case final s?)
                 (id: Appearance.customId, name: s.name, custom: s),
             ])
@@ -156,8 +169,8 @@ class SettingsPage extends ConsumerWidget {
                   } catch (_) {
                     if (context.mounted) {
                       ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Не удалось сохранить оформление'),
+                        SnackBar(
+                          content: Text(context.strings.appearanceSaveError),
                         ),
                       );
                     }
@@ -166,7 +179,7 @@ class SettingsPage extends ConsumerWidget {
                 trailing: choice.custom == null
                     ? null
                     : IconButton(
-                        tooltip: 'Редактировать схему',
+                        tooltip: context.strings.editTheme,
                         icon: const Icon(Icons.more_vert),
                         onPressed: () => Navigator.push(
                           context,
@@ -180,7 +193,7 @@ class SettingsPage extends ConsumerWidget {
             if (appearance.custom == null)
               ListTile(
                 leading: const Icon(Icons.palette_outlined),
-                title: const Text('Создать схему'),
+                title: Text(context.strings.createTheme),
                 onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute<void>(builder: (_) => const SchemeEditor()),

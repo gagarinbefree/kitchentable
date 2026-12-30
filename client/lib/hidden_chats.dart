@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'avatars.dart';
 import 'chat.dart';
 import 'groups.dart';
@@ -131,8 +132,8 @@ class _HiddenChatsPageState extends ConsumerState<HiddenChatsPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Не удалось вернуть чат. Проверьте подключение.'),
+          SnackBar(
+            content: Text(strings.couldNotRestoreTheChatCheckYourConnection),
           ),
         );
       }
@@ -152,15 +153,17 @@ class _HiddenChatsPageState extends ConsumerState<HiddenChatsPage> {
     final online =
         ref.watch(directChatProvider).connection == Connection.online;
     return Scaffold(
-      appBar: AppBar(title: const Text('Скрытые чаты')),
+      appBar: AppBar(title: Text(context.strings.hiddenChats)),
       body: SafeArea(
         child: hidden.isEmpty
-            ? const Center(child: Text('Нет скрытых чатов'))
+            ? Center(child: Text(context.strings.noHiddenChats))
             : ListView(
                 children: [
                   if (!online)
-                    const ListTile(
-                      title: Text('Для возврата чата нужно подключение'),
+                    ListTile(
+                      title: Text(
+                        context.strings.connectToTheInternetToRestoreThisChat,
+                      ),
                     ),
                   for (final item in hidden.entries)
                     Consumer(
@@ -197,15 +200,19 @@ class _HiddenChatsPageState extends ConsumerState<HiddenChatsPage> {
                                     savedProfileProvider(owner!),
                                   )['name']
                                 : peer == null
-                                ? ref
-                                          .watch(groupDetailsProvider(id))
-                                          .value
-                                          ?.title ??
-                                      'Группа'
-                                : names[peer] ?? 'Абонент $peer',
+                                ? groupLabel(
+                                    id,
+                                    ref
+                                            .watch(groupDetailsProvider(id))
+                                            .value
+                                            ?.title ??
+                                        context.strings.group,
+                                  )
+                                : names[peer] ??
+                                      context.strings.contactNumberLabel(peer),
                           ),
                           trailing: IconButton(
-                            tooltip: 'Вернуть в список',
+                            tooltip: context.strings.restoreToList,
                             icon: const Icon(Icons.visibility_outlined),
                             onPressed: !online || _busy.contains(key)
                                 ? null

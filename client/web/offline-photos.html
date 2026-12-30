@@ -13,16 +13,29 @@ dialog{max-width:95vw;max-height:95vh}dialog img{max-height:80vh}dialog button{m
 <dialog><img alt="Фото"><button>Закрыть</button></dialog>
 <script>
 const statusText=document.querySelector('[role=status]'), gallery=document.querySelector('main'), dialog=document.querySelector('dialog');
+    let english = false;
+    try {
+      english = JSON.parse(localStorage.getItem('kitchentable.language')) === 'en';
+    } catch { /* Storage may be disabled. */ }
+    if (english) {
+      document.documentElement.lang = 'en';
+      document.title = 'Saved photos · KitchenTable';
+      document.querySelector('h1').textContent = 'Saved photos';
+      document.querySelector('a').textContent = 'Connect';
+      statusText.textContent = 'Opening photos on this device…';
+      dialog.querySelector('img').alt = 'Photo';
+      dialog.querySelector('button').textContent = 'Close';
+    }
 dialog.querySelector('button').onclick=()=>dialog.close();
 const request=indexedDB.open('kitchentable-chat-photos',1);
 request.onupgradeneeded=()=>request.result.createObjectStore('files');
-request.onerror=()=>statusText.textContent='Не удалось открыть локальное хранилище';
+request.onerror=()=>statusText.textContent=english?'Could not open local storage':'Не удалось открыть локальное хранилище';
 request.onsuccess=()=>{
   const db=request.result;
   const keys=db.transaction('files').objectStore('files').getAllKeys();
   keys.onsuccess=()=>{
     const photos=keys.result.filter(key=>typeof key==='string' && key.startsWith('image-'));
-    statusText.textContent=photos.length?'Без подключения':'На устройстве пока нет сохранённых фото';
+    statusText.textContent=english?(photos.length?'Offline':'No photos saved on this device yet'):photos.length?'Без подключения':'На устройстве пока нет сохранённых фото';
     const observer=new IntersectionObserver(entries=>{
       for(const entry of entries){
         if(!entry.isIntersecting)continue;
@@ -32,13 +45,13 @@ request.onsuccess=()=>{
         read.onsuccess=()=>{
           if(!read.result)return;
           const url=URL.createObjectURL(new Blob([read.result]));
-          const image=new Image();image.alt='Открыть фото';image.src=url;button.replaceChildren(image);
+          const image=new Image();image.alt=english?'Open photo':'Открыть фото';image.src=url;button.replaceChildren(image);
           button.onclick=()=>{dialog.querySelector('img').src=url;dialog.showModal()};
         };
       }
     });
     for(const key of photos){
-      const button=document.createElement('button');button.textContent='Фото';button.dataset.key=key;
+      const button=document.createElement('button');button.textContent=english?'Photo':'Фото';button.dataset.key=key;
       gallery.append(button);observer.observe(button);
     }
   };

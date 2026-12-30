@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'localization.dart';
 import 'interface_scale.dart';
 import 'links.dart';
 import 'photo_transfer.dart';
@@ -30,9 +31,8 @@ Future<void> openSite(BuildContext context, Uri uri) async {
     // Keep the chat open if the platform cannot handle web addresses.
   }
   if (context.mounted) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('Не удалось открыть ссылку')));
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(strings.couldNotOpenTheLink)));
   }
 }
 
@@ -124,7 +124,7 @@ class _LinkTileState extends ConsumerState<LinkTile>
     if (content == null) {
       final sync = _sync;
       if (sync == null || widget.mine || local.hasError) {
-        return const Text('Ссылка недоступна на устройстве');
+        return Text(context.strings.linkUnavailableOnThisDevice);
       }
       return ListenableBuilder(
         listenable: sync,
@@ -133,8 +133,8 @@ class _LinkTileState extends ConsumerState<LinkTile>
           onPressed: sync.run,
           label: Text(
             sync.errors.containsKey(widget.id)
-                ? 'Загрузить ещё раз'
-                : 'Загрузка ссылки…',
+                ? context.strings.downloadAgain
+                : context.strings.loadingLink,
           ),
         ),
       );

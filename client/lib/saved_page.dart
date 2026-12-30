@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:uuid/uuid.dart';
 
+import 'localization.dart';
 import 'avatar_editor.dart';
 import 'avatars.dart';
 import 'chat.dart';
@@ -44,13 +45,13 @@ class SavedTile extends ConsumerWidget {
         Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
       ),
       subtitle: Text(
-        preview ?? 'Личные заметки',
+        preview ?? context.strings.privateNotes,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
       trailing: InboxMenu(
         'saved',
-        tooltip: 'Меню избранного',
+        tooltip: context.strings.savedMessagesMenu,
         onProfile: () => _settings(context, owner),
       ),
       onTap: () =>
@@ -83,18 +84,16 @@ class _SavedSettingsState extends ConsumerState<_SavedSettings> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Скрыть чат?'),
-          content: const Text(
-            'Заметки сохранятся. Чат можно вернуть из списка скрытых чатов.',
-          ),
+          title: Text(strings.hideChat),
+          content: Text(strings.yourNotesWillStayYouCanRestoreThe),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
+              child: Text(strings.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Скрыть'),
+              child: Text(strings.labelHide),
             ),
           ],
         ),
@@ -116,7 +115,7 @@ class _SavedSettingsState extends ConsumerState<_SavedSettings> {
       if (!mounted) return;
       setState(() => busy = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Не удалось изменить настройки чата')),
+        SnackBar(content: Text(strings.couldNotChangeChatSettings)),
       );
     }
   }
@@ -127,7 +126,7 @@ class _SavedSettingsState extends ConsumerState<_SavedSettings> {
     if (chat.number != owner) return const Scaffold();
     final avatar = AvatarId.saved(owner);
     return Scaffold(
-      appBar: AppBar(title: const Text('Настройки чата')),
+      appBar: AppBar(title: Text(context.strings.chatSettings)),
       body: SafeArea(
         child: Center(
           child: ConstrainedBox(
@@ -147,7 +146,7 @@ class _SavedSettingsState extends ConsumerState<_SavedSettings> {
                 Center(
                   child: TextButton.icon(
                     icon: const Icon(Icons.add_a_photo_outlined),
-                    label: const Text('Изменить фото'),
+                    label: Text(context.strings.changePhoto),
                     onPressed: busy
                         ? null
                         : () => Navigator.push(
@@ -171,21 +170,21 @@ class _SavedSettingsState extends ConsumerState<_SavedSettings> {
                   controller: name,
                   maxLength: 80,
                   enabled: !busy,
-                  decoration: const InputDecoration(
-                    labelText: 'Название чата',
-                    hintText: 'Избранное',
+                  decoration: InputDecoration(
+                    labelText: context.strings.chatName,
+                    hintText: context.strings.savedMessages,
                     border: OutlineInputBorder(),
                   ),
                 ),
                 FilledButton.icon(
                   icon: const Icon(Icons.check),
                   onPressed: busy ? null : () => _change(false),
-                  label: const Text('Сохранить'),
+                  label: Text(context.strings.save),
                 ),
                 const SizedBox(height: 12),
                 ListTile(
                   leading: const Icon(Icons.visibility_off_outlined),
-                  title: const Text('Скрыть из списка'),
+                  title: Text(context.strings.hideFromList),
                   onTap: busy || chat.connection != Connection.online
                       ? null
                       : () => _change(true),
@@ -262,9 +261,8 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
       if (target == null && scroll.hasClients) scroll.jumpTo(0);
     } catch (_) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Не удалось сохранить заметку')),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(strings.couldNotSaveTheNote)));
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -296,16 +294,16 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
     DateTime timeAt(int i) =>
         DateTime.fromMicrosecondsSinceEpoch(rows[i]['time']);
     Widget quote(Json? row) =>
-        ReplyQuote(author: 'Вы', body: row?['fileName'] ?? row?['text']);
+        ReplyQuote(author: strings.you, body: row?['fileName'] ?? row?['text']);
     return Scaffold(
       appBar: ConversationHeader(
         title: name,
         avatar: AvatarId.saved(owner),
         icon: Icons.bookmark_outline,
-        subtitle: 'Только вы',
+        subtitle: context.strings.onlyYou,
         actions: [
           IconButton(
-            tooltip: 'Настройки чата',
+            tooltip: context.strings.chatSettings,
             icon: const Icon(Icons.more_vert),
             onPressed: () async {
               final hidden = await _settings(context, owner);
@@ -321,7 +319,7 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
               if (history.hasError)
                 TextButton(
                   onPressed: () => ref.invalidate(savedHistoryProvider(query)),
-                  child: const Text('Не удалось загрузить заметки · Повторить'),
+                  child: Text(context.strings.couldNotLoadNotesRetry),
                 ),
               Expanded(
                 child: rows.isEmpty
@@ -330,10 +328,12 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                             history.isLoading &&
                                 chat.connection == Connection.online
                             ? const CircularProgressIndicator()
-                            : const Padding(
+                            : Padding(
                                 padding: EdgeInsets.all(24),
                                 child: Text(
-                                  'Сохраняйте здесь мысли, ссылки и файлы. Этот чат видите только вы.',
+                                  context
+                                      .strings
+                                      .saveThoughtsLinksAndFilesHereOnlyYou,
                                   textAlign: TextAlign.center,
                                 ),
                               ),
@@ -347,7 +347,7 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                             : TextButton(
                                 onPressed: () =>
                                     setState(() => limit += historyPageSize),
-                                child: const Text('Предыдущие сообщения'),
+                                child: Text(context.strings.previousMessages),
                               ),
                         itemBuilder: (context, index) {
                           final row = rows[index];
@@ -356,7 +356,7 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                             return QueuedBubble(
                               job,
                               owner,
-                              'Вы',
+                              context.strings.you,
                               null,
                               key: ValueKey(id),
                             );
@@ -364,7 +364,7 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                           return MessageBubble(
                             key: ValueKey(id),
                             mine: true,
-                            author: 'Вы',
+                            author: context.strings.you,
                             saved: true,
                             text: row['text'],
                             time: timeAt(index),
@@ -414,7 +414,7 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                   onSend: _send,
                   editing: edit != null,
                   reply: edit != null
-                      ? const Text('Редактирование')
+                      ? Text(context.strings.editing)
                       : reply == null
                       ? null
                       : quote(reply),

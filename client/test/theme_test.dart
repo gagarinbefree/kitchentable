@@ -72,13 +72,13 @@ void main() {
         );
         expect(theme.iconTheme.size, defaults.iconTheme.size);
         expect(theme.visualDensity, defaults.visualDensity);
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(surface('Абоненты'), expected);
         await tester.tap(find.text('Абонент 100002'));
         await tester.pumpAndSettle();
         expect(surface('Абонент 100002'), expected);
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Меню'));
         await tester.pumpAndSettle();
@@ -89,7 +89,7 @@ void main() {
           tester.widget<QrImageView>(find.byType(QrImageView)).backgroundColor,
           Colors.white,
         );
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         await launch();
         expect(surface('Абоненты'), expected);

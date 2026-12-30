@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'video_calls.dart';
 
 class VideoPage extends StatelessWidget {
@@ -33,16 +34,16 @@ class VideoPage extends StatelessWidget {
               const SizedBox(height: 12),
               Text(
                 incoming
-                    ? 'Входящий групповой видеозвонок'
+                    ? strings.incomingGroupVideo
                     : call.phase == VideoPhase.outgoing
-                    ? 'Вызываем участников…'
-                    : 'Подключение…',
+                    ? strings.callingMembers
+                    : strings.connectingDetail,
                 textAlign: TextAlign.center,
                 style: theme.textTheme.titleLarge,
               ),
               if (incoming)
                 Text(
-                  names[call.peer] ?? 'Абонент ${call.peer}',
+                  names[call.peer] ?? strings.contactNumberLabel(call.peer),
                   textAlign: TextAlign.center,
                 ),
             ],
@@ -78,7 +79,9 @@ class VideoPage extends StatelessWidget {
 
   Widget _tile(ThemeData theme, int? number) {
     final renderer = number == null ? call.local : call.rendererFor(number);
-    final label = number == null ? 'Вы' : names[number] ?? 'Абонент $number';
+    final label = number == null
+        ? strings.you
+        : names[number] ?? strings.contactNumberLabel(number);
     return ColoredBox(
       key: ValueKey(number),
       color: theme.colorScheme.surfaceContainerHighest,
@@ -187,8 +190,8 @@ class VideoPage extends StatelessWidget {
                                   const SizedBox(height: 20),
                                   Text(
                                     incoming
-                                        ? 'Входящий голосовой звонок'
-                                        : 'Голосовой звонок',
+                                        ? context.strings.incomingVoiceCall
+                                        : context.strings.voiceCallDetail,
                                     textAlign: TextAlign.center,
                                     style: Theme.of(context)
                                         .textTheme
@@ -197,9 +200,11 @@ class VideoPage extends StatelessWidget {
                                   const SizedBox(height: 8),
                                   if (!incoming)
                                     Text(switch (call.phase) {
-                                      VideoPhase.connecting => 'Подключение…',
-                                      VideoPhase.connected => 'На связи',
-                                      _ => 'Вызываем…',
+                                      VideoPhase.connecting =>
+                                        context.strings.connectingDetail,
+                                      VideoPhase.connected =>
+                                        context.strings.online,
+                                      _ => context.strings.calling,
                                     }),
                                 ],
                               ),
@@ -213,10 +218,12 @@ class VideoPage extends StatelessWidget {
                           else
                             Center(
                               child: Text(switch (call.phase) {
-                                VideoPhase.incoming => 'Входящий видеозвонок',
-                                VideoPhase.outgoing => 'Вызываем…',
-                                VideoPhase.connecting => 'Подключение…',
-                                VideoPhase.connected => 'На связи',
+                                VideoPhase.incoming =>
+                                  context.strings.incomingVideoCall,
+                                VideoPhase.outgoing => context.strings.calling,
+                                VideoPhase.connecting =>
+                                  context.strings.connectingDetail,
+                                VideoPhase.connected => context.strings.online,
                               }, style: Theme.of(context).textTheme.titleLarge),
                             ),
                           if (!call.voice && local?.srcObject != null)
@@ -246,13 +253,13 @@ class VideoPage extends StatelessWidget {
                       FilledButton.icon(
                         onPressed: controller.accept,
                         icon: Icon(call.voice ? Icons.call : Icons.videocam),
-                        label: const Text('Принять'),
+                        label: Text(context.strings.accept),
                       ),
                     if (call.voice && !kIsWeb && audio != null)
                       IconButton(
                         tooltip: call.speaker
-                            ? 'Выключить громкую связь'
-                            : 'Включить громкую связь',
+                            ? context.strings.turnOffSpeaker
+                            : context.strings.turnOnSpeaker,
                         icon: Icon(
                           call.speaker ? Icons.volume_up : Icons.volume_down,
                         ),
@@ -260,8 +267,10 @@ class VideoPage extends StatelessWidget {
                           if (!await controller.toggleSpeaker() &&
                               context.mounted) {
                             ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Не удалось переключить динамик'),
+                              SnackBar(
+                                content: Text(
+                                  context.strings.couldNotSwitchSpeaker,
+                                ),
                               ),
                             );
                           }
@@ -269,7 +278,7 @@ class VideoPage extends StatelessWidget {
                       ),
                     if (call.canSwitchCamera)
                       IconButton(
-                        tooltip: 'Переключить камеру',
+                        tooltip: context.strings.switchCamera,
                         icon: const Icon(Icons.cameraswitch_outlined),
                         onPressed: call.switchingCamera
                             ? null
@@ -278,9 +287,9 @@ class VideoPage extends StatelessWidget {
                                     context.mounted &&
                                     controller.current == call) {
                                   ScaffoldMessenger.of(context).showSnackBar(
-                                    const SnackBar(
+                                    SnackBar(
                                       content: Text(
-                                        'Не удалось переключить камеру',
+                                        context.strings.couldNotSwitchCamera,
                                       ),
                                     ),
                                   );
@@ -290,8 +299,8 @@ class VideoPage extends StatelessWidget {
                     if (audio != null)
                       IconButton(
                         tooltip: audio.enabled
-                            ? 'Выключить микрофон'
-                            : 'Включить микрофон',
+                            ? context.strings.muteMicrophone
+                            : context.strings.unmuteMicrophone,
                         icon: Icon(audio.enabled ? Icons.mic : Icons.mic_off),
                         onPressed: controller.toggleMicrophone,
                       ),
@@ -302,7 +311,11 @@ class VideoPage extends StatelessWidget {
                       ),
                       onPressed: controller.hangUp,
                       icon: const Icon(Icons.call_end),
-                      label: Text(incoming ? 'Отклонить' : 'Завершить'),
+                      label: Text(
+                        incoming
+                            ? context.strings.decline
+                            : context.strings.endCall,
+                      ),
                     ),
                   ],
                 ),

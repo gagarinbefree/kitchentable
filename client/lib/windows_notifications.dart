@@ -5,9 +5,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications_windows/flutter_local_notifications_windows.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'groups.dart';
 import 'profiles.dart';
+import 'room_transport.dart' show MessageDisplay;
 import 'unread.dart';
 import 'video_calls.dart';
 
@@ -153,7 +155,11 @@ class WindowsInboxAlerts {
         continue;
       }
       alerted.add(peer);
-      toasts.show('chat:$peer', names[peer] ?? 'Абонент $peer', message.text);
+      toasts.show(
+        'chat:$peer',
+        names[peer] ?? strings.contactNumberLabel(peer),
+        message.displayText,
+      );
     }
   }
 
@@ -198,10 +204,17 @@ class WindowsInboxAlerts {
             ?.where((e) => e.session == session)
             .firstOrNull;
         if (entry == null || entry.hasRead(post)) return;
-        final title = details.read().value?.title ?? 'Группа';
+        final title = groupLabel(
+          session.id,
+          details.read().value?.title ?? strings.group,
+        );
         final author =
-            ref.read(displayNamesProvider)[post.sender] ?? post.author;
-        toasts.show('group:${session.id}', '$title · $author', post.body);
+            ref.read(displayNamesProvider)[post.sender] ?? post.displayAuthor;
+        toasts.show(
+          'group:${session.id}',
+          '$title · $author',
+          post.displayBody,
+        );
       },
       fireImmediately: true,
     );
@@ -218,15 +231,15 @@ class WindowsInboxAlerts {
       final name =
           call.groupTitle ??
           ref.read(displayNamesProvider)[call.peer] ??
-          'Абонент ${call.peer}';
+          strings.contactNumberLabel(call.peer);
       toasts.show(
         'call',
         name,
         call.groupTitle != null
-            ? 'Входящий групповой видеозвонок'
+            ? strings.incomingGroupVideo
             : call.voice
-            ? 'Входящий голосовой звонок'
-            : 'Входящий видеозвонок',
+            ? strings.incomingVoiceCall
+            : strings.incomingVideoCall,
       );
     }
   }

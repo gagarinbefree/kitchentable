@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'localization.dart';
 import 'device_link.dart';
 import 'device_services.dart';
 import 'firebase_transport.dart';
@@ -42,10 +43,10 @@ class DeviceAccess {
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200) {
       throw DeviceError(switch (response.statusCode) {
-        410 => 'Заявка закрыта или срок истёк.',
-        409 => 'Данные устройства изменились. Откройте приложение заново.',
-        429 => 'Слишком много попыток. Попробуйте позже.',
-        _ => 'Не удалось подключиться. Повторите попытку.',
+        410 => strings.theRequestIsClosedOrHasExpired,
+        409 => strings.deviceDetailsHaveChangedReopenTheApp,
+        429 => strings.tooManyAttemptsTryAgainLater,
+        _ => strings.couldNotConnectTryAgain,
       }, response.statusCode);
     }
     return response.body.isEmpty
@@ -58,7 +59,7 @@ class DeviceAccess {
     try {
       final key = await publicMessagingKey(seed);
       if (key != await (await api.encryption.messages).publicKey) {
-        throw const DeviceError('Проверьте ключ устройства.');
+        throw DeviceError(strings.checkTheDeviceKey);
       }
       await post('link', ticket.id, {
         'packet': await ticket.seal(api.number, seed, names),
@@ -70,21 +71,18 @@ class DeviceAccess {
   }
 
   // Serialise commits with the same browser lock that guards the installation.
-  Future<String> update(String expected, String? next) => withInstallationLock(
-    () async {
-      if (await prefs.getString(setupKey) != expected) {
-        throw const DeviceError(
-          'Настройка изменилась в другой вкладке. Откройте приложение заново.',
-        );
-      }
-      if (next == null) {
-        await prefs.remove(setupKey);
-      } else {
-        await prefs.setString(setupKey, next);
-      }
-      return next ?? '';
-    },
-  );
+  Future<String> update(String expected, String? next) =>
+      withInstallationLock(() async {
+        if (await prefs.getString(setupKey) != expected) {
+          throw DeviceError(strings.setupChangedInAnotherTabReopenTheApp);
+        }
+        if (next == null) {
+          await prefs.remove(setupKey);
+        } else {
+          await prefs.setString(setupKey, next);
+        }
+        return next ?? '';
+      });
 
   Future<String> start(int? number) async {
     final random = Random.secure();
@@ -130,9 +128,7 @@ class DeviceAccess {
       try {
         final key = await publicMessagingKey(received.seed);
         if (key != response['key']) {
-          throw const DeviceError(
-            'Не удалось проверить ключ. Повторите привязку.',
-          );
+          throw DeviceError(strings.couldNotVerifyTheKeyLinkTheDevice);
         }
         data['key'] = key;
         data['wrapped'] = await prepareLinkedSeed(credential, received.seed);
@@ -145,7 +141,7 @@ class DeviceAccess {
       }
     } else {
       if (number != request['number']) {
-        throw const DeviceError('Номер не совпадает с заявкой.');
+        throw DeviceError(strings.theNumberDoesNotMatchTheRequest);
       }
       final seed = await accountSeed(credential);
       try {
@@ -163,7 +159,7 @@ class DeviceAccess {
     final names = <int?, String>{};
     await withInstallationLock(() async {
       if (await prefs.getString(setupKey) != state) {
-        throw const DeviceError('Настройка уже завершена в другой вкладке.');
+        throw DeviceError(strings.setupIsAlreadyCompleteInAnotherTab);
       }
       await post('finish', data['id'], {'key': data['key']});
       if (data['wrapped'] case final String box) {

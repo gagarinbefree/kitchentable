@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'offline.dart';
 import 'firebase_transport.dart';
@@ -11,14 +12,25 @@ import 'room_transport.dart';
 const ringWindow = Duration(seconds: 45);
 
 class CallEntry implements ChatEntry {
-  const CallEntry(this.time, this.outgoing, this.result, {this.voice = false});
+  const CallEntry(this.time, this.outgoing, this._result, {this.voice = false});
   final bool voice;
   @override
   final DateTime time;
   final bool outgoing;
-  final String result;
+  final String _result;
+  // Older caches contain the localized status, or a numeric call duration.
+  String get result {
+    for (final labels in [russianStrings, englishStrings]) {
+      if (_result == labels.noAnswer) return strings.noAnswer;
+      if (_result == labels.missed) return strings.missed;
+      if (_result == labels.declined) return strings.declined;
+      if (_result == labels.answered) return strings.answered;
+    }
+    return _result;
+  }
+
   String get label =>
-      '${outgoing ? 'Исходящий' : 'Входящий'} ${voice ? 'голосовой звонок' : 'звонок'} · $result';
+      '${outgoing ? strings.outgoing : strings.incoming} ${voice ? strings.voiceCall : strings.call} · $result';
 
   static CallEntry? fromData(
     Map<String, dynamic> data,
@@ -36,7 +48,7 @@ class CallEntry implements ChatEntry {
       return CallEntry(
         deadline,
         outgoing,
-        outgoing ? 'Без ответа' : 'Пропущен',
+        outgoing ? strings.noAnswer : strings.missed,
         voice: data['voice'] == true,
       );
     }
@@ -49,11 +61,11 @@ class CallEntry implements ChatEntry {
       result =
           '${elapsed.inMinutes}:${(elapsed.inSeconds % 60).toString().padLeft(2, '0')}';
     } else if (data['declined'] == true) {
-      result = 'Отклонён';
+      result = strings.declined;
     } else if (data['acceptedAt'] != null) {
-      result = 'Принят';
+      result = strings.answered;
     } else {
-      result = outgoing ? 'Без ответа' : 'Пропущен';
+      result = outgoing ? strings.noAnswer : strings.missed;
     }
     return CallEntry(
       ended.toDate().toLocal(),

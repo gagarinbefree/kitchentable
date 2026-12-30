@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'avatars.dart';
 import 'camera_photo.dart';
 import 'photo_validation.dart';
@@ -50,7 +51,7 @@ Uint8List _jpeg(Uint8List rgba) {
     );
     if (bytes.length <= 65536) return bytes;
   }
-  throw const FormatException('Не удалось сжать фото.');
+  throw FormatException(strings.couldNotCompressThePhoto);
 }
 
 Future<Uint8List> _render(ui.Image photo, Rect source) async {
@@ -126,15 +127,17 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
           context,
           MaterialPageRoute(
             fullscreenDialog: true,
-            builder: (_) =>
-                CameraPhotoPage(camera: StillCamera(), confirmLabel: 'Выбрать'),
+            builder: (_) => CameraPhotoPage(
+              camera: StillCamera(),
+              confirmLabel: strings.choose,
+            ),
           ),
         );
       } else {
         final file = await openFile(
-          acceptedTypeGroups: const [
+          acceptedTypeGroups: [
             XTypeGroup(
-              label: 'Фото',
+              label: strings.photo,
               extensions: ['jpg', 'jpeg', 'png', 'webp'],
               mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
             ),
@@ -142,7 +145,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
         );
         if (file == null || !mounted) return;
         if (await file.length() > maxPhotoSize) {
-          throw const FormatException('Выберите фото до 10 МБ.');
+          throw FormatException(strings.chooseAPhotoUpTo10Mb);
         }
         bytes = await file.readAsBytes();
       }
@@ -170,7 +173,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
       }
     } catch (e) {
       if (mounted) {
-        error = e is FormatException ? e.message : 'Не удалось открыть фото.';
+        error = e is FormatException ? e.message : strings.couldNotOpenThePhoto;
       }
     } finally {
       if (mounted) setState(() => busy = false);
@@ -182,18 +185,16 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Удалить фото?'),
-          content: const Text(
-            'На всех устройствах снова появится стандартный значок.',
-          ),
+          title: Text(strings.removePhoto),
+          content: Text(strings.theDefaultIconWillAppearOnAllDevices),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Отмена'),
+              child: Text(strings.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Удалить'),
+              child: Text(strings.labelDelete),
             ),
           ],
         ),
@@ -212,9 +213,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
       } else {
         final api = ref.read(avatarApiProvider);
         if (api == null) {
-          throw const FormatException(
-            'Для изменения фото подключитесь к интернету.',
-          );
+          throw FormatException(strings.connectToTheInternetToChangeYourPhoto);
         }
         await api.change(widget.id, bytes);
       }
@@ -227,7 +226,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
           busy = false;
           error = e is FormatException
               ? e.message
-              : 'Не удалось сохранить фото. Проверьте подключение.';
+              : strings.couldNotSaveThePhotoCheckYourConnection;
         });
       }
     }
@@ -276,7 +275,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
     final existing = ref.watch(avatarProvider(widget.id)).value;
     final view = crop;
     return Scaffold(
-      appBar: AppBar(title: const Text('Изменить фото')),
+      appBar: AppBar(title: Text(context.strings.changePhoto)),
       body: SafeArea(
         child: LayoutBuilder(
           builder: (context, box) {
@@ -314,14 +313,14 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
                         const SizedBox(height: 12),
                         if (view != null) ...[
                           Text(
-                            'Переместите фото внутри круга',
+                            context.strings.moveThePhotoInsideTheCircle,
                             textAlign: TextAlign.center,
                             style: theme.textTheme.bodyMedium,
                           ),
                           Row(
                             children: [
                               IconButton(
-                                tooltip: 'Уменьшить',
+                                tooltip: context.strings.zoomOut,
                                 onPressed: view.scale <= 1
                                     ? null
                                     : () => setState(
@@ -339,7 +338,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Увеличить',
+                                tooltip: context.strings.zoomIn,
                                 onPressed: view.scale >= 6
                                     ? null
                                     : () => setState(
@@ -365,12 +364,12 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
                             OutlinedButton.icon(
                               onPressed: () => choose(false),
                               icon: const Icon(Icons.photo_library_outlined),
-                              label: const Text('Выбрать фото'),
+                              label: Text(context.strings.choosePhoto),
                             ),
                             OutlinedButton.icon(
                               onPressed: () => choose(true),
                               icon: const Icon(Icons.photo_camera_outlined),
-                              label: const Text('Сделать снимок'),
+                              label: Text(context.strings.takePhoto),
                             ),
                           ],
                         ),
@@ -380,7 +379,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
                           child: FilledButton.icon(
                             onPressed: view == null || busy ? null : save,
                             icon: const Icon(Icons.check),
-                            label: const Text('Сохранить'),
+                            label: Text(context.strings.save),
                           ),
                         ),
                         if (existing != null)
@@ -390,7 +389,7 @@ class _AvatarEditorState extends ConsumerState<AvatarEditor> {
                             ),
                             onPressed: () => save(remove: true),
                             icon: const Icon(Icons.delete_outline),
-                            label: const Text('Удалить фото'),
+                            label: Text(context.strings.removePhotoDetail),
                           ),
                       ],
                     ),

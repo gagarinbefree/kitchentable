@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'photo_validation.dart';
 import 'camera_io.dart' if (dart.library.js_interop) 'camera_web.dart';
 
@@ -11,12 +12,8 @@ export 'camera_io.dart'
     show StillCamera;
 
 class CameraPhotoPage extends StatefulWidget {
-  const CameraPhotoPage({
-    required this.camera,
-    this.confirmLabel = 'Отправить',
-    super.key,
-  });
-  final String confirmLabel;
+  const CameraPhotoPage({required this.camera, this.confirmLabel, super.key});
+  final String? confirmLabel;
   final StillCamera camera;
 
   @override
@@ -70,7 +67,7 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
           setState(
             () => _error = e is FormatException
                 ? e.message
-                : 'Не удалось открыть камеру. Проверьте доступ к камере.',
+                : strings.couldNotOpenTheCameraCheckCameraPermissions,
           );
         }
       }
@@ -89,9 +86,7 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
         validatePhoto(bytes);
         _shot = bytes;
       } catch (e) {
-        _error = e is FormatException
-            ? e.message
-            : 'Не удалось сделать снимок.';
+        _error = e is FormatException ? e.message : strings.couldNotTakeAPhoto;
       } finally {
         await _release();
         if (mounted) setState(() => _taking = false);
@@ -130,11 +125,13 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          tooltip: 'Отмена',
+          tooltip: context.strings.cancel,
           onPressed: () => Navigator.pop(context),
           icon: const Icon(Icons.close),
         ),
-        title: Text(photo == null ? 'Камера' : 'Фото'),
+        title: Text(
+          photo == null ? context.strings.camera : context.strings.photo,
+        ),
       ),
       body: SafeArea(
         child: Column(
@@ -163,7 +160,7 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
                       children: [
                         Center(
                           child: IconButton.filled(
-                            tooltip: 'Снять',
+                            tooltip: context.strings.capture,
                             iconSize: 44,
                             icon: const Icon(Icons.camera_alt_outlined),
                             onPressed: _take,
@@ -173,7 +170,7 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
                           Positioned(
                             right: 16,
                             child: IconButton(
-                              tooltip: 'Сменить камеру',
+                              tooltip: context.strings.changeCamera,
                               icon: const Icon(Icons.cameraswitch_outlined),
                               onPressed: () {
                                 _front = !_front;
@@ -190,16 +187,18 @@ class _CameraPhotoPageState extends State<CameraPhotoPage>
                         if (_error != null)
                           TextButton(
                             onPressed: _open,
-                            child: const Text('Повторить'),
+                            child: Text(context.strings.labelRetry),
                           ),
                         if (photo != null && !_taking) ...[
                           TextButton(
                             onPressed: _open,
-                            child: const Text('Переснять'),
+                            child: Text(context.strings.retake),
                           ),
                           FilledButton(
                             onPressed: () => Navigator.pop(context, photo),
-                            child: Text(widget.confirmLabel),
+                            child: Text(
+                              widget.confirmLabel ?? context.strings.send,
+                            ),
                           ),
                         ],
                       ],

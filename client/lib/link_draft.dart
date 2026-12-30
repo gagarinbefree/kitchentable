@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'link_cover.dart';
 import 'link_service.dart';
 import 'links.dart';
@@ -153,7 +154,7 @@ class LinkDraft extends TextEditingController {
       await (_pending ??= _load(url!, revision));
     }
     if (revision != _revision || original != text.trim()) {
-      throw const FormatException('Текст изменился');
+      throw FormatException(strings.theTextHasChanged);
     }
     return content;
   }
@@ -165,7 +166,7 @@ class LinkDraft extends TextEditingController {
     String? replyTo,
   }) async {
     final owner = ref.read(directChatProvider).number;
-    if (owner == null) throw const FormatException('Нет номера абонента');
+    if (owner == null) throw FormatException(strings.missingContactNumber);
     await ref
         .read(outboxProvider(owner).notifier)
         .enqueue(
@@ -260,7 +261,9 @@ class DraftPreview extends StatelessWidget {
                       ),
                       Text(
                         data.title.isEmpty
-                            ? (draft.loading ? 'Загрузка…' : 'Ссылка')
+                            ? (draft.loading
+                                  ? context.strings.loading
+                                  : context.strings.labelLinkDetail)
                             : data.title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -272,7 +275,7 @@ class DraftPreview extends StatelessWidget {
                             mainAxisSize: MainAxisSize.min,
                             children: [
                               IconButton(
-                                tooltip: 'Предыдущая обложка',
+                                tooltip: context.strings.previousCover,
                                 onPressed: canPick
                                     ? () => draft.moveCover(-1)
                                     : null,
@@ -283,7 +286,7 @@ class DraftPreview extends StatelessWidget {
                                 style: Theme.of(context).textTheme.labelMedium,
                               ),
                               IconButton(
-                                tooltip: 'Следующая обложка',
+                                tooltip: context.strings.nextCover,
                                 onPressed: canPick
                                     ? () => draft.moveCover(1)
                                     : null,
@@ -296,7 +299,7 @@ class DraftPreview extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  tooltip: 'Выбрать обложку с устройства',
+                  tooltip: context.strings.chooseCoverFromDevice,
                   onPressed: sending || draft.picking
                       ? null
                       : () async {
@@ -309,7 +312,7 @@ class DraftPreview extends StatelessWidget {
                                 content: Text(
                                   error is FormatException
                                       ? error.message
-                                      : 'Не удалось открыть фото.',
+                                      : context.strings.couldNotOpenThePhoto,
                                 ),
                               ),
                             );
@@ -323,7 +326,7 @@ class DraftPreview extends StatelessWidget {
                       : const Icon(Icons.add_photo_alternate_outlined),
                 ),
                 IconButton(
-                  tooltip: 'Убрать предпросмотр',
+                  tooltip: context.strings.removePreview,
                   onPressed: sending ? null : draft.dismiss,
                   icon: const Icon(Icons.close),
                 ),

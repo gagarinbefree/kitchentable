@@ -1,3 +1,6 @@
+import 'localization.dart';
+import 'language_picker.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -70,7 +73,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
           await ref.read(themePreferencesProvider).getString(setupKey) ?? '';
       error = e is DeviceError
           ? e.message
-          : 'Не удалось завершить действие. Проверьте соединение и повторите.';
+          : strings.couldNotCompleteTheActionCheckYourConnection;
     } finally {
       if (mounted) {
         setState(() {
@@ -84,7 +87,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
     final number = int.tryParse(input.text.trim());
     if (recovery &&
         (number == null || number <= 0 || number > 9007199254740991)) {
-      error = 'Введите номер абонента.';
+      error = strings.enterAContactNumber;
       return;
     }
     state = await api.start(recovery ? number : null);
@@ -109,7 +112,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
     if (staged == null ||
         staged.isEmpty ||
         jsonDecode(staged)['id'] != request['id']) {
-      throw const DeviceError('Откройте приложение заново.');
+      throw DeviceError(strings.reopenTheApp);
     }
     await api.update(staged, null);
     ready = true;
@@ -145,10 +148,10 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
         qr = null;
         approved = null;
         error = result['state'] == 'rejected'
-            ? 'Администратор отклонил восстановление.'
-            : 'Срок заявки истёк. Попробуйте снова.';
+            ? strings.theAdministratorDeclinedTheRecoveryRequest
+            : strings.theRequestExpiredTryAgain;
       default:
-        throw const DeviceError('Откройте приложение заново.');
+        throw DeviceError(strings.reopenTheApp);
     }
   }
 
@@ -162,14 +165,23 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
       appBar: AppBar(
         title: const Text('KitchenTable'),
         actions: [
+          IconButton(
+            tooltip: context.strings.appLanguage,
+            icon: const Icon(Icons.language),
+            onPressed: () => chooseLanguage(context, ref),
+          ),
           if (isWindowsDesktop && !pending)
             IconButton(
-              tooltip: 'Обновления',
+              tooltip: context.strings.updates,
               icon: const Icon(Icons.system_update),
-              onPressed: busy ? null : () => Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const UpdatePage()),
-              ),
+              onPressed: busy
+                  ? null
+                  : () => Navigator.push(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const UpdatePage(),
+                      ),
+                    ),
             ),
         ],
       ),
@@ -185,19 +197,21 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                 children: [
                   if (!pending && !recovery) ...[
                     Text(
-                      'Вход',
+                      context.strings.signIn,
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
                     FilledButton.icon(
                       onPressed: busy ? null : () => run(start),
                       icon: const Icon(Icons.qr_code),
-                      label: const Text('Войти по QR-коду'),
+                      label: Text(context.strings.signInWithQrCode),
                     ),
                     if (isWindowsDesktop)
-                      const Padding(
+                      Padding(
                         padding: EdgeInsets.only(top: 16),
                         child: Text(
-                          'Откройте KitchenTable на телефоне. В настройках выберите "Подключить устройство" и отсканируйте код с экрана компьютера.',
+                          context
+                              .strings
+                              .openKitchentableOnYourPhoneInSettingsChoose,
                         ),
                       ),
                     if (!isWindowsDesktop)
@@ -208,7 +222,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                                 recovery = true;
                                 error = null;
                               }),
-                        child: const Text('Восстановить номер'),
+                        child: Text(context.strings.recoverNumber),
                       ),
                     if (!isWindowsDesktop)
                       TextButton(
@@ -218,23 +232,21 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                                 await api.create();
                                 ready = true;
                               }),
-                        child: const Text('Получить новый номер'),
+                        child: Text(context.strings.getANewNumber),
                       ),
                   ] else if (!pending) ...[
-                    const Text('Восстановление номера'),
+                    Text(context.strings.numberRecovery),
                     TextField(
                       controller: input,
                       keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Номер абонента',
+                      decoration: InputDecoration(
+                        labelText: context.strings.contactNumber,
                       ),
                     ),
-                    const Text(
-                      'После одобрения администратором прежние устройства потеряют доступ. Контакты и группы сохранятся. Будет создан новый ключ. Старые зашифрованные сообщения будут недоступны.',
-                    ),
+                    Text(context.strings.recoverWarning),
                     FilledButton(
                       onPressed: busy ? null : () => run(start),
-                      child: const Text('Запросить восстановление'),
+                      child: Text(context.strings.requestRecovery),
                     ),
                     TextButton(
                       onPressed: busy
@@ -243,11 +255,15 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                               recovery = false;
                               error = null;
                             }),
-                      child: const Text('Назад'),
+                      child: Text(context.strings.labelBack),
                     ),
                   ] else ...[
                     if (approved != null) ...[
-                      Text('Войти под номером ${approved!["number"]}?'),
+                      Text(
+                        context.strings.signInAs(
+                          (approved!["number"]).toString(),
+                        ),
+                      ),
                       FilledButton(
                         onPressed: busy
                             ? null
@@ -255,32 +271,35 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                                 () async =>
                                     enter(await api.finish(state, approved!)),
                               ),
-                        child: const Text('Войти'),
+                        child: Text(context.strings.signInDetail),
                       ),
                     ] else if (number != null) ...[
-                      Text('Восстановление номера $number'),
-                      const Text(
-                        'Ожидайте подтверждения администратором. Заявка действует 10 минут.',
+                      Text(context.strings.recoverNumberTitle(number)),
+                      Text(
+                        context
+                            .strings
+                            .waitingForAdministratorApprovalTheRequestIsValid,
                       ),
                     ] else if (qr != null) ...[
-                      const Text(
-                        'На своём действующем устройстве откройте настройки, выберите "Подключить устройство" и отсканируйте этот QR-код. Никому его не отправляйте.',
+                      Text(
+                        context
+                            .strings
+                            .onYourCurrentDeviceOpenSettingsChooseLink,
                       ),
                       Center(
                         child: QrImageView(
                           data: qr!,
                           size: 240,
                           backgroundColor: Colors.white,
-                          semanticsLabel: 'QR-код для входа',
+                          semanticsLabel: context.strings.signInQrCode,
                         ),
                       ),
                     ],
                     Text(
-                      'Заявка ${id!.substring(0, 8)}',
+                      context.strings.requestLabel(id!.substring(0, 8)),
                       textAlign: TextAlign.center,
                     ),
-                    if (error == null && approved == null)
-                      const ActivityBar(),
+                    if (error == null && approved == null) const ActivityBar(),
                     if (error != null)
                       OutlinedButton(
                         onPressed: busy
@@ -290,7 +309,7 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                                     ? check
                                     : prepare,
                               ),
-                        child: const Text('Повторить'),
+                        child: Text(context.strings.labelRetry),
                       ),
                     TextButton(
                       onPressed: busy
@@ -302,17 +321,17 @@ class _DeviceSetupState extends ConsumerState<DeviceSetup> {
                               qr = null;
                               recovery = false;
                             }),
-                      child: const Text('Отмена'),
+                      child: Text(context.strings.cancel),
                     ),
                   ],
                   if (isWindowsDesktop &&
                       busy &&
                       qr == null &&
                       approved == null)
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        'Готовим QR-код. При первом запуске проверка может занять до полутора минут.',
+                        context.strings.preparingYourQrCodeTheFirstCheckMay,
                       ),
                     ),
                   if (busy && !pending) const ActivityBar(),
@@ -346,7 +365,7 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
     if (busy) return;
     final ticket = DeviceTicket.parse(value);
     if (ticket == null) {
-      setState(() => error = 'Нужен QR-код для входа на новом устройстве.');
+      setState(() => error = strings.useTheSignInQrCodeFromYour);
       return;
     }
     setState(() {
@@ -356,18 +375,16 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Подключить устройство?'),
-        content: Text(
-          'Сверьте заявку ${ticket.id.substring(0, 8)} на своём новом устройстве. Оно получит доступ к вашему номеру, группам и переписке. Не подтверждайте чужой QR-код.',
-        ),
+        title: Text(strings.linkDevice),
+        content: Text(strings.checkLinkRequest(ticket.id.substring(0, 8))),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Отмена'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Подключить'),
+            child: Text(strings.labelLink),
           ),
         ],
       ),
@@ -381,7 +398,7 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
       await _access(ref).link(ticket, ref.read(profileNamesProvider));
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Завершите вход на новом устройстве.')),
+        SnackBar(content: Text(strings.finishSigningInOnTheNewDevice)),
       );
       Navigator.pop(context);
     } catch (e) {
@@ -390,7 +407,7 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
           busy = false;
           error = e is DeviceError
               ? e.message
-              : 'Не удалось передать ключ. Проверьте подключение.';
+              : strings.couldNotTransferTheKeyCheckYourConnection;
         });
       }
     }
@@ -398,14 +415,12 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Подключить устройство')),
+    appBar: AppBar(title: Text(context.strings.linkDeviceDetail)),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Text(
-            'Выберите "Войти по QR-коду" на новом устройстве и наведите камеру на его экран.',
-          ),
+          Text(context.strings.chooseSignInWithQrCodeOnThe),
           const SizedBox(height: 16),
           if (busy)
             const ActivityBar()
@@ -420,8 +435,8 @@ class _DeviceScannerState extends ConsumerState<DeviceScanner> {
                     scan(capture.barcodes.first.rawValue);
                   }
                 },
-                errorBuilder: (_, _) => const Center(
-                  child: Text('Разрешите доступ к камере в настройках.'),
+                errorBuilder: (_, _) => Center(
+                  child: Text(context.strings.allowCameraAccessInSettings),
                 ),
               ),
             ),

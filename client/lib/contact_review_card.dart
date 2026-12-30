@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'room_transport.dart';
 
 class ContactReviewCard extends StatefulWidget {
@@ -69,7 +70,11 @@ class _ContactReviewCardState extends State<ContactReviewCard> {
   String _countdown() {
     final left = _remaining;
     String two(int value) => (value % 60).toString().padLeft(2, '0');
-    return 'Осталось ${left.inHours}:${two(left.inMinutes)}:${two(left.inSeconds)}';
+    return strings.timeLeft(
+      left.inHours,
+      two(left.inMinutes),
+      two(left.inSeconds),
+    );
   }
 
   @override
@@ -93,21 +98,21 @@ class _ContactReviewCardState extends State<ContactReviewCard> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Заявка на добавление абонента',
+                    context.strings.contactRequest,
                     style: theme.textTheme.titleSmall,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 8),
-            Text('${review.requester} хочет добавить\n${review.target}'),
+            Text(context.strings.contactPair(review.requester, review.target)),
             const SizedBox(height: 8),
             Text(
               switch (status) {
-                'approved' => 'Добавление подтверждено',
-                'rejected' => 'Добавление отклонено',
+                'approved' => context.strings.contactRequestApproved,
+                'rejected' => context.strings.contactRequestDeclined,
                 'pending' => _countdown(),
-                _ => 'Время подтверждения истекло',
+                _ => context.strings.requestExpired,
               },
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: status == 'rejected' ? colors.error : colors.primary,
@@ -116,7 +121,7 @@ class _ContactReviewCardState extends State<ContactReviewCard> {
             if (status == 'pending') ...[
               if (_failed)
                 Text(
-                  'Не удалось отправить решение. Повторите попытку.',
+                  context.strings.couldNotSubmitYourDecisionTryAgain,
                   style: TextStyle(color: colors.error),
                 ),
               const SizedBox(height: 8),
@@ -127,7 +132,7 @@ class _ContactReviewCardState extends State<ContactReviewCard> {
                   FilledButton.icon(
                     onPressed: _sending ? null : () => _decide(true),
                     icon: const Icon(Icons.check),
-                    label: const Text('Подтвердить'),
+                    label: Text(context.strings.approve),
                   ),
                   OutlinedButton.icon(
                     onPressed: _sending ? null : () => _decide(false),
@@ -135,7 +140,7 @@ class _ContactReviewCardState extends State<ContactReviewCard> {
                       foregroundColor: colors.error,
                     ),
                     icon: const Icon(Icons.close),
-                    label: const Text('Отклонить'),
+                    label: Text(context.strings.decline),
                   ),
                 ],
               ),

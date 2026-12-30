@@ -1,0 +1,913 @@
+{
+  "@@locale": "ru",
+  "background": "Фон",
+  "outgoingMessages": "Свои сообщения",
+  "incomingMessages": "Входящие сообщения",
+  "buttons": "Кнопки",
+  "unread": "Непрочитанные",
+  "dateLabels": "Плашки дат",
+  "myTheme": "Моя",
+  "waitingForAdministratorApproval": "Ожидайте подтверждения администратора",
+  "requestsAreValidFor24Hours": "Заявка действует 24 часа.",
+  "theContactRequestCouldNotBeApprovedPlease": "Не удалось подтвердить добавление абонента. Обратитесь к администратору.",
+  "adminAddress": "Адрес администратора: gagarinbefree@gmail.com",
+  "theRequestExpiredPleaseSendItAgain": "Время подтверждения истекло. Отправьте заявку заново.",
+  "couldNotLoadThePhoto": "Не удалось загрузить фото",
+  "youReachedTheHourlyPhotoChangeLimitTry": "Лимит изменений фото за час исчерпан. Попробуйте позже.",
+  "youDoNotHavePermissionToChangeThis": "Нет прав на изменение фото.",
+  "couldNotSaveThePhoto": "Не удалось сохранить фото.",
+  "couldNotCompressThePhoto": "Не удалось сжать фото.",
+  "choose": "Выбрать",
+  "photo": "Фото",
+  "chooseAPhotoUpTo10Mb": "Выберите фото до 10 МБ.",
+  "couldNotOpenThePhoto": "Не удалось открыть фото.",
+  "removePhoto": "Удалить фото?",
+  "theDefaultIconWillAppearOnAllDevices": "На всех устройствах снова появится стандартный значок.",
+  "cancel": "Отмена",
+  "labelDelete": "Удалить",
+  "connectToTheInternetToChangeYourPhoto": "Для изменения фото подключитесь к интернету.",
+  "couldNotSaveThePhotoCheckYourConnection": "Не удалось сохранить фото. Проверьте подключение.",
+  "changePhoto": "Изменить фото",
+  "moveThePhotoInsideTheCircle": "Переместите фото внутри круга",
+  "zoomOut": "Уменьшить",
+  "zoomIn": "Увеличить",
+  "choosePhoto": "Выбрать фото",
+  "takePhoto": "Сделать снимок",
+  "save": "Сохранить",
+  "removePhotoDetail": "Удалить фото",
+  "outgoing": "Исходящий",
+  "incoming": "Входящий",
+  "voiceCall": "голосовой звонок",
+  "call": "звонок",
+  "noAnswer": "Без ответа",
+  "missed": "Пропущен",
+  "declined": "Отклонён",
+  "answered": "Принят",
+  "cameraNotFound": "Камера не найдена",
+  "theCameraIsNotReadyYetTryAgain": "Камера ещё не готова. Повторите снимок.",
+  "thisPhotoExceeds10MbTakeAnotherPhoto": "Снимок больше 10 МБ. Переснимите фото.",
+  "thisVideoExceeds10MbRecordAShorter": "Видео больше 10 МБ. Запишите короче.",
+  "send": "Отправить",
+  "couldNotOpenTheCameraCheckCameraPermissions": "Не удалось открыть камеру. Проверьте доступ к камере.",
+  "couldNotTakeAPhoto": "Не удалось сделать снимок.",
+  "camera": "Камера",
+  "capture": "Снять",
+  "changeCamera": "Сменить камеру",
+  "labelRetry": "Повторить",
+  "retake": "Переснять",
+  "allowCameraAndMicrophoneAccessInSiteSettings": "Разрешите доступ к камере и микрофону в настройках сайта.",
+  "allowCameraAccessInSiteSettings": "Разрешите доступ к камере в настройках сайта.",
+  "cameraOrMicrophoneNotFound": "Камера или микрофон не найдены.",
+  "cameraNotFoundDetail": "Камера не найдена.",
+  "cameraUnavailableCloseOtherAppsUsingTheCamera": "Камера недоступна. Закройте другие приложения с камерой и повторите попытку.",
+  "noFrameCapturedTryAgain": "Нет кадра. Повторите снимок.",
+  "couldNotSaveAPhotoUnder10Mb": "Не удалось сохранить снимок до 10 МБ.",
+  "theCameraIsOff": "Камера отключена.",
+  "recordingInterrupted": "Запись прервана",
+  "chooseANonEmptyFileUpTo20": "Выберите непустой файл до 20 МБ",
+  "renameTheFileAndTryAgain": "Измените имя файла и попробуйте снова",
+  "bytes": "{v0} Б",
+  "@bytes": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "mb": "МБ",
+  "kb": "КБ",
+  "today": "Сегодня",
+  "yesterday": "Вчера",
+  "january": "января",
+  "february": "февраля",
+  "march": "марта",
+  "april": "апреля",
+  "may": "мая",
+  "june": "июня",
+  "july": "июля",
+  "august": "августа",
+  "september": "сентября",
+  "october": "октября",
+  "november": "ноября",
+  "december": "декабря",
+  "couldNotGetAnInvitationCheckYourConnection": "Не удалось получить приглашение. Проверьте соединение.",
+  "thisIsNotAKitchentableInvitation": "Это не приглашение KitchenTable.",
+  "screenClosed": "Экран закрыт",
+  "couldNotSendTheRequestCheckYourConnection": "Не удалось отправить заявку. Проверьте соединение.",
+  "addContact": "Добавить абонента",
+  "contactNumberLabel": "Абонент {v0}",
+  "@contactNumberLabel": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "showMyQrCode": "Показать мой QR",
+  "addByNumber": "Добавить по номеру",
+  "allowCameraAccessInAppSettingsToScan": "Для сканирования разрешите доступ к камере в настройках приложения.",
+  "myQrCode": "Мой QR-код",
+  "yourNameIsTooLongForAQr": "Имя слишком длинное для QR-кода. Сократите его в профиле.",
+  "thisQrCodeHasExpired": "Срок действия QR-кода истёк.",
+  "showThisCodeToYourContactItIs": "Покажите код собеседнику. Он действует 5 минут.",
+  "scanQrCode": "Сканировать QR",
+  "qrForOlderVersions": "QR для старой версии",
+  "qrWithName": "QR с именем",
+  "refreshMyQrCode": "Обновить мой QR",
+  "contactNumber": "Номер абонента",
+  "checkTheContactNumber": "Проверьте номер абонента",
+  "thisIsYourNumber": "Это ваш номер",
+  "alreadyInYourContacts": "Абонент уже в списке",
+  "onceTheAdministratorApprovesEachOfYouWill": "После подтверждения администратором вы появитесь друг у друга в контактах с именами из профилей.",
+  "sendRequest": "Отправить заявку",
+  "timeLeft": "Осталось {v0}:{v1}:{v2}",
+  "@timeLeft": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      },
+      "v1": {
+        "type": "Object"
+      },
+      "v2": {
+        "type": "Object"
+      }
+    }
+  },
+  "contactRequest": "Заявка на добавление абонента",
+  "contactPair": "{v0} хочет добавить\n{v1}",
+  "@contactPair": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      },
+      "v1": {
+        "type": "Object"
+      }
+    }
+  },
+  "contactRequestApproved": "Добавление подтверждено",
+  "contactRequestDeclined": "Добавление отклонено",
+  "requestExpired": "Время подтверждения истекло",
+  "couldNotSubmitYourDecisionTryAgain": "Не удалось отправить решение. Повторите попытку.",
+  "approve": "Подтвердить",
+  "decline": "Отклонить",
+  "cameraUnavailableChooseAnImageWithAQr": "Камера недоступна. Выберите изображение с QR-кодом.",
+  "noQrCodeFoundInTheImage": "На изображении не найден QR-код.",
+  "couldNotReadTheImage": "Не удалось прочитать изображение.",
+  "chooseAQrCodeImage": "Выбрать изображение с QR-кодом",
+  "theRequestIsClosedOrHasExpired": "Заявка закрыта или срок истёк.",
+  "deviceDetailsHaveChangedReopenTheApp": "Данные устройства изменились. Откройте приложение заново.",
+  "tooManyAttemptsTryAgainLater": "Слишком много попыток. Попробуйте позже.",
+  "couldNotConnectTryAgain": "Не удалось подключиться. Повторите попытку.",
+  "checkTheDeviceKey": "Проверьте ключ устройства.",
+  "setupChangedInAnotherTabReopenTheApp": "Настройка изменилась в другой вкладке. Откройте приложение заново.",
+  "couldNotVerifyTheKeyLinkTheDevice": "Не удалось проверить ключ. Повторите привязку.",
+  "theNumberDoesNotMatchTheRequest": "Номер не совпадает с заявкой.",
+  "setupIsAlreadyCompleteInAnotherTab": "Настройка уже завершена в другой вкладке.",
+  "couldNotCompleteTheActionCheckYourConnection": "Не удалось завершить действие. Проверьте соединение и повторите.",
+  "enterAContactNumber": "Введите номер абонента.",
+  "reopenTheApp": "Откройте приложение заново.",
+  "theAdministratorDeclinedTheRecoveryRequest": "Администратор отклонил восстановление.",
+  "theRequestExpiredTryAgain": "Срок заявки истёк. Попробуйте снова.",
+  "updates": "Обновления",
+  "signIn": "Вход",
+  "signInWithQrCode": "Войти по QR-коду",
+  "openKitchentableOnYourPhoneInSettingsChoose": "Откройте KitchenTable на телефоне. В настройках выберите \"Подключить устройство\" и отсканируйте код с экрана компьютера.",
+  "recoverNumber": "Восстановить номер",
+  "getANewNumber": "Получить новый номер",
+  "numberRecovery": "Восстановление номера",
+  "recoverWarning": "После одобрения администратором прежние устройства потеряют доступ. Контакты и группы сохранятся. Будет создан новый ключ. Старые зашифрованные сообщения будут недоступны.",
+  "requestRecovery": "Запросить восстановление",
+  "labelBack": "Назад",
+  "signInAs": "Войти под номером {v0}?",
+  "@signInAs": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "signInDetail": "Войти",
+  "recoverNumberTitle": "Восстановление номера {v0}",
+  "@recoverNumberTitle": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "waitingForAdministratorApprovalTheRequestIsValid": "Ожидайте подтверждения администратором. Заявка действует 10 минут.",
+  "onYourCurrentDeviceOpenSettingsChooseLink": "На своём действующем устройстве откройте настройки, выберите \"Подключить устройство\" и отсканируйте этот QR-код. Никому его не отправляйте.",
+  "signInQrCode": "QR-код для входа",
+  "requestLabel": "Заявка {v0}",
+  "@requestLabel": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "preparingYourQrCodeTheFirstCheckMay": "Готовим QR-код. При первом запуске проверка может занять до полутора минут.",
+  "useTheSignInQrCodeFromYour": "Нужен QR-код для входа на новом устройстве.",
+  "linkDevice": "Подключить устройство?",
+  "checkLinkRequest": "Сверьте заявку {v0} на своём новом устройстве. Оно получит доступ к вашему номеру, группам и переписке. Не подтверждайте чужой QR-код.",
+  "@checkLinkRequest": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "labelLink": "Подключить",
+  "finishSigningInOnTheNewDevice": "Завершите вход на новом устройстве.",
+  "couldNotTransferTheKeyCheckYourConnection": "Не удалось передать ключ. Проверьте подключение.",
+  "linkDeviceDetail": "Подключить устройство",
+  "chooseSignInWithQrCodeOnThe": "Выберите \"Войти по QR-коду\" на новом устройстве и наведите камеру на его экран.",
+  "allowCameraAccessInSettings": "Разрешите доступ к камере в настройках.",
+  "couldNotOpenTheFile": "Не удалось открыть файл",
+  "deliveryProgress": "Доставлено {v0} из {v1}",
+  "@deliveryProgress": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      },
+      "v1": {
+        "type": "Object"
+      }
+    }
+  },
+  "storagePeriodExpired": "Срок хранения истёк",
+  "retryWithError": "{v0} · Повторить",
+  "@retryWithError": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "fileUnavailable": "Файл недоступен",
+  "waiting": "Ожидание",
+  "saveFile": "Сохранить файл",
+  "thisLinkIsNotAvailableOnThisDevice": "Ссылка пока недоступна на этом устройстве.",
+  "theMessageHasChangedOrIsUnavailableReopen": "Сообщение изменилось или недоступно. Откройте его заново.",
+  "couldNotEncryptTheEditTryAgainLater": "Не удалось зашифровать правку. Попробуйте позже.",
+  "couldNotSaveChangesTryAgain": "Не удалось сохранить изменения. Попробуйте ещё раз.",
+  "editingMessage": "Редактирование сообщения",
+  "qrCodeExpiredAskForANewOne": "Срок действия QR-кода истёк. Попросите новый код.",
+  "tooManyRequestsTryAgainLater": "Слишком много заявок. Повторите позже.",
+  "alreadyAContactOrAnotherRequestIsPending": "Абонент уже в списке или есть другая заявка.",
+  "thisCodeWasAlreadyUsedOrAnotherRequest": "Этот код уже использован или есть другая заявка.",
+  "couldNotSendTheRequestCheckYourConnectionDetail": "Не удалось отправить заявку. Проверьте соединение и повторите.",
+  "invitationAccepted": "Приглашение принято",
+  "couldNotSendTryAgain": "Не удалось отправить. Попробуйте ещё раз.",
+  "voiceMessage": "Голосовое сообщение",
+  "videoMessage": "Видеокружок",
+  "online": "На связи",
+  "connecting": "Идёт подключение...",
+  "groupVideoCall": "Групповой видеозвонок",
+  "members": "Участники",
+  "groupUnavailable": "Группа недоступна",
+  "retryLoading": "Повторить загрузку",
+  "emptyGroup": "Пока нет сообщений",
+  "earlierMessages": "Ранние сообщения",
+  "onlyTheAdministratorCanPost": "Писать может только администратор",
+  "couldNotCreateTheGroupCheckYourConnection": "Не удалось создать группу. Проверьте связь и выбранные контакты.",
+  "newGroup": "Новая группа",
+  "creating": "Создание…",
+  "create": "Создать",
+  "groupName": "Название группы",
+  "shortenTheGroupName": "Сократите название группы",
+  "addAContactByQrCodeFirst": "Сначала добавьте абонента по QR-коду",
+  "youCanInviteUpTo8ContactsWhen": "При создании можно пригласить до 8 абонентов",
+  "couldNotRespondCheckYourConnectionAndMake": "Не удалось ответить. Проверьте связь и актуальность приглашения.",
+  "couldNotLoadTheGroup": "Не удалось загрузить группу",
+  "loadingGroup": "Загрузка группы…",
+  "membersOf": "Участники группы {v0}",
+  "@membersOf": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "invitedBy": "Приглашает {v0}",
+  "@invitedBy": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "invitingContact": "абонент {v0}",
+  "@invitingContact": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "whenYouJoinYouAndTheGroupMembers": "После вступления вы и участники группы появитесь друг у друга в контактах.",
+  "accept": "Принять",
+  "couldNotUpdateTheGroupCheckYourConnection": "Не удалось изменить группу. Проверьте подключение и права владельца.",
+  "hideGroup": "Скрыть группу?",
+  "labelHide": "Скрыть",
+  "hideGroupInfo": "Вы останетесь в группе. Чат вернётся при новом входящем сообщении. Его также можно вернуть в настройках.",
+  "couldNotHideTheGroupCheckYourConnection": "Не удалось скрыть группу. Проверьте подключение.",
+  "confirmDeleteGroup": "Удалить группу \"{v0}\" и её переписку у всех участников?",
+  "@confirmDeleteGroup": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "inviteContact": "Пригласить абонента",
+  "allYourContactsAreAlreadyMembersOrHave": "Все ваши контакты уже в группе или приглашены.",
+  "manageGroup": "Управление группой",
+  "rename": "Переименовать",
+  "deleteGroup": "Удалить группу",
+  "reloadMembers": "Повторить загрузку участников",
+  "hideFromList": "Скрыть из списка",
+  "administrator": "Администратор",
+  "invitationSent": "Приглашение отправлено",
+  "revokeInvitation": "Отозвать приглашение",
+  "removeMember": "Удалить участника",
+  "confirmRevoke": "Отозвать приглашение для \"{v0}\"?",
+  "@confirmRevoke": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "confirmRemoveMember": "Удалить \"{v0}\" из группы?",
+  "@confirmRemoveMember": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "revoke": "Отозвать",
+  "couldNotRestoreTheChatCheckYourConnection": "Не удалось вернуть чат. Проверьте подключение.",
+  "hiddenChats": "Скрытые чаты",
+  "noHiddenChats": "Нет скрытых чатов",
+  "connectToTheInternetToRestoreThisChat": "Для возврата чата нужно подключение",
+  "group": "Группа",
+  "restoreToList": "Вернуть в список",
+  "couldNotApplyAPendingChangeCheckThe": "Не удалось применить отложенное изменение. Проверьте сообщение.",
+  "theAdministratorBlockedYourAccess": "Доступ заблокирован администратором",
+  "checkAccess": "Проверить доступ",
+  "labelLinkDetail": "Ссылка",
+  "contacts": "Абоненты",
+  "settings": "Настройки",
+  "menu": "Меню",
+  "savedPhotos": "Сохранённые фото",
+  "createGroup": "Создать группу",
+  "myProfile": "Мой профиль",
+  "myNumber": "Мой номер: {v0}",
+  "@myNumber": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "firebaseIsNotConfiguredForThisWindowsBuild": "Для этой сборки Windows не настроено подключение к Firebase.",
+  "theWebAppIsNotConnectedToThe": "Веб-приложение ещё не подключено к серверу",
+  "openWebApp": "Открыть веб-версию",
+  "couldNotLoadGroupsRetry": "Не удалось загрузить группы · Повторить",
+  "unreadMessages": "Непрочитанных сообщений: {v0}",
+  "@unreadMessages": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "administratorProfile": "Профиль администратора",
+  "editContactName": "Редактировать имя абонента {v0}",
+  "@editContactName": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "pinned": "Закреплено",
+  "chatSettings": "Настройки чата",
+  "groupMembers": "Участники группы",
+  "contactProfile": "Профиль абонента",
+  "unpin": "Открепить",
+  "pin": "Закрепить",
+  "noContactsYet": "Пока нет абонентов",
+  "couldNotSaveChatOrder": "Не удалось сохранить порядок чатов",
+  "missingKey": "Нет ключа",
+  "couldNotReadThePhoto": "Не удалось прочитать фото.",
+  "couldNotResizeTheCoverPhoto": "Не удалось уменьшить фото для обложки.",
+  "theTextHasChanged": "Текст изменился",
+  "missingContactNumber": "Нет номера абонента",
+  "loading": "Загрузка…",
+  "previousCover": "Предыдущая обложка",
+  "nextCover": "Следующая обложка",
+  "chooseCoverFromDevice": "Выбрать обложку с устройства",
+  "removePreview": "Убрать предпросмотр",
+  "couldNotOpenTheLink": "Не удалось открыть ссылку",
+  "linkUnavailableOnThisDevice": "Ссылка недоступна на устройстве",
+  "downloadAgain": "Загрузить ещё раз",
+  "loadingLink": "Загрузка ссылки…",
+  "you": "Вы",
+  "voiceCallDetail": "Голосовой звонок",
+  "videoCall": "Видеозвонок",
+  "noMessagesYet": "Сообщений пока нет",
+  "couldNotLoadCallHistory": "Не удалось загрузить историю звонков",
+  "notSent": "Не отправлено",
+  "sending": "Отправляется",
+  "sent": "Отправлено",
+  "delivered": "Доставлено",
+  "labelRead": "Прочитано",
+  "loadingMessage": "Загрузка сообщения…",
+  "messageUnavailable": "Сообщение недоступно",
+  "deleteNote": "Удалить заметку?",
+  "removeFromQueue": "Удалить из очереди?",
+  "deleteForEveryone": "Удалить у всех?",
+  "thisNoteWillBeDeletedFromAllYour": "Заметка исчезнет на всех ваших устройствах.",
+  "thisMessageWillBeRemovedFromTheQueue": "Сообщение исчезнет из очереди на этом устройстве.",
+  "theFileWillBeRemovedFromTheChat": "Файл исчезнет из чата у всех участников.",
+  "theVoiceMessageWillBeDeletedForEveryone": "Голосовое сообщение исчезнет у всех участников чата.",
+  "theVideoMessageWillBeDeletedForEveryone": "Видеокружок исчезнет у всех участников чата.",
+  "theMessageWillBeDeletedForEveryoneIn": "Сообщение исчезнет у всех участников чата.",
+  "thePhotoWillBeRemovedFromTheChat": "Фото исчезнет из чата и сохранённых фото KitchenTable у всех участников.",
+  "cancelSending": "Отменить отправку",
+  "deleteForEveryoneDetail": "Удалить у всех",
+  "couldNotDeleteTheMessageTryAgain": "Не удалось удалить сообщение. Попробуйте ещё раз.",
+  "editedLabel": "{v0} · изменено",
+  "@editedLabel": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "reply": "Ответить",
+  "messageActions": "Действия с сообщением",
+  "edit": "Редактировать",
+  "cancelEditing": "Отменить редактирование",
+  "cancelReply": "Отменить ответ",
+  "message": "Сообщение",
+  "couldNotChangeYourReactionTryAgain": "Не удалось изменить реакцию. Повторите попытку.",
+  "like": "Нравится",
+  "dislike": "Не нравится",
+  "removeLike": "Убрать лайк",
+  "removeDislike": "Убрать дизлайк",
+  "likes": "Лайки",
+  "dislikes": "Дизлайки",
+  "likedBy": "Кто поставил лайк",
+  "dislikedBy": "Кто поставил дизлайк",
+  "chooseAFileUpTo20Mb": "Выберите файл до 20 МБ",
+  "allowFileSavingInAppSettings": "Разрешите сохранение файлов в настройках приложения",
+  "fileSavedToDownloads": "Файл сохранён в Downloads",
+  "photoSavedToGallery": "Фото сохранено в галерею",
+  "downloadStarted": "Загрузка начата",
+  "queueUnavailable": "Очередь недоступна",
+  "noAccessToThisChat": "Нет доступа к чату",
+  "messageAlreadySent": "Сообщение уже отправлено",
+  "sendingUnavailable": "Отправка недоступна",
+  "couldNotSendMessage": "Не удалось отправить сообщение",
+  "fileLimitOf200MbReached": "Лимит файлов 200 МБ",
+  "chooseOneAttachmentType": "Выберите один тип вложения",
+  "couldNotVerifyTheVoiceMessage": "Не удалось проверить голосовое сообщение.",
+  "videoMessageLimit": "Кружочек должен длиться до {v0} секунд",
+  "@videoMessageLimit": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "attachAFileUpTo10Mb": "Прикрепите файл размером до 10 МБ",
+  "localCopyUnavailable": "Локальная копия недоступна",
+  "linkVerificationFailed": "Ошибка проверки ссылки",
+  "invalidFilePart": "Некорректная часть файла",
+  "fileVerificationFailed": "Ошибка проверки файла",
+  "couldNotVerifyTheRecordingLength": "Ошибка проверки длительности записи",
+  "lowServerStorage": "На сервере мало места",
+  "transferInterrupted": "Передача прервана",
+  "chooseAPhotoUpTo10MbDetail": "Выберите фото до 10 МБ",
+  "chooseAJpegPngOrWebpPhoto": "Выберите фото в формате JPEG, PNG или WebP.",
+  "couldNotReadThePhotoDimensions": "Не удалось прочитать размеры фотографии.",
+  "invalidPhotoDimensions": "Некорректные размеры фотографии.",
+  "photoResolutionIsTooHigh": "Слишком большое разрешение фото",
+  "saveToGallery": "Сохранить в галерею",
+  "photoUnavailable": "Фото недоступно",
+  "offlineRecordingNotSent": "Нет подключения. Запись не отправлена.",
+  "couldNotSendVoiceMessage": "Не удалось отправить голосовое сообщение",
+  "couldNotSendVideoMessage": "Не удалось отправить видеокружок",
+  "upTo10Mb": "До 10 МБ",
+  "labelFile": "Файл",
+  "upTo20Mb": "До 20 МБ",
+  "sendFile": "Отправить файл?",
+  "theFileHasChangedSelectItAgain": "Файл изменился. Выберите его заново.",
+  "offlineFileNotSent": "Нет подключения. Файл не отправлен.",
+  "couldNotAttachTheFileCheckAvailableStorage": "Не удалось прикрепить файл. Проверьте свободное место.",
+  "couldNotOpenTheCamera": "Не удалось открыть камеру.",
+  "couldNotOpenTheSelectedFile": "Не удалось открыть выбранный файл.",
+  "offlinePhotoNotSent": "Нет подключения. Фото не отправлено.",
+  "couldNotSaveThePhotoForSending": "Не удалось сохранить фото для отправки.",
+  "sendPhoto": "Отправить фото?",
+  "attach": "Прикрепить",
+  "takePhotoDetail": "Сделать фото",
+  "recordVideoMessage": "Записать кружочек",
+  "recordVoiceMessage": "Записать голосовое сообщение",
+  "label200MbLimit": "Лимит 200 МБ",
+  "openPhoto": "Открыть фото",
+  "couldNotDisplayThePhoto": "Не удалось показать фото",
+  "waitingForConnection": "{v0} · Ожидание подключения",
+  "@waitingForConnection": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "waitingLabel": "{v0} · Ожидание",
+  "@waitingLabel": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "couldNotOpenPhoto": "Не удалось открыть фото",
+  "noSavedPhotosYet": "Пока нет сохранённых фото",
+  "shortenTheNameTo256Characters": "Сократите имя до 256 символов.",
+  "couldNotSaveTheNameTryAgain": "Не удалось сохранить имя. Попробуйте ещё раз.",
+  "hideContact": "Скрыть абонента?",
+  "confirmHideContact": "\"{v0}\" исчезнет из списка на ваших устройствах. Переписка сохранится. Вернуть чат можно в настройках или при новом входящем сообщении.",
+  "@confirmHideContact": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "couldNotHideTheContactCheckYourConnection": "Не удалось скрыть абонента. Проверьте соединение и повторите попытку.",
+  "profileNumber": "Номер абонента: {v0}",
+  "@profileNumber": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "name": "Имя",
+  "yourContactsAndPeopleScanningYourQrCode": "Имя видно вашим контактам и при сканировании QR-кода.",
+  "onlyVisibleOnThisDevice": "Имя видно только на этом устройстве.",
+  "blockPrompt": "{v0} абонента {v1}?",
+  "@blockPrompt": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      },
+      "v1": {
+        "type": "Object"
+      }
+    }
+  },
+  "thisNumberWillLoseAccessToTheApp": "На всех устройствах этого номера будет закрыт доступ к мессенджеру до разблокировки. Переписка сохранится.",
+  "chatsAndCallsWillBeAvailableOnAll": "На всех устройствах этого номера снова будут доступны чаты и звонки.",
+  "couldNotCheckBlockStatusRetry": "Не удалось проверить блокировку. Повторить",
+  "unblock": "Разблокировать",
+  "block": "Заблокировать",
+  "noVideoFramesRecordAgain": "Нет видеокадров. Повторите запись.",
+  "allowMicrophoneAccess": "Разрешите доступ к микрофону.",
+  "couldNotStartRecordingCheckMicrophonePermissions": "Не удалось начать запись. Проверьте доступ к микрофону.",
+  "couldNotStartRecordingCheckCameraAndMicrophone": "Не удалось начать запись. Проверьте доступ к камере и микрофону.",
+  "couldNotSaveRecording": "Не удалось сохранить запись",
+  "setupInterrupted": "Подготовка прервана",
+  "theEntireFrameWillBeSentIncludingThe": "Отправится весь кадр камеры, включая края за кругом.",
+  "startRecording": "Начать запись",
+  "stopRecording": "Остановить запись",
+  "pause": "Пауза",
+  "playAudio": "Прослушать",
+  "playVideoMessage": "Воспроизвести кружочек",
+  "savedMessages": "Избранное",
+  "privateNotes": "Личные заметки",
+  "savedMessagesMenu": "Меню избранного",
+  "hideChat": "Скрыть чат?",
+  "yourNotesWillStayYouCanRestoreThe": "Заметки сохранятся. Чат можно вернуть из списка скрытых чатов.",
+  "couldNotChangeChatSettings": "Не удалось изменить настройки чата",
+  "chatName": "Название чата",
+  "couldNotSaveTheNote": "Не удалось сохранить заметку",
+  "onlyYou": "Только вы",
+  "couldNotLoadNotesRetry": "Не удалось загрузить заметки · Повторить",
+  "saveThoughtsLinksAndFilesHereOnlyYou": "Сохраняйте здесь мысли, ссылки и файлы. Этот чат видите только вы.",
+  "previousMessages": "Предыдущие сообщения",
+  "editing": "Редактирование",
+  "couldNotSaveTheFile": "Не удалось сохранить файл",
+  "appearanceSaveError": "Не удалось сохранить оформление",
+  "deleteTheme": "Удалить схему?",
+  "themeEditor": "Редактор схемы",
+  "font": "Шрифт",
+  "interfaceScale": "Масштаб интерфейса",
+  "palette": "Палитра",
+  "randomTheme": "Случайная схема",
+  "element": "Элемент",
+  "auto": "Авто",
+  "saveAndApply": "Сохранить и применить",
+  "deleteThemeDetail": "Удалить схему",
+  "preview": "Предпросмотр",
+  "howDoYouLikeTheColors": "Как тебе цвета?",
+  "sasha": "Саша",
+  "iLikeThem": "Мне нравятся!",
+  "photoInMessage": "Фото в сообщении",
+  "couldNotDecryptMessage": "Не удалось расшифровать сообщение",
+  "exeMismatch": "Версия {v0} · EXE {v1}\nРаспакуйте ZIP целиком.",
+  "@exeMismatch": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      },
+      "v1": {
+        "type": "Object"
+      }
+    }
+  },
+  "version": "Версия {v0}",
+  "@version": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "incomingCalls": "Входящие звонки",
+  "soundAndCallScreenPermissionsOnAndroid": "Разрешения звука и экрана вызова Android",
+  "light": "Светлая",
+  "black": "Чёрная",
+  "editTheme": "Редактировать схему",
+  "createTheme": "Создать схему",
+  "couldNotCheckForUpdatesCheckYourConnection": "Не удалось проверить обновления. Проверьте соединение и повторите попытку.",
+  "allowInstallsFromKitchentableInAndroidSettingsThen": "Для обновления разрешите установку из KitchenTable в настройках Android. Затем нажмите \"Установить\" ещё раз.",
+  "couldNotOpenTheInstaller": "Не удалось открыть установщик.",
+  "couldNotDownloadOrVerifyTheUpdateTry": "Не удалось загрузить или проверить обновление. Повторите попытку.",
+  "installedVersion": "Установлена версия {v0}",
+  "@installedVersion": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "availableVersion": "Доступна версия {v0}",
+  "@availableVersion": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "downloadSize": "{v0} · {v1} МБ",
+  "@downloadSize": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      },
+      "v1": {
+        "type": "Object"
+      }
+    }
+  },
+  "kitchentableWillRestartAfterInstallation": "После установки KitchenTable перезапустится.",
+  "youHaveTheLatestVersion": "У вас последняя версия.",
+  "checkingForUpdates": "Проверяем обновления…",
+  "checkingUpdate": "Проверяем обновление…",
+  "downloadPercent": "Загрузка обновления: {v0}%",
+  "@downloadPercent": {
+    "placeholders": {
+      "v0": {
+        "type": "Object"
+      }
+    }
+  },
+  "install": "Установить",
+  "checkAgain": "Проверить снова",
+  "noAnswerDetail": "Нет ответа",
+  "contactBusyOrUnavailable": "Абонент занят или недоступен",
+  "videoCallsAreAvailableInGroupsOfUp": "Видеозвонок доступен в группах до 24 участников",
+  "membersAreBusyOrTheGroupIsUnavailable": "Участники заняты или группа недоступна",
+  "thisCallIsNoLongerAvailable": "Вызов уже недоступен",
+  "couldNotConnect": "Не удалось установить связь",
+  "connectionLost": "Связь прервалась",
+  "callEnded": "Вызов завершён",
+  "checkYourConnectionAndMicrophonePermissions": "Проверьте сеть и доступ к микрофону.",
+  "videoCallingUnavailableCheckYourConnectionAndCamera": "Видеосвязь недоступна. Проверьте сеть и доступ к камере и микрофону.",
+  "incomingGroupVideo": "Входящий групповой видеозвонок",
+  "callingMembers": "Вызываем участников…",
+  "connectingDetail": "Подключение…",
+  "incomingVoiceCall": "Входящий голосовой звонок",
+  "calling": "Вызываем…",
+  "incomingVideoCall": "Входящий видеозвонок",
+  "turnOffSpeaker": "Выключить громкую связь",
+  "turnOnSpeaker": "Включить громкую связь",
+  "couldNotSwitchSpeaker": "Не удалось переключить динамик",
+  "switchCamera": "Переключить камеру",
+  "couldNotSwitchCamera": "Не удалось переключить камеру",
+  "muteMicrophone": "Выключить микрофон",
+  "unmuteMicrophone": "Включить микрофон",
+  "endCall": "Завершить",
+  "recordingTooShortTryAgain": "Запись слишком короткая. Попробуйте ещё раз.",
+  "invalidRecordingMaximumLengthIs1Minute": "Некорректная запись. Максимум 1 минута.",
+  "couldNotEnableNotificationsTapToRetry": "Не удалось подключить уведомления. Нажмите, чтобы повторить.",
+  "safariInstall": "В Safari выберите \"Поделиться\" → \"На экран Домой\" и откройте KitchenTable с иконки.",
+  "allowNotifications": "Разрешите уведомления в Настройки → Уведомления → KitchenTable.",
+  "iosVersion": "На iPhone требуется iOS 16.4 или новее и запуск с экрана \"Домой\".",
+  "notificationsEnabledTapToTurnOff": "Уведомления включены. Нажмите, чтобы выключить.",
+  "permissionGrantedWaitForKitchentableToConnectThen": "Разрешение получено. Для доставки уведомлений дождитесь подключения KitchenTable и нажмите здесь ещё раз.",
+  "checkingPermission": "Проверяем разрешение…",
+  "notificationsAreUnavailableInThisBuild": "Уведомления недоступны в этой сборке.",
+  "enableMessageAndCallNotifications": "Включить уведомления о сообщениях и звонках",
+  "messagesAndCalls": "Сообщения и звонки",
+  "couldNotCheckForUpdatesCheckYourConnectionDetail": "Не удалось проверить обновление. Проверьте соединение.",
+  "update": "Обновить",
+  "extractTheEntireKitchentableArchiveAndTryInstalling": "Распакуйте архив KitchenTable целиком и повторите установку.",
+  "noWriteAccessMoveTheKitchentableFolderTo": "Нет доступа для записи. Перенесите папку KitchenTable в свою папку пользователя.",
+  "couldNotPrepareTheUpdateCheckYourStorage": "Не удалось подготовить обновление. Проверьте свободное место и доступ к папке приложения.",
+  "colorBlack": "Чёрный",
+  "colorBlue": "Синий",
+  "colorRed": "Красный",
+  "colorMagenta": "Пурпурный",
+  "colorGreen": "Зелёный",
+  "colorCyan": "Голубой",
+  "colorYellow": "Жёлтый",
+  "colorGray": "Серый",
+  "colorBrightBlue": "Ярко-синий",
+  "colorBrightRed": "Ярко-красный",
+  "colorBrightMagenta": "Ярко-пурпурный",
+  "colorBrightGreen": "Ярко-зелёный",
+  "colorBrightCyan": "Ярко-голубой",
+  "colorBrightYellow": "Ярко-жёлтый",
+  "colorWhite": "Белый",
+  "colorCommodore": "Коммодор",
+  "colorInk": "Чернильный",
+  "colorBrick": "Кирпичный",
+  "colorPlum": "Сливовый",
+  "colorGrass": "Травяной",
+  "colorTurquoise": "Бирюзовый",
+  "colorCaramel": "Карамельный",
+  "colorSilver": "Серебристый",
+  "colorGraphiteGray": "Графитовый",
+  "colorTerracotta": "Терракотовый",
+  "colorLilac": "Сиреневый",
+  "colorLightGreen": "Салатовый",
+  "colorLightGray": "Светло-серый",
+  "colorLemon": "Лимонный",
+  "colorPico": "Пико",
+  "colorMidnightBlue": "Полночный синий",
+  "colorRusset": "Рыжевато-коричневый",
+  "colorCherry": "Вишнёвый",
+  "colorEmerald": "Изумрудный",
+  "colorAzure": "Лазурный",
+  "colorOrangePeel": "Апельсиновый",
+  "colorSmokyMauve": "Дымчато-лиловый",
+  "colorCrimson": "Малиновый",
+  "colorPink": "Розовый",
+  "colorPeach": "Персиковый",
+  "colorMilk": "Молочный",
+  "colorGameBoy": "Геймбой",
+  "colorDarkPine": "Тёмная хвоя",
+  "colorForest": "Лесной",
+  "colorSwampBrown": "Болотно-коричневый",
+  "colorMoss": "Мох",
+  "colorFoliage": "Листва",
+  "colorJade": "Нефритовый",
+  "colorOlive": "Оливковый",
+  "colorLightOlive": "Светло-оливковый",
+  "colorPine": "Хвойный",
+  "colorYellowGreen": "Жёлто-зелёный",
+  "colorKhaki": "Хаки",
+  "colorLime": "Лаймовый",
+  "colorPistachio": "Фисташковый",
+  "colorSun": "Солнце",
+  "colorDeepTeal": "Глубокий сине-зелёный",
+  "colorViolet": "Фиолетовый",
+  "colorOchre": "Охра",
+  "colorSand": "Песочный",
+  "colorDarkPetrol": "Тёмный петроль",
+  "colorSlate": "Сланцевый",
+  "colorBlueGray": "Серо-голубой",
+  "colorSteel": "Стальной",
+  "colorIvory": "Слоновая кость",
+  "colorNorth": "Север",
+  "colorPolarNight": "Полярная ночь",
+  "colorDenim": "Джинсовый",
+  "colorLingonberry": "Брусничный",
+  "colorLichen": "Лишайник",
+  "colorSeaFoam": "Морская пена",
+  "colorCopper": "Медный",
+  "colorAmber": "Янтарный",
+  "colorGrayBlue": "Серо-синий",
+  "colorSky": "Небесный",
+  "colorIceBlue": "Ледяной голубой",
+  "colorSnow": "Снежный",
+  "colorFrost": "Иней",
+  "colorDracula": "Дракула",
+  "colorNight": "Ночной",
+  "colorDusk": "Сумеречный",
+  "colorScarlet": "Алый",
+  "colorMauve": "Лиловый",
+  "colorApricot": "Абрикосовый",
+  "colorPearl": "Жемчужный",
+  "colorMintGreen": "Мятный",
+  "colorAquamarine": "Аквамариновый",
+  "colorAutumn": "Осень",
+  "colorCharcoal": "Угольный",
+  "colorMarine": "Морской",
+  "colorWarmGray": "Тёплый серый",
+  "colorCoral": "Коралловый",
+  "colorDustyRose": "Пыльная роза",
+  "colorGrayTurquoise": "Серо-бирюзовый",
+  "colorHoney": "Медовый",
+  "colorCream": "Кремовый",
+  "colorLatte": "Латте",
+  "colorDarkMocha": "Тёмный мокко",
+  "colorStrawberry": "Клубничный",
+  "colorMallow": "Мальва",
+  "colorLightBlue": "Светло-голубой",
+  "colorCottonCandy": "Розовая вата",
+  "colorLavender": "Лавандовый",
+  "colorVanillaCream": "Ванильный",
+  "colorRoseCream": "Розовый крем",
+  "colorNeon": "Неон",
+  "colorNeonBlack": "Чёрный неон",
+  "colorIndigo": "Индиго",
+  "colorSignalRed": "Сигнальный красный",
+  "colorUltraviolet": "Ультрафиолет",
+  "colorElectricBlue": "Электрик",
+  "colorOrange": "Оранжевый",
+  "colorMoonlight": "Лунный",
+  "colorCobalt": "Кобальтовый",
+  "colorNeonRaspberry": "Неоновая малина",
+  "colorFuchsia": "Фуксия",
+  "colorAcidLime": "Кислотный лайм",
+  "colorNeonTurquoise": "Неоновый бирюзовый",
+  "colorNeonYellow": "Неоновый жёлтый",
+  "colorCoolWhite": "Холодный белый",
+  "colorMiami": "Майами",
+  "colorNightPromenade": "Ночная набережная",
+  "colorOrchid": "Орхидея",
+  "colorTangerine": "Мандариновый",
+  "colorPinkCloud": "Розовое облако",
+  "colorOcean": "Океан",
+  "colorFlamingo": "Фламинго",
+  "colorNeonPurple": "Лиловый неон",
+  "colorMint": "Мята",
+  "colorTropicalBlue": "Тропический голубой",
+  "colorSunshine": "Солнечный",
+  "colorSandyShore": "Песочный берег",
+  "colorGraphite": "Графит",
+  "colorAsphalt": "Асфальтовый",
+  "colorAnthracite": "Антрацитовый",
+  "colorLead": "Свинцовый",
+  "colorStone": "Каменный",
+  "colorSmoke": "Дымчатый",
+  "colorMarshmallow": "Зефир",
+  "colorPinkMarshmallow": "Розовый зефир",
+  "colorLilacSouffl": "Сиреневое суфле",
+  "colorRaspberrySyrup": "Малиновый сироп",
+  "colorBlackberryCream": "Ежевичный крем",
+  "colorMintTea": "Мятный чай",
+  "colorBlueIcing": "Голубая глазурь",
+  "colorVanilla": "Ваниль",
+  "colorStrawberryMousse": "Клубничный мусс",
+  "colorBlueberry": "Черничный",
+  "colorCherryJam": "Вишнёвый джем",
+  "colorPinkCaramel": "Розовая карамель",
+  "colorMintCandy": "Мятная пастила",
+  "colorSage": "Шалфей",
+  "colorLinen": "Льняной",
+  "colorSageGreen": "Шалфейный",
+  "colorHeather": "Вереск",
+  "colorWheat": "Пшеничный",
+  "colorBark": "Кора",
+  "colorTeaRose": "Чайная роза",
+  "colorLightMoss": "Светлый мох",
+  "colorEucalyptus": "Эвкалиптовый",
+  "colorSkyBlue": "Небесно-голубой",
+  "colorMorningDew": "Утренняя роса",
+  "colorCloud": "Облако",
+  "colorCloudy": "Облачный",
+  "colorPaleBlue": "Нежно-голубой",
+  "colorRoseQuartz": "Розовый кварц",
+  "colorLightTurquoise": "Светло-бирюзовый",
+  "colorChampagne": "Шампань",
+  "colorStormSky": "Грозовое небо",
+  "colorBerry": "Ягодный",
+  "colorPowder": "Пудровый",
+  "colorBlueLinen": "Синий лён",
+  "colorMintMist": "Мятная дымка",
+  "appLanguage": "Язык приложения",
+  "languageSaveFailed": "Не удалось сохранить язык",
+  "newsTitle": "Новости"
+}

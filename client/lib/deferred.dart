@@ -40,6 +40,7 @@ extension LocalChanges on List<Json> {
     return decodePost({
       ...encodePost(post),
       'body': edit['text'],
+      'bodyEn': null,
       'link': null,
     });
   }

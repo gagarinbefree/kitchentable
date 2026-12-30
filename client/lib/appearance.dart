@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'localization.dart';
 import 'scheme_palette.dart';
 
 export 'scheme_palette.dart';
@@ -29,15 +30,21 @@ enum SchemeFont {
 }
 
 enum SchemeRole {
-  background('Фон'),
-  outgoing('Свои сообщения'),
-  incoming('Входящие сообщения'),
-  button('Кнопки'),
-  badge('Непрочитанные'),
-  dateChip('Плашки дат');
+  background,
+  outgoing,
+  incoming,
+  button,
+  badge,
+  dateChip;
 
-  const SchemeRole(this.label);
-  final String label;
+  String get label => switch (this) {
+    background => strings.background,
+    outgoing => strings.outgoingMessages,
+    incoming => strings.incomingMessages,
+    button => strings.buttons,
+    badge => strings.unread,
+    dateChip => strings.dateLabels,
+  };
 }
 
 // The luminance where white and black have equal contrast is sqrt(.0525) - .05.
@@ -75,7 +82,7 @@ class UserScheme {
     this.scale = 100,
   }) : colors = Map.unmodifiable(colors);
   final int scale;
-  String get name => 'Моя';
+  String get name => strings.myTheme;
   final SchemeFont font;
   final SchemePalette palette;
   final Map<SchemeRole, Color> colors;

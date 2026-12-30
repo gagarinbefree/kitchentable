@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'diagnostics.dart';
 import 'avatars.dart';
@@ -44,6 +45,8 @@ Future<void> main() async {
   final credential = await installationKey(prefs);
   final setup = await prefs.getString(setupKey);
   final appearance = await readAppearance(prefs);
+  final language = await readLanguage(prefs);
+  await syncNativeLanguage(language);
   final profilePrefs = openProfilePreferences();
   final qrNames = <int, String>{};
   final names = await readProfileNames(profilePrefs, qrNames: qrNames);
@@ -62,6 +65,7 @@ Future<void> main() async {
         credentialProvider.overrideWithValue(credential),
         themePreferencesProvider.overrideWithValue(prefs),
         initialAppearanceProvider.overrideWithValue(appearance),
+        initialLanguageProvider.overrideWithValue(language),
         profilePreferencesProvider.overrideWithValue(profilePrefs),
         initialProfileNamesProvider.overrideWithValue(names),
         initialQrNamesProvider.overrideWithValue(qrNames),
@@ -96,11 +100,12 @@ class MyApp extends ConsumerWidget {
       themeMode: appearance.isLight ? ThemeMode.light : ThemeMode.dark,
       title: 'KitchenTable',
       debugShowCheckedModeBanner: false,
-      localizationsDelegates: GlobalMaterialLocalizations.delegates,
-      supportedLocales: {
-        const Locale('en'),
-        ...kMaterialSupportedLanguages.map(Locale.new),
-      },
+      locale: ref.watch(languageProvider),
+      localizationsDelegates: [
+        AppStrings.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
+      supportedLocales: AppStrings.supportedLocales,
       home: home ?? InboxPage(conversation: (peer) => ChatPage(peer: peer)),
     );
   }
@@ -224,9 +229,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       _replyTo = null;
     } on Exception {
       if (mounted) {
-        setState(
-          () => _sendFailure = 'Не удалось отправить. Попробуйте ещё раз.',
-        );
+        setState(() => _sendFailure = strings.couldNotSendTryAgain);
       }
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -237,7 +240,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
   Widget build(BuildContext context) {
     final peer = widget.peer;
     final names = ref.watch(displayNamesProvider);
-    final peerName = names[peer] ?? 'Абонент $peer';
+    final peerName = names[peer] ?? context.strings.contactNumberLabel(peer);
     final chat = ref.watch(directChatProvider);
     final owner = chat.number;
     final changes = owner == null
@@ -257,17 +260,17 @@ class _ChatPageState extends ConsumerState<ChatPage> {
       final m = sources[id];
       if (m == null) return const ReplyQuote();
       return ReplyQuote(
-        author: m.sender == owner ? (names[null] ?? 'Вы') : peerName,
+        author: m.sender == owner ? (names[null] ?? strings.you) : peerName,
         linkId: m.linkId,
         body:
             m.file?.name ??
             (m.voiceSeconds != null
-                ? 'Голосовое сообщение'
+                ? strings.voiceMessage
                 : m.roundSeconds != null
-                ? 'Видеокружок'
+                ? strings.videoMessage
                 : m.photoId == null
-                ? m.text
-                : 'Фото'),
+                ? m.displayText
+                : strings.photo),
       );
     }
 
@@ -304,10 +307,10 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         });
     final colors = Theme.of(context).colorScheme;
     final status = switch (chat.connection) {
-      Connection.unconfigured => 'Веб-приложение ещё не подключено к серверу',
-      Connection.connecting || Connection.offline => 'Идёт подключение...',
-      Connection.online => 'На связи',
-      Connection.banned => 'Доступ заблокирован администратором',
+      Connection.unconfigured => context.strings.theWebAppIsNotConnectedToThe,
+      Connection.connecting || Connection.offline => context.strings.connecting,
+      Connection.online => context.strings.online,
+      Connection.banned => context.strings.theAdministratorBlockedYourAccess,
     };
     return Scaffold(
       appBar: ConversationHeader(
@@ -317,14 +320,14 @@ class _ChatPageState extends ConsumerState<ChatPage> {
         icon: Icons.forum_outlined,
         actions: [
           IconButton(
-            tooltip: 'Голосовой звонок',
+            tooltip: context.strings.voiceCallDetail,
             icon: const Icon(Icons.call_outlined),
             onPressed: chat.connection == Connection.online
                 ? () => ref.read(videoProvider).dial(peer, voice: true)
                 : null,
           ),
           IconButton(
-            tooltip: 'Видеозвонок',
+            tooltip: context.strings.videoCall,
             icon: const Icon(Icons.videocam_outlined),
             onPressed: chat.connection == Connection.online
                 ? () => ref.read(videoProvider).dial(peer)
@@ -345,7 +348,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                       ? Center(
                           child: Text(
                             chat.connection == Connection.online
-                                ? 'Сообщений пока нет'
+                                ? context.strings.noMessagesYet
                                 : status,
                           ),
                         )
@@ -363,7 +366,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               ? TextButton(
                                   onPressed: () =>
                                       setState(() => _limit += historyPageSize),
-                                  child: const Text('Ранние сообщения'),
+                                  child: Text(context.strings.earlierMessages),
                                 )
                               : null,
                           timeAt: (i) => entries[entries.length - 1 - i].time,
@@ -376,7 +379,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               return QueuedBubble(
                                 entry,
                                 owner!,
-                                names[null] ?? 'Вы',
+                                names[null] ?? context.strings.you,
                                 entry.reply == null
                                     ? null
                                     : quote(entry.reply!),
@@ -478,7 +481,9 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                               text: message.text,
                               time: message.time,
                               mine: mine,
-                              author: mine ? (names[null] ?? 'Вы') : peerName,
+                              author: mine
+                                  ? (names[null] ?? context.strings.you)
+                                  : peerName,
                             );
                             if (mine) return bubble;
                             return Builder(
@@ -494,7 +499,7 @@ class _ChatPageState extends ConsumerState<ChatPage> {
                 ),
                 const Divider(height: 1),
                 if (directions.any((history) => history.hasError))
-                  const Text('Не удалось загрузить историю звонков'),
+                  Text(context.strings.couldNotLoadCallHistory),
                 if (_sendFailure case final failure?)
                   Padding(
                     padding: const EdgeInsets.only(top: 8),

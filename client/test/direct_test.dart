@@ -135,7 +135,7 @@ void main() {
       direct.changed();
       await tester.pumpAndSettle();
       expect(find.text('Другая переписка'), findsNothing);
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Абонент 100003'));
       await tester.pumpAndSettle();

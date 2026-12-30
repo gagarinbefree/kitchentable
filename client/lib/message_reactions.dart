@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'appearance.dart';
 import 'chat.dart';
 import 'deferred.dart';
@@ -47,9 +48,7 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     } on Exception {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Не удалось изменить реакцию. Повторите попытку.'),
-          ),
+          SnackBar(content: Text(strings.couldNotChangeYourReactionTryAgain)),
         );
       }
     } finally {
@@ -98,12 +97,12 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     final count = voters.length;
     final key = ValueKey(vote);
     final up = vote == 1;
-    final title = up ? 'Нравится' : 'Не нравится';
+    final title = up ? strings.like : strings.dislike;
     final label = !selected
         ? title
         : up
-        ? 'Убрать лайк'
-        : 'Убрать дизлайк';
+        ? strings.removeLike
+        : strings.removeDislike;
     final filled = selected || widget.mine;
     final icon = up
         ? (filled ? Icons.thumb_up : Icons.thumb_up_outlined)
@@ -121,7 +120,7 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
       ],
     );
     final list = _ReactionPeople(
-      title: up ? 'Лайки' : 'Дизлайки',
+      title: up ? strings.likes : strings.dislikes,
       voters: voters,
       viewer: widget.viewer,
     );
@@ -165,7 +164,7 @@ class _MessageReactionsState extends ConsumerState<MessageReactions> {
     return RawTooltip(
       key: key,
       semanticsTooltip: widget.mine
-          ? (up ? 'Кто поставил лайк' : 'Кто поставил дизлайк')
+          ? (up ? strings.likedBy : strings.dislikedBy)
           : label,
       // Touch opens the sheet. Mouse hover keeps the list open over the panel.
       triggerMode: TooltipTriggerMode.manual,
@@ -237,7 +236,9 @@ class _ReactionPeople extends ConsumerWidget {
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 1),
           child: Text(
-            number == viewer ? 'Вы' : names[number] ?? 'Абонент $number',
+            number == viewer
+                ? context.strings.you
+                : names[number] ?? context.strings.contactNumberLabel(number),
             style: theme.textTheme.bodyMedium,
           ),
         );

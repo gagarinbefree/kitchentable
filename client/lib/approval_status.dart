@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'device_services.dart' show emailSupport;
 import 'profiles.dart';
@@ -57,19 +58,17 @@ class ApprovalNotice extends StatelessWidget {
   final ContactApproval approval;
   @override
   Widget build(BuildContext context) => switch (approval.status) {
-    'pending' => const ListTile(
+    'pending' => ListTile(
       leading: SizedBox.square(
         dimension: 24,
         child: CircularProgressIndicator(),
       ),
-      title: Text('Ожидайте подтверждения администратора'),
-      subtitle: Text('Заявка действует 24 часа.'),
+      title: Text(context.strings.waitingForAdministratorApproval),
+      subtitle: Text(context.strings.requestsAreValidFor24Hours),
     ),
     'rejected' => Column(
       children: [
-        const Text(
-          'Не удалось подтвердить добавление абонента. Обратитесь к администратору.',
-        ),
+        Text(context.strings.theContactRequestCouldNotBeApprovedPlease),
         TextButton(
           onPressed: () async {
             try {
@@ -77,11 +76,7 @@ class ApprovalNotice extends StatelessWidget {
             } on PlatformException {
               if (context.mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Адрес администратора: gagarinbefree@gmail.com',
-                    ),
-                  ),
+                  SnackBar(content: Text(context.strings.adminAddress)),
                 );
               }
             }
@@ -90,9 +85,7 @@ class ApprovalNotice extends StatelessWidget {
         ),
       ],
     ),
-    'expired' => const Text(
-      'Время подтверждения истекло. Отправьте заявку заново.',
-    ),
+    'expired' => Text(context.strings.theRequestExpiredPleaseSendItAgain),
     _ => const SizedBox.shrink(),
   };
 }

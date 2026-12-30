@@ -1,11 +1,13 @@
 import 'dart:convert';
 
+import 'localization.dart';
+
 const maxDocumentSize = 20 * 1024 * 1024;
 
 class ChatFile {
   ChatFile(this.name, this.size) {
     if (size <= 0 || size > maxDocumentSize) {
-      throw const FormatException('Выберите непустой файл до 20 МБ');
+      throw FormatException(strings.chooseANonEmptyFileUpTo20);
     }
     if (name.trim().isEmpty ||
         name.trim() != name ||
@@ -14,21 +16,21 @@ class ChatFile {
         RegExp(
           r'[/\\:*?"<>|\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]',
         ).hasMatch(name)) {
-      throw const FormatException('Измените имя файла и попробуйте снова');
+      throw FormatException(strings.renameTheFileAndTryAgain);
     }
   }
 
   final String name;
   final int size;
   String get sizeLabel {
-    if (size < 1024) return '$size Б';
+    if (size < 1024) return strings.bytes(size);
     final mb = size >= 1024 * 1024;
     final value = size / (mb ? 1024 * 1024 : 1024);
     final number = value
         .toStringAsFixed(1)
         .replaceFirst(RegExp(r'\.0$'), '')
         .replaceFirst('.', ',');
-    final unit = mb ? 'МБ' : 'КБ';
+    final unit = mb ? strings.mb : strings.kb;
     return '$number $unit';
   }
 

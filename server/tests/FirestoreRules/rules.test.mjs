@@ -221,6 +221,11 @@ test('push registrations are tied to the installation claim', async () => {
   const path = 'subscribers/'+a+'/push/android_'+first;
   const payload = {token:'a'.repeat(80),updatedAt:serverTimestamp()};
   await assertSucceeds(setDoc(doc(active(first),path),payload));
+  await assertSucceeds(setDoc(doc(active(first),path),{...payload,language:'en'}));
+  await assertFails(setDoc(doc(active(second),path),{...payload,language:'ru'}));
+  for (const language of ['es',null,42,'',true]) {
+    await assertFails(setDoc(doc(active(first),path),{...payload,language}));
+  }
   await assertFails(setDoc(doc(active(second),path),payload));
   await assertFails(getDoc(doc(active(second),path)));
   await assertFails(deleteDoc(doc(active(second),path)));
@@ -236,6 +241,9 @@ test('web call subscriptions are private to their installation', async () => {
   await assertSucceeds(setDoc(mine, value));
   const encrypted = {...value,p256dh:'B'+'A'.repeat(86),auth:'A'.repeat(22)};
   await assertSucceeds(setDoc(mine, encrypted));
+  await assertSucceeds(setDoc(mine, {...encrypted,language:'en'}));
+  await assertSucceeds(setDoc(mine, {...value,language:'ru'}));
+  await assertFails(setDoc(mine, {...encrypted,language:'de'}));
   await assertFails(setDoc(mine, {...value,auth:encrypted.auth}));
   await assertFails(setDoc(mine, {...encrypted,p256dh:'bad'}));
   await assertFails(getDoc(doc(client(b), path)));

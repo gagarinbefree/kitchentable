@@ -19,6 +19,7 @@ jobs:
       code: ${{ steps.version.outputs.code }}
       web_code: ${{ steps.version.outputs.web_code }}
       changes: ${{ steps.version.outputs.changes }}
+      changes_en: ${{ steps.version.outputs.changes_en }}
     steps:
       - uses: actions/checkout@v4
         with: {persist-credentials: false, fetch-depth: 0}
@@ -41,6 +42,9 @@ jobs:
           changes=$(git diff --no-color --unified=0 "$previous" HEAD -- docs/changes.md |
             sed -n 's/^+\(- .\+\)$/\1/p' | base64 -w0)
           echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          changes_en=$(git diff --no-color --unified=0 "$previous" HEAD -- docs/changes.en.md |
+            sed -n 's/^+\(- .\+\)$/\1/p' | base64 -w0)
+          echo "changes_en=$changes_en" >> "$GITHUB_OUTPUT"
 
   server:
     name: Server unit tests and Docker image
@@ -266,6 +270,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           CHANGES: ${{ needs.version.outputs.changes }}
+          CHANGES_EN: ${{ needs.version.outputs.changes_en }}
         run: |
           set -euo pipefail
           mv app-release.apk KitchenTable-Android.apk
@@ -276,7 +281,8 @@ jobs:
           notes='Windows x64. Для входа покажите QR-код на компьютере и отсканируйте его с действующего устройства через "Настройки" → "Подключить устройство".'
           if [[ -n "$CHANGES" ]]; then
             changes=$(printf '%s' "$CHANGES" | base64 --decode)
-            notes=$(printf '## Что нового\n%s\n\n%s' "$changes" "$notes")
+            changes_en=$(printf '%s' "$CHANGES_EN" | base64 --decode)
+            notes=$(printf "## Что нового\n%s\n\n## What's new\n%s\n\n%s" "$changes" "$changes_en" "$notes")
           fi
           if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             [[ "$(git ls-remote "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$tag" | cut -f1)" == "$GITHUB_SHA" ]]

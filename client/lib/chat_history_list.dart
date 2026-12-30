@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'appearance.dart';
 
 class ChatDateChip extends StatelessWidget {
@@ -28,27 +29,32 @@ class ChatDateChip extends StatelessWidget {
 }
 
 String chatDayLabel(DateTime day, DateTime today) {
-  if (DateUtils.isSameDay(day, today)) return 'Сегодня';
+  if (DateUtils.isSameDay(day, today)) return strings.today;
   if (DateUtils.isSameDay(
     day,
     DateTime(today.year, today.month, today.day - 1),
   )) {
-    return 'Вчера';
+    return strings.yesterday;
   }
-  const months = [
-    'января',
-    'февраля',
-    'марта',
-    'апреля',
-    'мая',
-    'июня',
-    'июля',
-    'августа',
-    'сентября',
-    'октября',
-    'ноября',
-    'декабря',
+  final months = [
+    strings.january,
+    strings.february,
+    strings.march,
+    strings.april,
+    strings.may,
+    strings.june,
+    strings.july,
+    strings.august,
+    strings.september,
+    strings.october,
+    strings.november,
+    strings.december,
   ];
+
+  if (strings.localeName == 'en') {
+    final date = '${months[day.month - 1]} ${day.day}';
+    return day.year == today.year ? date : '$date, ${day.year}';
+  }
   final date = '${day.day} ${months[day.month - 1]}';
   return day.year == today.year ? date : '$date ${day.year}';
 }

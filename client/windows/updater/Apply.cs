@@ -178,7 +178,11 @@ internal static class Apply
             if (closed)
             {
                 if (!keepBackup) try { Launch(root); } catch { }
-                MessageBox.Show(keepBackup
+                bool english = Environment.GetEnvironmentVariable("KITCHENTABLE_LANGUAGE") == "en";
+                MessageBox.Show(english ? (keepBackup
+                    ? "Could not restore all files. Download the ZIP again. Copies saved in " + stage
+                    : "Could not install the update. Close other KitchenTable windows and try again.")
+                    : keepBackup
                     ? "Не удалось восстановить все файлы. Скачайте ZIP заново. Копии сохранены в " + stage
                     : "Не удалось установить обновление. Закройте другие окна KitchenTable и повторите попытку.",
                     "KitchenTable", MessageBoxButtons.OK, MessageBoxIcon.Warning);

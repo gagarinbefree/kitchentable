@@ -220,6 +220,15 @@ public class NewsTests
     }
 
     [Fact, Trait("Category","Unit")]
+    public void Release_notes_are_separate_for_each_language()
+    {
+        const string notes = "## Что нового\n- Выбор языка\n\n## What's new\n- Language selection\n\nWindows x64\n- Internal";
+        Assert.Equal("KitchenTable 1.0.140 is available.\n\nWhat's new\n• Language selection\n\nUpdate the app.",
+            NewsGroup.Announcement("v1.0.140", notes, english: true));
+        Assert.DoesNotContain("Language selection", NewsGroup.Announcement("v1.0.140", notes));
+    }
+
+    [Fact, Trait("Category","Unit")]
     public void Release_news_includes_only_unique_user_facing_changes()
     {
         var notes = "## Что нового\r\n- Аватарки.\r\n- Аватарки.\r\n- Выбор обложки.\r\n\r\nWindows x64\n## Changes\n- Internal";

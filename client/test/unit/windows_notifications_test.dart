@@ -62,7 +62,7 @@ void main() {
         body: 'Группа $id',
         revision: 0,
         encrypted: false,
-        joined: false,
+        bodyEn: null, joined: false,
         reactions: const <int, int>{},
         photoId: null,
         file: null,
@@ -160,7 +160,7 @@ void main() {
         expect(find.text('Друзья'), findsOneWidget);
         toasts.open('group:test');
         await tester.pumpAndSettle();
-        await tester.pageBack();
+        await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();
         expect(find.byTooltip('Голосовой звонок'), findsOneWidget);
       } finally {

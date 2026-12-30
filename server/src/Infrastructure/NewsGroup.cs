@@ -60,15 +60,22 @@ public static class NewsGroup
     public static bool StableTag(string? tag) => tag is { Length: <= 32 }
         && Regex.IsMatch(tag, @"\Av[0-9]+\.[0-9]+\.[0-9]+\z");
 
-    public static string Announcement(string tag, string? notes)
+    public static string Announcement(string tag, string? notes, bool english = false)
     {
-        var title = $"Вышла новая версия KitchenTable {tag[1..]}.";
-        const string prompt = "Обновите приложение.";
+        var title = english ? $"KitchenTable {tag[1..]} is available." : $"Вышла новая версия KitchenTable {tag[1..]}.";
+        var prompt = english ? "Update the app." : "Обновите приложение.";
+        var heading = english ? "What's new" : "Что нового";
         // Only the leading list written by our release job belongs in the chat.
         // The remainder includes Windows setup and GitHub-generated notes.
         using var lines = new StringReader(notes ?? "");
         var changes = new List<string>();
-        if (lines.ReadLine() == "## Что нового")
+        var first = lines.ReadLine();
+        if (english && first == "## Что нового")
+        {
+            while (lines.ReadLine() is { } line && line.StartsWith("- ", StringComparison.Ordinal)) { }
+            first = lines.ReadLine();
+        }
+        if (first == "## " + heading)
         {
             while (changes.Count < 7 && lines.ReadLine() is { } line && line.StartsWith("- ", StringComparison.Ordinal))
             {
@@ -78,7 +85,7 @@ public static class NewsGroup
             }
         }
         return changes.Count == 0 ? $"{title} {prompt}"
-            : $"{title}\n\nЧто нового\n• {string.Join("\n• ", changes)}\n\n{prompt}";
+            : $"{title}\n\n{heading}\n• {string.Join("\n• ", changes)}\n\n{prompt}";
     }
 
     public static Task Announce(FirestoreDb db, string tag, DateTimeOffset published, CancellationToken ct, string? notes = null)
@@ -96,7 +103,8 @@ public static class NewsGroup
             tx.Create(post, new
             {
                 sender = Admin, authorName = Name, sentAt = FieldValue.ServerTimestamp,
-                body = Announcement(tag, notes)
+                body = Announcement(tag, notes),
+                bodyEn = Announcement(tag, notes, english: true)
             });
             // Keep the marker after an admin deletes the post.
             tx.Create(marker, new { message = post.Id, publishedAt = Timestamp.FromDateTimeOffset(published) });

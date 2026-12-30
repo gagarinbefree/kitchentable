@@ -37,11 +37,11 @@ object CallNotifications {
 
     fun register(context: Context, done: (Boolean) -> Unit = {}) {
         FirebaseMessaging.getInstance().token.addOnCompleteListener {
-            if (it.isSuccessful) saveToken(it.result, done) else done(false)
+            if (it.isSuccessful) saveToken(context, it.result, done) else done(false)
         }
     }
 
-    fun saveToken(token: String, done: (Boolean) -> Unit = {}) {
+    fun saveToken(context: Context, token: String, done: (Boolean) -> Unit = {}) {
         val uid = FirebaseAuth.getInstance().currentUser?.uid
         if (uid == null || !uid.matches(Regex("^[0-9]+$"))) { done(false); return }
         val user = FirebaseAuth.getInstance().currentUser ?: return done(false)
@@ -51,7 +51,7 @@ object CallNotifications {
                 done(false)
             } else {
                 FirebaseFirestore.getInstance().document("subscribers/$uid/push/android_$device")
-                    .set(mapOf("token" to token, "updatedAt" to FieldValue.serverTimestamp()))
+                    .set(mapOf("token" to token, "language" to context.appLanguage(), "updatedAt" to FieldValue.serverTimestamp()))
                     .addOnCompleteListener { done(it.isSuccessful) }
             }
         }
@@ -104,7 +104,7 @@ object CallNotifications {
             .putBoolean("groupVideo", data["groupVideo"] == "true")
             .putLong("expiresAt", expiry).putBoolean("voice", voice).apply()
         val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val channel = NotificationChannel(CHANNEL, "Входящие звонки", NotificationManager.IMPORTANCE_HIGH).apply {
+        val channel = NotificationChannel(CHANNEL, context.localized("Входящие звонки", "Incoming calls"), NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(sound, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE).build())
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -131,7 +131,7 @@ object CallNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val open = activity(false, id.hashCode())
         val accept = activity(true, id.hashCode() + 1)
-        val name = if (data["groupVideo"] == "true") "Группа · ${callerName(context)}" else callerName(context)
+        val name = if (data["groupVideo"] == "true") context.localized("Группа · ${callerName(context)}", "Group · ${callerName(context)}") else callerName(context)
         val person = Person.Builder().setName(name).setImportant(true).build()
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_message_notification)
@@ -150,9 +150,9 @@ object CallNotifications {
     }
 
     fun title(context: Context): String = when {
-        prefs(context).getBoolean("groupVideo", false) -> "Входящий групповой видеозвонок"
-        prefs(context).getBoolean("voice", false) -> "Входящий голосовой звонок"
-        else -> "Входящий видеозвонок"
+        prefs(context).getBoolean("groupVideo", false) -> context.localized("Входящий групповой видеозвонок", "Incoming group video call")
+        prefs(context).getBoolean("voice", false) -> context.localized("Входящий голосовой звонок", "Incoming voice call")
+        else -> context.localized("Входящий видеозвонок", "Incoming video call")
     }
 
     fun callerName(context: Context): String {
@@ -165,7 +165,7 @@ object CallNotifications {
         }.getOrNull()
         if (!shared.isNullOrBlank()) return shared
         if (caller == "100001") return "Юра Админ"
-        return names.getString("qrName.$caller", null)?.takeIf { it.isNotBlank() } ?: "Абонент $caller"
+        return names.getString("qrName.$caller", null)?.takeIf { it.isNotBlank() } ?: context.localized("Абонент $caller", "Contact $caller")
     }
     fun expiry(context: Context): Long = prefs(context).getLong("expiresAt", 0)
 
@@ -198,7 +198,7 @@ object CallNotifications {
 }
 
 class CallMessagingService : FirebaseMessagingService() {
-    override fun onNewToken(token: String) { CallNotifications.saveToken(token) }
+    override fun onNewToken(token: String) { CallNotifications.saveToken(this, token) }
     override fun onMessageReceived(message: RemoteMessage) { CallNotifications.show(this, message.data) }
 }
 

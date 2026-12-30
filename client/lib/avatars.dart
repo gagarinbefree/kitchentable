@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'firebase_transport.dart';
 import 'photo_storage.dart';
@@ -68,7 +69,7 @@ class AvatarApi {
         )
         .timeout(const Duration(seconds: 15));
     if (response.statusCode != 200 || response.bodyBytes.length > 65536) {
-      throw const FormatException('Не удалось загрузить фото');
+      throw FormatException(strings.couldNotLoadThePhoto);
     }
     return response.bodyBytes;
   }
@@ -85,15 +86,13 @@ class AvatarApi {
                   ))
             .timeout(const Duration(seconds: 20));
     if (response.statusCode == 429) {
-      throw const FormatException(
-        'Лимит изменений фото за час исчерпан. Попробуйте позже.',
-      );
+      throw FormatException(strings.youReachedTheHourlyPhotoChangeLimitTry);
     }
     if (response.statusCode == 403) {
-      throw const FormatException('Нет прав на изменение фото.');
+      throw FormatException(strings.youDoNotHavePermissionToChangeThis);
     }
     if (response.statusCode != 200 && response.statusCode != 204) {
-      throw const FormatException('Не удалось сохранить фото.');
+      throw FormatException(strings.couldNotSaveThePhoto);
     }
   }
 }

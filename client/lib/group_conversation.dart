@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'groups.dart';
 import 'avatars.dart';
 import 'video_calls.dart';
@@ -92,7 +93,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       if (scroll.hasClients) scroll.jumpTo(0);
     } catch (_) {
       if (mounted) {
-        setState(() => failure = 'Не удалось отправить. Попробуйте ещё раз.');
+        setState(() => failure = strings.couldNotSendTryAgain);
       }
     } finally {
       if (mounted) setState(() => saving = false);
@@ -209,17 +210,17 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
       return ReplyQuote(
         author:
             names[source.sender == number ? null : source.sender] ??
-            source.author,
+            source.displayAuthor,
         linkId: source.linkId,
         body:
             source.file?.name ??
             (source.voiceSeconds != null
-                ? 'Голосовое сообщение'
+                ? strings.voiceMessage
                 : source.roundSeconds != null
-                ? 'Видеокружок'
+                ? strings.videoMessage
                 : source.photoId == null
-                ? source.body
-                : 'Фото'),
+                ? source.displayBody
+                : strings.photo),
       );
     }
 
@@ -227,13 +228,16 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
     return Scaffold(
       appBar: ConversationHeader(
         avatar: AvatarId.group(widget.session.id),
-        title: header.value?.title ?? widget.title,
-        subtitle: online ? 'На связи' : 'Идёт подключение...',
+        title: groupLabel(
+          widget.session.id,
+          header.value?.title ?? widget.title,
+        ),
+        subtitle: online ? context.strings.online : context.strings.connecting,
         icon: news ? Icons.campaign_outlined : Icons.groups_outlined,
         actions: [
           if (active && online && number != null && !news)
             IconButton(
-              tooltip: 'Групповой видеозвонок',
+              tooltip: context.strings.groupVideoCall,
               icon: const Icon(Icons.videocam),
               onPressed: () => ref
                   .read(videoProvider)
@@ -241,7 +245,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
             ),
           if (active && online)
             IconButton(
-              tooltip: 'Участники',
+              tooltip: context.strings.members,
               icon: const Icon(Icons.group_outlined),
               onPressed: () =>
                   Navigator.of(context)
@@ -250,7 +254,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         ],
       ),
       body: !active
-          ? const Center(child: Text('Группа недоступна'))
+          ? Center(child: Text(context.strings.groupUnavailable))
           : SeasonalBody(
               child: Center(
                 child: ConstrainedBox(
@@ -271,13 +275,13 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                   limit: limit,
                                 )),
                               ),
-                              child: const Text('Повторить загрузку'),
+                              child: Text(context.strings.retryLoading),
                             ),
                           ),
                           data: (raw) {
                             if (posts.isEmpty && pending.isEmpty) {
-                              return const Center(
-                                child: Text('Пока нет сообщений'),
+                              return Center(
+                                child: Text(context.strings.emptyGroup),
                               );
                             }
                             if (posts.isNotEmpty) observe(entry, posts.first);
@@ -302,7 +306,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                       onPressed: () => setState(
                                         () => limit += historyPageSize,
                                       ),
-                                      child: const Text('Ранние сообщения'),
+                                      child: Text(
+                                        context.strings.earlierMessages,
+                                      ),
                                     )
                                   : null,
                               itemBuilder: (_, i) {
@@ -331,7 +337,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                 final mine = post.sender == number;
                                 final author =
                                     names[mine ? null : post.sender] ??
-                                    post.author;
+                                    post.displayAuthor;
                                 if (post.joined) {
                                   return Padding(
                                     padding: const EdgeInsets.symmetric(
@@ -339,7 +345,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                       horizontal: 16,
                                     ),
                                     child: Text(
-                                      '${post.body} · $author',
+                                      '${post.displayBody} · $author',
                                       textAlign: TextAlign.center,
                                       style: Theme.of(context)
                                           .textTheme
@@ -372,7 +378,7 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                           votes: post.reactions,
                                         )
                                       : null,
-                                  text: post.body,
+                                  text: post.displayBody,
                                   photoId: post.photoId,
                                   file: post.file,
                                   linkId: post.linkId,
@@ -455,12 +461,12 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                           ),
                         ),
                       if (readOnly)
-                        const SafeArea(
+                        SafeArea(
                           top: false,
                           child: Padding(
                             padding: EdgeInsets.all(14),
                             child: Text(
-                              'Писать может только администратор',
+                              context.strings.onlyTheAdministratorCanPost,
                               textAlign: TextAlign.center,
                             ),
                           ),

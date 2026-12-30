@@ -6,6 +6,7 @@ import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'photo_validation.dart';
 import 'client_platform.dart';
 import 'round_playback_io.dart' show discardCapture;
@@ -37,7 +38,7 @@ class StillCamera {
     final lenses = _lenses ??= await availableCameras();
     if (lenses.isEmpty) {
       _lenses = null;
-      throw const FormatException('Камера не найдена');
+      throw FormatException(strings.cameraNotFound);
     }
     final direction = front
         ? CameraLensDirection.front
@@ -71,7 +72,7 @@ class StillCamera {
       if (frame is! RenderRepaintBoundary ||
           !frame.hasSize ||
           _view!.videoWidth == 0) {
-        throw const FormatException('Камера ещё не готова. Повторите снимок.');
+        throw FormatException(strings.theCameraIsNotReadyYetTryAgain);
       }
       final image = await frame.toImage(
         pixelRatio: 1280 / frame.size.longestSide,
@@ -86,7 +87,7 @@ class StillCamera {
     final file = await _controller!.takePicture();
     try {
       if (await file.length() > maxPhotoSize) {
-        throw const FormatException('Снимок больше 10 МБ. Переснимите фото.');
+        throw FormatException(strings.thisPhotoExceeds10MbTakeAnotherPhoto);
       }
       return await file.readAsBytes();
     } finally {
@@ -123,7 +124,7 @@ class CameraRecorder implements RoundRecorder {
     _closed = false;
     final cameras = await availableCameras();
     if (_closed) return;
-    if (cameras.isEmpty) throw const FormatException('Камера не найдена');
+    if (cameras.isEmpty) throw FormatException(strings.cameraNotFound);
     final lens = cameras.firstWhere(
       (c) => c.lensDirection == CameraLensDirection.front,
       orElse: () => cameras.first,
@@ -164,7 +165,7 @@ class CameraRecorder implements RoundRecorder {
     final capture = await _camera!.stopVideoRecording();
     try {
       if (await capture.length() > maxPhotoSize) {
-        throw const FormatException('Видео больше 10 МБ. Запишите короче.');
+        throw FormatException(strings.thisVideoExceeds10MbRecordAShorter);
       }
       final bytes = await capture.readAsBytes();
       validateCapture(bytes);

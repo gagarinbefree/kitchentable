@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'localization.dart';
+
 const maxVoiceSeconds = 60;
 const voiceSampleRate = 16000;
 const _perSecond = voiceSampleRate * 2;
@@ -25,7 +27,7 @@ Uint8List _header(int count) {
 
 Uint8List voiceWav(Uint8List pcm) {
   if (pcm.length < _perSecond ~/ 10) {
-    throw const FormatException('Запись слишком короткая. Попробуйте ещё раз.');
+    throw FormatException(strings.recordingTooShortTryAgain);
   }
   final size = pcm.length.clamp(0, maxVoiceBytes).toInt() & ~1;
   return Uint8List(size + 44)
@@ -34,7 +36,9 @@ Uint8List voiceWav(Uint8List pcm) {
 }
 
 int voiceDuration(Uint8List wav) {
-  const invalid = FormatException('Некорректная запись. Максимум 1 минута.');
+  final invalid = FormatException(
+    strings.invalidRecordingMaximumLengthIs1Minute,
+  );
   final size = wav.length - 44;
   if (size < _perSecond ~/ 10 || size > maxVoiceBytes || size.isOdd) {
     throw invalid;

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'deferred.dart';
 import 'offline.dart';
@@ -49,9 +50,8 @@ Future<void> savePin(
     await ref.read(deferredProvider(owner).notifier).pin(change);
   } catch (_) {
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Не удалось сохранить порядок чатов')),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(strings.couldNotSaveChatOrder)));
   }
 }
 

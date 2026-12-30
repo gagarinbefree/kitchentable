@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shared_preferences_android/shared_preferences_android.dart';
 
+import 'localization.dart';
 import 'chat.dart';
 import 'avatars.dart';
 import 'avatar_editor.dart';
@@ -193,7 +194,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
   Future<void> _save() async {
     if (_saving) return;
     if (widget.isMine && _name.text.trim().length > 256) {
-      setState(() => _error = 'Сократите имя до 256 символов.');
+      setState(() => _error = strings.shortenTheNameTo256Characters);
       return;
     }
     setState(() {
@@ -209,7 +210,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Не удалось сохранить имя. Попробуйте ещё раз.';
+          _error = strings.couldNotSaveTheNameTryAgain;
         });
       }
     }
@@ -217,25 +218,28 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
 
   Future<void> _hideContact() async {
     final peer = widget.number;
-    if (widget.isMine || peer == null || peer == administratorNumber || _saving) {
+    if (widget.isMine ||
+        peer == null ||
+        peer == administratorNumber ||
+        _saving) {
       return;
     }
-    final label = ref.read(displayNamesProvider)[peer] ?? 'Абонент $peer';
+    final label =
+        ref.read(displayNamesProvider)[peer] ??
+        strings.contactNumberLabel(peer);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: const Text('Скрыть абонента?'),
-        content: Text(
-          '"$label" исчезнет из списка на ваших устройствах. Переписка сохранится. Вернуть чат можно в настройках или при новом входящем сообщении.',
-        ),
+        title: Text(strings.hideContact),
+        content: Text(strings.confirmHideContact(label)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Отмена'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
-            child: const Text('Скрыть'),
+            child: Text(strings.labelHide),
           ),
         ],
       ),
@@ -254,10 +258,8 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
       if (mounted) {
         setState(() => _saving = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Не удалось скрыть абонента. Проверьте соединение и повторите попытку.',
-            ),
+          SnackBar(
+            content: Text(strings.couldNotHideTheContactCheckYourConnection),
           ),
         );
       }
@@ -269,7 +271,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
     final peer = widget.number;
     if (!widget.isMine && peer == administratorNumber) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Профиль администратора')),
+        appBar: AppBar(title: Text(context.strings.administratorProfile)),
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -291,7 +293,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
                     ?.copyWith(fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 16),
-              SelectableText('Номер абонента: $peer'),
+              SelectableText(context.strings.profileNumber(peer!)),
             ],
           ),
         ),
@@ -301,7 +303,11 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
     final transport = ref.watch(directTransportProvider);
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.isMine ? 'Мой профиль' : 'Профиль абонента'),
+        title: Text(
+          widget.isMine
+              ? context.strings.myProfile
+              : context.strings.contactProfile,
+        ),
       ),
       body: SafeArea(
         child: ListView(
@@ -333,14 +339,16 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
                     ),
                   ),
                   icon: const Icon(Icons.add_a_photo_outlined),
-                  label: const Text('Изменить фото'),
+                  label: Text(context.strings.changePhoto),
                 ),
               ),
             const SizedBox(height: 12),
             if (widget.number != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: SelectableText('Номер абонента: ${widget.number}'),
+                child: SelectableText(
+                  context.strings.profileNumber(widget.number!),
+                ),
               ),
             TextField(
               controller: _name,
@@ -348,10 +356,10 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
               textCapitalization: TextCapitalization.words,
               onSubmitted: (_) => _save(),
               decoration: InputDecoration(
-                labelText: 'Имя',
+                labelText: context.strings.name,
                 helperText: widget.isMine
-                    ? 'Имя видно вашим контактам и при сканировании QR-кода.'
-                    : 'Имя видно только на этом устройстве.',
+                    ? context.strings.yourContactsAndPeopleScanningYourQrCode
+                    : context.strings.onlyVisibleOnThisDevice,
                 helperMaxLines: 4,
                 errorText: _error,
                 border: const OutlineInputBorder(),
@@ -363,12 +371,12 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
               children: [
                 TextButton(
                   onPressed: _saving ? null : () => Navigator.pop(context),
-                  child: const Text('Отмена'),
+                  child: Text(context.strings.cancel),
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _saving ? null : _save,
-                  child: const Text('Сохранить'),
+                  child: Text(context.strings.save),
                 ),
               ],
             ),
@@ -378,7 +386,7 @@ class _ProfileEditorState extends ConsumerState<ProfileEditor> {
                 child: TextButton.icon(
                   onPressed: _saving ? null : _hideContact,
                   icon: const Icon(Icons.visibility_off_outlined),
-                  label: const Text('Скрыть из списка'),
+                  label: Text(context.strings.hideFromList),
                 ),
               ),
             if (!widget.isMine &&
@@ -417,16 +425,18 @@ class _ModerationState extends State<_Moderation> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialog) => AlertDialog(
-        title: Text('$action абонента ${widget.peer}?'),
+        title: Text(
+          strings.blockPrompt((action).toString(), (widget.peer).toString()),
+        ),
         content: Text(
           block
-              ? 'На всех устройствах этого номера будет закрыт доступ к мессенджеру до разблокировки. Переписка сохранится.'
-              : 'На всех устройствах этого номера снова будут доступны чаты и звонки.',
+              ? strings.thisNumberWillLoseAccessToTheApp
+              : strings.chatsAndCallsWillBeAvailableOnAll,
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialog, false),
-            child: const Text('Отмена'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(dialog, true),
@@ -451,11 +461,11 @@ class _ModerationState extends State<_Moderation> {
         return TextButton.icon(
           onPressed: () => _update(),
           icon: const Icon(Icons.refresh),
-          label: const Text('Не удалось проверить блокировку. Повторить'),
+          label: Text(context.strings.couldNotCheckBlockStatusRetry),
         );
       }
       final blocked = snapshot.requireData;
-      final action = blocked ? 'Разблокировать' : 'Заблокировать';
+      final action = blocked ? context.strings.unblock : context.strings.block;
       return Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(

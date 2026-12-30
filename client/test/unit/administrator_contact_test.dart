@@ -128,9 +128,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Вернуть в список'));
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.pageBack();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('Абонент 100009'), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -213,7 +213,7 @@ void main() {
       direct.changed();
       await tester.pumpAndSettle();
       expect(find.text('Ваня'), findsOneWidget);
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await tester.tap(find.text('Ваня'));
       await tester.pumpAndSettle();

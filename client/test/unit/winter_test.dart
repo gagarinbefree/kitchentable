@@ -66,7 +66,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byType(SavedPhotos), findsOneWidget);
-      await tester.pageBack();
+      await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(button.hasFocus, isFalse);
       await tester.pumpWidget(const SizedBox.shrink());

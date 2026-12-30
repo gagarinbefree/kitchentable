@@ -30,7 +30,7 @@ internal fun registerUpdates(activity: Activity, messenger: BinaryMessenger) {
                 ))
                 "directory" -> {
                     if (!directory.isDirectory && !directory.mkdirs()) {
-                        result.error("cache", "Недостаточно места для обновления.", null)
+                        result.error("cache", activity.localized("Недостаточно места для обновления.", "Not enough space for the update."), null)
                     } else {
                         result.success(directory.absolutePath)
                     }
@@ -45,14 +45,14 @@ internal fun registerUpdates(activity: Activity, messenger: BinaryMessenger) {
                                 candidate == null || candidate.packageName != activity.packageName ||
                                     PackageInfoCompat.getLongVersionCode(candidate) != code ||
                                     code <= PackageInfoCompat.getLongVersionCode(installed) ->
-                                    "Этот APK не подходит для обновления KitchenTable."
+                                    activity.localized("Этот APK не подходит для обновления KitchenTable.", "This APK cannot update KitchenTable.")
                                 candidate.signatures.isNullOrEmpty() ||
                                     candidate.signatures?.toSet() != installed.signatures?.toSet() ->
-                                    "Подпись APK отличается от подписи установленной сборки."
+                                    activity.localized("Подпись APK отличается от подписи установленной сборки.", "The APK signature differs from the installed app signature.")
                                 else -> null
                             }
                         } catch (error: Exception) {
-                            "Не удалось проверить подпись APK."
+                            activity.localized("Не удалось проверить подпись APK.", "Could not verify the APK signature.")
                         }
                         activity.runOnUiThread {
                             if (error == null) result.success(null)
@@ -77,9 +77,9 @@ internal fun registerUpdates(activity: Activity, messenger: BinaryMessenger) {
                 else -> result.notImplemented()
             }
         } catch (error: ActivityNotFoundException) {
-            result.error("unavailable", "Установщик Android недоступен.", null)
+            result.error("unavailable", activity.localized("Установщик Android недоступен.", "Android installer unavailable."), null)
         } catch (error: SecurityException) {
-            result.error("permission", "Android запретил установку из этого приложения.", null)
+            result.error("permission", activity.localized("Android запретил установку из этого приложения.", "Android blocked installation from this app."), null)
         }
     }
 }

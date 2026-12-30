@@ -61,12 +61,13 @@ self.addEventListener('push', event => {
   let payload;
   try { payload = text ? JSON.parse(text) : {type: 'call'}; }
   catch { payload = {type: 'message'}; }
+  const en = (payload?.web_push === 8030 ? payload.notification?.lang : payload?.language) === 'en';
   if (payload?.web_push === 8030) payload = payload.notification?.data;
   if (payload?.type === 'call_ended') {
     event.waitUntil((async () => {
       if (payload.replace) {
         await self.registration.showNotification('KitchenTable', {
-          tag: 'kitchentable-call', silent: true, body: 'Звонок завершён', data: {id: payload.id}
+          tag: 'kitchentable-call', silent: true, body: en ? 'Call ended' : 'Звонок завершён', data: {id: payload.id}
         });
         return;
       }
@@ -79,12 +80,18 @@ self.addEventListener('push', event => {
   }
   const call = payload?.type === 'call';
   const expired = call && Number.isFinite(payload.expiresAt) && payload.expiresAt <= Date.now();
-  const messages = {contactApproval: 'Заявка на добавление абонента', file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
-  const body = expired ? 'Пропущенный звонок' : call
+  const messages = en
+    ? {contactApproval: 'Contact request', file: 'File', voice: 'Voice message', roundVideo: 'Video message', photo: 'Photo'}
+    : {contactApproval: 'Заявка на добавление абонента', file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
+  const body = expired ? (en ? 'Missed call' : 'Пропущенный звонок') : call && en
+    ? (payload.groupVideo === true ? 'Incoming group video call. Tap to answer.' :
+       payload.voice === true ? 'Incoming voice call. Tap to answer.' :
+       payload.voice === false ? 'Incoming video call. Tap to answer.' : 'Incoming call')
+    : call
     ? (payload.groupVideo === true ? 'Входящий групповой видеозвонок. Нажмите, чтобы ответить.' :
        payload.voice === true ? 'Входящий голосовой звонок. Нажмите, чтобы ответить.' :
        payload.voice === false ? 'Входящий видеозвонок. Нажмите, чтобы ответить.' : 'Входящий звонок')
-    : messages[payload?.type] || 'Новое сообщение';
+    : messages[payload?.type] || (en ? 'New message' : 'Новое сообщение');
   const notify = self.registration.showNotification('KitchenTable', {
     body,
     data: call ? {id: payload.id} : {},

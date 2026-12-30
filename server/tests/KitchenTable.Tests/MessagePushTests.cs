@@ -11,6 +11,19 @@ namespace KitchenTable.Tests;
 public class MessagePushTests
 {
     [Fact, Trait("Category", "Unit")]
+    public async Task English_is_used_only_for_the_selected_installation()
+    {
+        using var payload = MessagePushWorker.AndroidPayload("example", null, Timestamp.GetCurrentTimestamp(),
+            TimeSpan.FromMinutes(1), english: true);
+        using var json = System.Text.Json.JsonDocument.Parse(await payload.ReadAsStringAsync());
+        Assert.Equal("New message", json.RootElement.GetProperty("message").GetProperty("notification").GetProperty("body").GetString());
+        using var call = System.Text.Json.JsonDocument.Parse(WebCallPush.CallPayload(false, DateTimeOffset.UtcNow, english: true));
+        var notice = call.RootElement.GetProperty("notification");
+        Assert.Equal("en", notice.GetProperty("lang").GetString());
+        Assert.Contains("Incoming video call", notice.GetProperty("body").GetString());
+    }
+
+    [Fact, Trait("Category", "Unit")]
     public async Task Admin_push_identifies_a_request_without_disclosing_the_two_profiles()
     {
         using var payload = MessagePushWorker.AndroidPayload("example", null, Timestamp.GetCurrentTimestamp(),

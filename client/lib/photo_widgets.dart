@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'localization.dart';
 import 'activity_bar.dart';
 import 'camera_photo.dart';
 import 'chat_file.dart';
@@ -19,14 +20,14 @@ Future<void> openPhoto(BuildContext context, String id) =>
       MaterialPageRoute<void>(
         builder: (_) => Scaffold(
           appBar: AppBar(
-            title: const Text('Фото'),
+            title: Text(strings.photo),
             actions: [
               Consumer(
                 builder: (context, ref, _) {
                   final bytes = ref.watch(photoBytesProvider(id)).value;
                   if (bytes == null) return const SizedBox.shrink();
                   return SaveAttachmentButton(
-                    tooltip: 'Сохранить в галерею',
+                    tooltip: strings.saveToGallery,
                     save: () => savePhoto(id, bytes),
                   );
                 },
@@ -41,7 +42,7 @@ Future<void> openPhoto(BuildContext context, String id) =>
                 child: bytes == null
                     ? (photo.isLoading
                           ? const CircularProgressIndicator()
-                          : const Text('Фото недоступно'))
+                          : Text(strings.photoUnavailable))
                     : InteractiveViewer(
                         maxScale: 5,
                         child: Image.memory(
@@ -93,7 +94,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       if (clip == null || !mounted) return;
       final sync = ref.read(photoSyncProvider);
       if (sync == null) {
-        throw const FormatException('Нет подключения. Запись не отправлена.');
+        throw FormatException(strings.offlineRecordingNotSent);
       }
       final id = await sync.enqueue(
         clip.bytes,
@@ -111,8 +112,8 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
               e is FormatException
                   ? e.message
                   : voice
-                  ? 'Не удалось отправить голосовое сообщение'
-                  : 'Не удалось отправить видеокружок',
+                  ? strings.couldNotSendVoiceMessage
+                  : strings.couldNotSendVideoMessage,
             ),
           ),
         );
@@ -133,8 +134,8 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
           children: [
             ListTile(
               leading: const Icon(Icons.photo_outlined),
-              title: const Text('Фото'),
-              subtitle: const Text('До 10 МБ'),
+              title: Text(strings.photo),
+              subtitle: Text(strings.upTo10Mb),
               onTap: () {
                 Navigator.pop(sheet);
                 pick();
@@ -142,8 +143,8 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
             ),
             ListTile(
               leading: const Icon(Icons.insert_drive_file_outlined),
-              title: const Text('Файл'),
-              subtitle: const Text('До 20 МБ'),
+              title: Text(strings.labelFile),
+              subtitle: Text(strings.upTo20Mb),
               onTap: () {
                 Navigator.pop(sheet);
                 pickDocument();
@@ -166,7 +167,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       final send = await showDialog<bool>(
         context: context,
         builder: (dialog) => AlertDialog(
-          title: const Text('Отправить файл?'),
+          title: Text(strings.sendFile),
           scrollable: true,
           content: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -180,11 +181,11 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialog, false),
-              child: const Text('Отмена'),
+              child: Text(strings.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialog, true),
-              child: const Text('Отправить'),
+              child: Text(strings.send),
             ),
           ],
         ),
@@ -193,11 +194,11 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       final bytes = await selected.readAsBytes();
       if (!mounted) return;
       if (bytes.length != file.size) {
-        throw const FormatException('Файл изменился. Выберите его заново.');
+        throw FormatException(strings.theFileHasChangedSelectItAgain);
       }
       final sync = ref.read(photoSyncProvider);
       if (sync == null) {
-        throw const FormatException('Нет подключения. Файл не отправлен.');
+        throw FormatException(strings.offlineFileNotSent);
       }
       final id = await sync.enqueue(
         bytes,
@@ -213,7 +214,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
             content: Text(
               e is FormatException
                   ? e.message
-                  : 'Не удалось прикрепить файл. Проверьте свободное место.',
+                  : strings.couldNotAttachTheFileCheckAvailableStorage,
             ),
           ),
         );
@@ -227,8 +228,8 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
     FocusScope.of(context).unfocus();
     setState(() => choosing = true);
     var errorMessage = camera
-        ? 'Не удалось открыть камеру.'
-        : 'Не удалось открыть выбранный файл.';
+        ? strings.couldNotOpenTheCamera
+        : strings.couldNotOpenTheSelectedFile;
     try {
       final page = camera
           ? CameraPhotoPage(camera: widget.createCamera())
@@ -242,9 +243,9 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       if (bytes == null || !mounted) return;
       final sync = ref.read(photoSyncProvider);
       if (sync == null) {
-        throw const FormatException('Нет подключения. Фото не отправлено.');
+        throw FormatException(strings.offlinePhotoNotSent);
       }
-      errorMessage = 'Не удалось сохранить фото для отправки.';
+      errorMessage = strings.couldNotSaveThePhotoForSending;
       final id = await sync.enqueue(
         bytes,
         peer: widget.peer,
@@ -267,8 +268,8 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
   Future<Uint8List?> _chooseFile() async {
     final file = await openFile(
       acceptedTypeGroups: [
-        const XTypeGroup(
-          label: 'Фото',
+        XTypeGroup(
+          label: strings.photo,
           extensions: ['jpg', 'jpeg', 'png', 'webp'],
           mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
           uniformTypeIdentifiers: [
@@ -281,7 +282,7 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
     );
     if (file == null || !mounted) return null;
     if (await file.length() > maxPhotoSize) {
-      throw const FormatException('Выберите фото до 10 МБ');
+      throw FormatException(strings.chooseAPhotoUpTo10MbDetail);
     }
     final bytes = await file.readAsBytes();
     validatePhoto(bytes);
@@ -294,13 +295,13 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       onError: (_, _) => decoded = false,
     );
     if (!decoded) {
-      throw const FormatException('Не удалось прочитать изображение.');
+      throw FormatException(strings.couldNotReadTheImage);
     }
     if (!mounted) return null;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Отправить фото?'),
+        title: Text(strings.sendPhoto),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxHeight: 320),
           child: preview,
@@ -308,11 +309,11 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Отмена'),
+            child: Text(strings.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Отправить'),
+            child: Text(strings.send),
           ),
         ],
       ),
@@ -327,22 +328,22 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
       mainAxisSize: MainAxisSize.min,
       children: [
         IconButton(
-          tooltip: 'Прикрепить',
+          tooltip: context.strings.attach,
           icon: const Icon(Icons.attach_file),
           onPressed: sync == null || choosing ? null : attachments,
         ),
         IconButton(
-          tooltip: 'Сделать фото',
+          tooltip: context.strings.takePhotoDetail,
           icon: const Icon(Icons.photo_camera_outlined),
           onPressed: sync == null || choosing ? null : () => pick(camera: true),
         ),
         IconButton(
-          tooltip: 'Записать кружочек',
+          tooltip: context.strings.recordVideoMessage,
           icon: const Icon(Icons.video_camera_front_outlined),
           onPressed: sync == null || choosing ? null : record,
         ),
         IconButton(
-          tooltip: 'Записать голосовое сообщение',
+          tooltip: context.strings.recordVoiceMessage,
           icon: const Icon(Icons.mic_none),
           onPressed: sync == null || choosing
               ? null
@@ -365,12 +366,12 @@ class _AttachPhotoState extends ConsumerState<AttachPhoto> {
           return TextButton.icon(
             onPressed: () => setState(() => pending = null),
             icon: const Icon(Icons.close),
-            label: const Text('Лимит 200 МБ'),
+            label: Text(context.strings.label200MbLimit),
           );
         }
         if (error != null) {
           return IconButton(
-            tooltip: '$error · Повторить',
+            tooltip: context.strings.retryWithError(error),
             onPressed: sync.run,
             icon: const Icon(Icons.refresh),
           );
@@ -413,10 +414,10 @@ class PhotoTile extends ConsumerWidget {
     final seconds = voiceSeconds ?? roundSeconds;
     final voice = voiceSeconds != null;
     final label = voice
-        ? 'Голосовое сообщение'
+        ? context.strings.voiceMessage
         : seconds == null
-        ? 'Фото'
-        : 'Видеокружок';
+        ? context.strings.photo
+        : context.strings.videoMessage;
     final bytes = ref
         .watch(
           voice
@@ -452,24 +453,24 @@ class PhotoTile extends ConsumerWidget {
                 ),
                 child: Image.memory(
                   bytes,
-                  semanticLabel: 'Открыть фото',
+                  semanticLabel: context.strings.openPhoto,
                   cacheWidth: 480,
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) =>
-                      const Text('Не удалось показать фото'),
+                      Text(context.strings.couldNotDisplayThePhoto),
                 ),
               ),
             ),
           if (receipt != null)
             Text(
-              'Доставлено ${receipt.saved} из ${receipt.total}',
+              context.strings.deliveryProgress(receipt.saved, receipt.total),
               style: Theme.of(context).textTheme.labelSmall
                   ?.copyWith(color: ink),
             ),
         ],
       );
     }
-    if (sync == null) return Text('$label · Ожидание подключения');
+    if (sync == null) return Text(context.strings.waitingForConnection(label));
     return ListenableBuilder(
       listenable: sync,
       builder: (_, _) {
@@ -477,17 +478,20 @@ class PhotoTile extends ConsumerWidget {
         if (error != null) {
           return TextButton(
             onPressed: sync.run,
-            child: Text('$error · Повторить'),
+            child: Text(context.strings.retryWithError(error)),
           );
         }
-        if (p == null) return Text('$label · Ожидание');
+        if (p == null) return Text(context.strings.waitingLabel(label));
         return SizedBox(
           width: 180,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('$label · ${(100 * p).round()}%', style: TextStyle(color: ink)),
+              Text(
+                '$label · ${(100 * p).round()}%',
+                style: TextStyle(color: ink),
+              ),
               const SizedBox(height: 4),
               ActivityBar(value: p, color: ink),
             ],
@@ -504,18 +508,18 @@ class SavedPhotos extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(savedPhotosProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Сохранённые фото')),
+      appBar: AppBar(title: Text(context.strings.savedPhotos)),
       body: Builder(
         builder: (context) {
           if (snapshot.hasError) {
-            return const Center(child: Text('Не удалось открыть фото'));
+            return Center(child: Text(context.strings.couldNotOpenPhoto));
           }
           if (!snapshot.hasValue) {
             return const Center(child: CircularProgressIndicator());
           }
           final ids = snapshot.requireValue;
           if (ids.isEmpty) {
-            return const Center(child: Text('Пока нет сохранённых фото'));
+            return Center(child: Text(context.strings.noSavedPhotosYet));
           }
           return GridView.builder(
             padding: const EdgeInsets.all(8),

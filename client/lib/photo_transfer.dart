@@ -11,6 +11,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import 'localization.dart';
 import 'diagnostics.dart';
 import 'chat.dart';
 import 'chat_file.dart';
@@ -41,7 +42,7 @@ String mediaKey(
     : 'image-$id';
 
 const _chunk = 512 * 1024;
-const documentQuotaError = 'Лимит файлов 200 МБ';
+String get documentQuotaError => strings.fileLimitOf200MbReached;
 final photoStorageProvider = Provider((ref) => PhotoStorage());
 final photoSyncProvider = Provider<PhotoSync?>((ref) {
   final api = ref.watch(directTransportProvider);
@@ -86,7 +87,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
                 .firstOrNull
                 ?.session;
       if (group != null && session == null) {
-        throw const FormatException('Группа недоступна');
+        throw FormatException(strings.groupUnavailable);
       }
       await ref
           .read(outboxProvider(owner).notifier)
@@ -270,21 +271,19 @@ class PhotoSync extends ChangeNotifier {
     if (fileName != null) {
       ChatFile(fileName, bytes.length);
       if (voiceSeconds != null || roundSeconds != null) {
-        throw const FormatException('Выберите один тип вложения');
+        throw FormatException(strings.chooseOneAttachmentType);
       }
     }
     if (voiceSeconds != null &&
         (roundSeconds != null || voiceDuration(bytes) != voiceSeconds)) {
-      throw const FormatException('Не удалось проверить голосовое сообщение.');
+      throw FormatException(strings.couldNotVerifyTheVoiceMessage);
     }
     if (roundSeconds != null &&
         (roundSeconds < 1 || roundSeconds > maxRoundSeconds)) {
-      throw const FormatException(
-        'Кружочек должен длиться до $maxRoundSeconds секунд',
-      );
+      throw FormatException(strings.videoMessageLimit(maxRoundSeconds));
     }
     if (fileName == null && (bytes.isEmpty || bytes.length > maxPhotoSize)) {
-      throw const FormatException('Прикрепите файл размером до 10 МБ');
+      throw FormatException(strings.attachAFileUpTo10Mb);
     }
     final id = const Uuid().v4();
     final key = mediaKey(
@@ -374,7 +373,7 @@ class PhotoSync extends ChangeNotifier {
       ),
     );
     if (bytes == null) {
-      throw const FormatException('Локальная копия недоступна');
+      throw FormatException(strings.localCopyUnavailable);
     }
     final fileName = job['fileName'] as String?;
     final params = {
@@ -433,7 +432,7 @@ class PhotoSync extends ChangeNotifier {
       if (bytes.length != meta['size'] ||
           bytes.length > _chunk ||
           sha256.convert(bytes).toString() != meta['sha256']) {
-        throw const FormatException('Ошибка проверки ссылки');
+        throw FormatException(strings.linkVerificationFailed);
       }
       final content = await decodeLink!(id, bytes, meta);
       if (_closed || _revoked.contains(id)) return;
@@ -472,7 +471,7 @@ class PhotoSync extends ChangeNotifier {
         if (_closed || _revoked.contains(id)) return;
         if (data.isEmpty || data.length > min(_chunk, file.size - offset)) {
           await _removeChunks(id);
-          throw const FormatException('Некорректная часть файла');
+          throw FormatException(strings.invalidFilePart);
         }
         if (cached == null) await disk.write(chunkKey, data);
         result.setRange(offset, offset + data.length, data);
@@ -482,7 +481,7 @@ class PhotoSync extends ChangeNotifier {
       }
       if (sha256.convert(result).toString() != meta['sha256']) {
         await _removeChunks(id);
-        throw const FormatException('Ошибка проверки файла');
+        throw FormatException(strings.fileVerificationFailed);
       }
       await disk.write(key, result);
       if (!_closed) stored(id);
@@ -531,10 +530,10 @@ class PhotoSync extends ChangeNotifier {
       final complete = bytes.takeBytes();
       if (sha256.convert(complete).toString() != meta['sha256']) {
         await disk.remove('part-$id');
-        throw const FormatException('Ошибка проверки файла');
+        throw FormatException(strings.fileVerificationFailed);
       }
       if (voice != null && voiceDuration(complete) != voice) {
-        throw const FormatException('Ошибка проверки длительности записи');
+        throw FormatException(strings.couldNotVerifyTheRecordingLength);
       }
       await disk.write(key, complete);
       if (!_closed) stored(id);
@@ -625,9 +624,9 @@ class PhotoSync extends ChangeNotifier {
             }
             errors[entry.key] = switch (e) {
               PhotoRequestError(status: 413) => documentQuotaError,
-              PhotoRequestError(status: 507) => 'На сервере мало места',
-              PhotoRequestError(status: 403 || 404) => 'Файл недоступен',
-              _ => 'Передача прервана',
+              PhotoRequestError(status: 507) => strings.lowServerStorage,
+              PhotoRequestError(status: 403 || 404) => strings.fileUnavailable,
+              _ => strings.transferInterrupted,
             };
             progress.remove(entry.key);
           }

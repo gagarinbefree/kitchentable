@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 import 'package:web/web.dart' as web;
 
+import 'localization.dart';
 import 'photo_validation.dart';
 import 'round_recorder.dart';
 
@@ -102,11 +103,13 @@ abstract class _Camera {
         throw FormatException(switch (reason) {
           'NotAllowedError' || 'SecurityError' =>
             audio
-                ? 'Разрешите доступ к камере и микрофону в настройках сайта.'
-                : 'Разрешите доступ к камере в настройках сайта.',
+                ? strings.allowCameraAndMicrophoneAccessInSiteSettings
+                : strings.allowCameraAccessInSiteSettings,
           'NotFoundError' =>
-            audio ? 'Камера или микрофон не найдены.' : 'Камера не найдена.',
-          _ => 'Камера недоступна. Закройте другие приложения с камерой и повторите попытку.',
+            audio
+                ? strings.cameraOrMicrophoneNotFound
+                : strings.cameraNotFoundDetail,
+          _ => strings.cameraUnavailableCloseOtherAppsUsingTheCamera,
         });
       }
     }
@@ -174,7 +177,7 @@ class StillCamera extends _Camera {
   Future<Uint8List> capture() async {
     final width = video.videoWidth, height = video.videoHeight;
     if (width <= 0 || height <= 0) {
-      throw const FormatException('Нет кадра. Повторите снимок.');
+      throw FormatException(strings.noFrameCapturedTryAgain);
     }
     final canvas = web.HTMLCanvasElement()
       ..width = width
@@ -193,7 +196,7 @@ class StillCamera extends _Camera {
     );
     final jpeg = await image.future.timeout(const Duration(seconds: 8));
     if (jpeg == null || jpeg.size > maxPhotoSize) {
-      throw const FormatException('Не удалось сохранить снимок до 10 МБ.');
+      throw FormatException(strings.couldNotSaveAPhotoUnder10Mb);
     }
     return (await jpeg.arrayBuffer().toDart).toDart.asUint8List();
   }
@@ -212,7 +215,7 @@ class CameraRecorder extends _Camera implements RoundRecorder {
   Future<void> start() async {
     final stream = _stream;
     if (stream == null || !stream.active) {
-      throw const FormatException('Камера отключена.');
+      throw FormatException(strings.theCameraIsOff);
     }
     final recorder = _recorder = web.MediaRecorder(
       stream,
@@ -242,11 +245,11 @@ class CameraRecorder extends _Camera implements RoundRecorder {
     final recorder = _recorder!;
     if (recorder.state != 'inactive') recorder.stop();
     if (!await _finished.future.timeout(const Duration(seconds: 8))) {
-      throw const FormatException('Запись прервана');
+      throw FormatException(strings.recordingInterrupted);
     }
     final blob = web.Blob(_parts.toJS);
     if (blob.size > maxPhotoSize) {
-      throw const FormatException('Видео больше 10 МБ. Запишите короче.');
+      throw FormatException(strings.thisVideoExceeds10MbRecordAShorter);
     }
     final bytes = (await blob.arrayBuffer().toDart).toDart.asUint8List();
     validateCapture(bytes);

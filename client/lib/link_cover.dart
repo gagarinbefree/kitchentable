@@ -4,13 +4,14 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
+import 'localization.dart';
 import 'photo_validation.dart';
 
 Future<Uint8List?> pickLinkCover() async {
   final file = await openFile(
-    acceptedTypeGroups: const [
+    acceptedTypeGroups: [
       XTypeGroup(
-        label: 'Фото',
+        label: strings.photo,
         extensions: ['jpg', 'jpeg', 'png', 'webp'],
         mimeTypes: ['image/jpeg', 'image/png', 'image/webp'],
         uniformTypeIdentifiers: [
@@ -23,7 +24,7 @@ Future<Uint8List?> pickLinkCover() async {
   );
   if (file == null) return null;
   if (await file.length() > maxPhotoSize) {
-    throw const FormatException('Выберите фото до 10 МБ.');
+    throw FormatException(strings.chooseAPhotoUpTo10Mb);
   }
   return prepareLinkCover(await file.readAsBytes());
 }
@@ -46,7 +47,7 @@ Future<Uint8List> prepareLinkCover(Uint8List bytes) async {
     try {
       final rgba = await image.toByteData(format: ui.ImageByteFormat.rawRgba);
       if (rgba == null) {
-        throw const FormatException('Не удалось прочитать фото.');
+        throw FormatException(strings.couldNotReadThePhoto);
       }
       pixels = (image.width, image.height, Uint8List.sublistView(rgba));
     } finally {
@@ -75,5 +76,5 @@ Uint8List _encode((int, int, Uint8List) pixels) {
     );
     if (bytes.length <= 192 * 1024) return bytes;
   }
-  throw const FormatException('Не удалось уменьшить фото для обложки.');
+  throw FormatException(strings.couldNotResizeTheCoverPhoto);
 }
