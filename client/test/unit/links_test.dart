@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:ui' show PointerDeviceKind;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
@@ -11,6 +12,22 @@ import 'package:kitchentable/link_widgets.dart';
 import 'package:kitchentable/message_composer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kitchentable/links.dart';
+import 'package:url_launcher_platform_interface/link.dart' show LinkDelegate;
+import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
+
+class _BrowserLauncher extends UrlLauncherPlatform {
+  _BrowserLauncher(this.opened);
+  final List<String> opened;
+
+  @override
+  LinkDelegate? get linkDelegate => null;
+
+  @override
+  Future<bool> launchUrl(String url, LaunchOptions options) async {
+    opened.add(url);
+    return true;
+  }
+}
 
 void main() {
   const winter = 'https://gknw.tilda.ws/#rec1923247181';
@@ -283,6 +300,11 @@ void main() {
     (tester) async {
       const channel = MethodChannel('kitchentable/links');
       final opened = <String>[];
+      if (kIsWeb) {
+        final previous = UrlLauncherPlatform.instance;
+        UrlLauncherPlatform.instance = _BrowserLauncher(opened);
+        addTearDown(() => UrlLauncherPlatform.instance = previous);
+      }
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
         call,
       ) async {
