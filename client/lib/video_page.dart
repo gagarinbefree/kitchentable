@@ -88,7 +88,7 @@ class VideoPage extends StatelessWidget {
           if (renderer?.srcObject != null)
             RTCVideoView(
               renderer!,
-              mirror: number == null,
+              mirror: number == null && call.frontCamera,
               objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
             )
           else
@@ -227,7 +227,7 @@ class VideoPage extends StatelessWidget {
                               height: 140,
                               child: RTCVideoView(
                                 local!,
-                                mirror: true,
+                                mirror: call.frontCamera,
                                 objectFit: RTCVideoViewObjectFit
                                     .RTCVideoViewObjectFitCover,
                               ),
@@ -266,6 +266,26 @@ class VideoPage extends StatelessWidget {
                             );
                           }
                         },
+                      ),
+                    if (call.canSwitchCamera)
+                      IconButton(
+                        tooltip: 'Переключить камеру',
+                        icon: const Icon(Icons.cameraswitch_outlined),
+                        onPressed: call.switchingCamera
+                            ? null
+                            : () async {
+                                if (!await controller.switchCamera() &&
+                                    context.mounted &&
+                                    controller.current == call) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Не удалось переключить камеру',
+                                      ),
+                                    ),
+                                  );
+                                }
+                              },
                       ),
                     if (audio != null)
                       IconButton(

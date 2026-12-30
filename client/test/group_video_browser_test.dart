@@ -84,6 +84,23 @@ void main() {
       );
     }
     final original = room[2]!.controller.current!.rendererFor(3);
+    final controller = room[2]!.controller;
+    final call = controller.current!;
+    expect(call.cameraIds.length, greaterThanOrEqualTo(2));
+    final firstId =
+        call.local!.srcObject!.getVideoTracks().single.getSettings()['deviceId'];
+    controller.toggleMicrophone();
+    expect(await controller.switchCamera(), isTrue);
+    final second = call.local!.srcObject!.getVideoTracks().single;
+    expect(second.getSettings()['deviceId'], isNot(firstId));
+    expect(call.capture!.getAudioTracks().single.enabled, isFalse);
+    expect(room.values.every(ready), isTrue);
+    expect(await controller.switchCamera(), isTrue);
+    expect(
+      call.local!.srcObject!.getVideoTracks().single.getSettings()['deviceId'],
+      firstId,
+    );
+    expect(room.values.every(ready), isTrue);
     await room.remove(1)!.controller.hangUp();
     for (final endpoint in room.values) {
       endpoint.roster();

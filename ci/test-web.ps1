@@ -53,7 +53,7 @@ try {
             $chromeSource = Get-Content -LiteralPath $launcher -Raw
             $marker = "'--disable-extensions',"
             if (!$chromeSource.Contains($marker)) { throw 'Cannot configure virtual media devices.' }
-            $chromeSource = $chromeSource.Replace($marker, "$marker '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream',")
+            $chromeSource = $chromeSource.Replace($marker, "$marker '--use-fake-device-for-media-stream=device-count=2', '--use-fake-ui-for-media-stream',")
             [IO.File]::WriteAllText($launcher, $chromeSource)
             $Tests = @('--dart-define=KT_SYNTHETIC_MEDIA=true', 'test/group_video_browser_test.dart')
         }

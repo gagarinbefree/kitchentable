@@ -119,20 +119,15 @@ extension _Conference on VideoController {
     call.local = RTCVideoRenderer();
     await call.local!.initialize();
     if (current != call) return;
-    final media = call.capture = await navigator.mediaDevices.getUserMedia({
-      'video': {
-        'facingMode': 'user',
-        'width': 320,
-        'height': 240,
-        'frameRate': 15,
-      },
-      'audio': true,
-    });
+    final media = call.capture = await navigator.mediaDevices.getUserMedia(
+      call.mediaConstraints,
+    );
     if (current != call) return;
     if (media.getAudioTracks().isEmpty || media.getVideoTracks().isEmpty) {
       throw StateError('Missing media track');
     }
     call.local!.srcObject = media;
+    unawaited(_detectCameras(call));
     if (!kIsWeb) {
       try {
         await Helper.setSpeakerphoneOn(true);
@@ -210,7 +205,8 @@ extension _Conference on VideoController {
         _failedPeer(call, peer);
       }
     };
-    for (final track in media.getTracks()) {
+    // Keep both tracks in the same remote stream even after a camera change.
+    for (final track in [...media.getAudioTracks(), call._videoTrack!]) {
       await pc.addTrack(track, media);
     }
     if (peer.offerer && current == call) {

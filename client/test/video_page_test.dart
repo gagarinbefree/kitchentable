@@ -54,6 +54,7 @@ void main() {
       }
       await tester.pumpAndSettle();
       expect(find.text('Принять'), findsOneWidget);
+      expect(find.byIcon(Icons.cameraswitch_outlined), findsNothing);
       await tester.tap(find.text('Отклонить'));
       await tester.pumpAndSettle();
       expect(find.byTooltip('Видеозвонок'), findsOneWidget);
@@ -67,6 +68,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Голосовой звонок'), findsOneWidget);
       expect(find.byIcon(Icons.videocam), findsNothing);
+      expect(find.byIcon(Icons.cameraswitch_outlined), findsNothing);
       await tester.tap(find.text('Завершить'));
       await tester.pumpAndSettle();
       peer.onVideo!({

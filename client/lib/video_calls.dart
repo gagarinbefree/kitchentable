@@ -13,6 +13,7 @@ import 'room_transport.dart';
 import 'android_calls.dart';
 
 part 'group_video.dart';
+part 'call_camera.dart';
 
 final videoProvider = Provider<VideoController>((ref) {
   final transport = ref.watch(directTransportProvider);
@@ -52,14 +53,26 @@ class VideoSession {
   Object? iceServers;
   Future<Object?>? starting;
   bool speaker;
+  List<String> cameraIds = const [];
+  bool frontCamera = true;
+  bool switchingCamera = false;
+  MediaStream? _replacement;
+  MediaStreamTrack? get _videoTrack =>
+      (_replacement ?? capture)?.getVideoTracks().firstOrNull;
+  bool get canSwitchCamera =>
+      !voice &&
+      phase == VideoPhase.connected &&
+      cameraIds.length > 1 &&
+      _videoTrack != null;
   bool backgroundAudio = false;
   bool get canContinueInBackground =>
       voice && backgroundAudio && phase == VideoPhase.connected;
+  Map<String, dynamic> get _videoSize => groupTitle == null
+      ? {'width': 640, 'height': 480, 'frameRate': 24}
+      : {'width': 320, 'height': 240, 'frameRate': 15};
   Map<String, dynamic> get mediaConstraints => {
     'audio': true,
-    'video': voice
-        ? false
-        : {'facingMode': 'user', 'width': 640, 'height': 480, 'frameRate': 24},
+    'video': voice ? false : {'facingMode': 'user', ..._videoSize},
   };
   VideoPhase phase;
   RTCPeerConnection? connection;
@@ -82,6 +95,7 @@ class VideoSession {
   }
 
   Future<void> _stopTracks() async {
+    if (_replacement != null) await _discardCamera(_replacement!);
     for (final track in capture?.getTracks() ?? <MediaStreamTrack>[]) {
       try {
         await track.stop();
@@ -499,6 +513,7 @@ class VideoController extends ChangeNotifier {
       await pc.addTrack(track, media);
     }
     call.local?.srcObject = media;
+    if (!call.voice) unawaited(_detectCameras(call));
     if (!kIsWeb && current == call) {
       if (call.voice) call.backgroundAudio = await setVoiceService(true);
       if (current != call) throw StateError('Ended');
