@@ -40,7 +40,9 @@ class AvatarData {
     }
     final version = String.fromCharCodes(bytes, 0, 32);
     if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(version)) return null;
-    return AvatarData(version, Uint8List.sublistView(bytes, 32));
+    // Flutter Web's createImageBitmap path uses the entire backing buffer.
+    // Copy the JPEG so the version prefix never reaches the browser decoder.
+    return AvatarData(version, bytes.sublist(32));
   }
 }
 

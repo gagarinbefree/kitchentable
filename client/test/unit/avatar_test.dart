@@ -126,6 +126,24 @@ void main() {
     expect(crop.source, const Rect.fromLTWH(300, 0, 600, 600));
   });
 
+  test('a cached avatar exposes only JPEG bytes to a web Blob', () async {
+    final jpeg = img.encodeJpg(img.Image(width: 256, height: 256));
+    final disk = _Memory();
+    for (final id in [AvatarId.user(42), const AvatarId.group('family')]) {
+      final key = id.cacheKey(7);
+      await disk.write(key, AvatarData('a' * 32, jpeg).pack());
+      final bytes = (await watchAvatar(
+        disk,
+        key,
+        null,
+        (_) => throw StateError('offline'),
+      ).first)!;
+      // Flutter Web can create a Blob from the entire backing buffer.
+      expect(bytes.offsetInBytes, 0);
+      expect(bytes.buffer.asUint8List(), jpeg);
+    }
+  });
+
   test('the local copy is scoped by subscriber and version', () {
     final a = AvatarId.user(42);
     final b = AvatarId.group('42');
