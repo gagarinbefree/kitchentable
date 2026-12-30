@@ -17,6 +17,16 @@ function(replace_region first last body)
   set(code "${prefix}${body}${suffix}" PARENT_SCOPE)
 endfunction()
 
+# Release native clients when the engine unregisters the plugin. Otherwise
+# their process-global map outlives Firebase's synchronization and logging.
+replace_region("CloudFirestorePlugin::~CloudFirestorePlugin() {}"
+  "Firestore* GetFirestoreFromPigeon(" [=[
+CloudFirestorePlugin::~CloudFirestorePlugin() {
+  firestoreInstances_.clear();
+}
+
+]=])
+
 # No cross-thread transaction pointers or lifetime mutex are required.
 replace_region("              {\n                auto entry =" "              flutter::EncodableMap map;\n              map.emplace(\"appName\"" "")
 replace_region("  void ReleaseTransaction()" "  void SendDeadlineExceeded()" "")

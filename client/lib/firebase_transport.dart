@@ -123,6 +123,15 @@ class FirebaseDirect
     return jsonDecode(response.body) as Map<String, dynamic>;
   }
 
+  // On Windows a failed LevelDB open aborts the native process before Dart
+  // can retry. OfflineStore and the outbox persist independently of Firestore.
+  @visibleForTesting
+  static void configureCache(FirebaseFirestore db) {
+    if (isWindowsDesktop && db.settings.persistenceEnabled != false) {
+      db.settings = db.settings.copyWith(persistenceEnabled: false);
+    }
+  }
+
   Future<FirebaseApp> initialize() async {
     final app = await Firebase.initializeApp(
       options: const FirebaseOptions(
@@ -179,6 +188,7 @@ class FirebaseDirect
     diagnostics.headers = apiHeaders;
     unawaited(diagnostics.flush());
     _database = FirebaseFirestore.instanceFor(app: app);
+    configureCache(database);
     final subscriber = database.collection('subscribers').doc('$number');
     try {
       await subscriber

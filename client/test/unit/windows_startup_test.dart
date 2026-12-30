@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,6 +14,18 @@ import 'package:kitchentable/profiles.dart';
 
 import '../support/device_preferences.dart';
 
+class _Firestore extends Fake implements FirebaseFirestore {
+  Settings _settings = const Settings(host: 'localhost:8080', sslEnabled: false);
+  int changes = 0;
+  @override
+  Settings get settings => _settings;
+  @override
+  set settings(Settings next) {
+    changes++;
+    _settings = next;
+  }
+}
+
 class _ColdDesktop extends FirebaseDirect {
   _ColdDesktop() : super('test-credential');
   final ready = Completer<String>();
@@ -22,6 +35,20 @@ class _ColdDesktop extends FirebaseDirect {
 }
 
 void main() {
+  test('Windows skips LevelDB on startup without reconfiguring on reconnect', () {
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final db = _Firestore();
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    FirebaseDirect.configureCache(db);
+    expect(db.changes, 0);
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    FirebaseDirect.configureCache(db);
+    FirebaseDirect.configureCache(db);
+    expect(db.changes, 1);
+    expect(db.settings.persistenceEnabled, isFalse);
+    expect(db.settings.host, 'localhost:8080');
+    expect(db.settings.sslEnabled, isFalse);
+  });
   testWidgets('a slow first App Check can finish after 36 seconds on Windows', (
     tester,
   ) async {
