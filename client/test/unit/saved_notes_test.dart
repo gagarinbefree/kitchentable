@@ -249,7 +249,7 @@ void main() {
     expect(find.text('Удалить заметку?'), findsOneWidget);
     await tap(find.text('Удалить'));
     expect(store.rows.single['id'], original);
-    await tester.pageBack();
+    await tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await tap(find.byTooltip('Меню избранного'));
     await tap(find.text('Закрепить'));
@@ -260,7 +260,7 @@ void main() {
     final editor = tester.widget<AvatarEditor>(find.byType(AvatarEditor));
     expect(editor.id, AvatarId.saved(100001));
     expect(editor.onSave, isNotNull);
-    await tester.pageBack();
+    await tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Дневник');
     await tap(find.text('Сохранить'));
@@ -277,7 +277,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Дневник'), findsOneWidget);
     await tap(find.byTooltip('Вернуть в список'));
-    await tester.pageBack();
+    await tap(find.byType(BackButton));
     await tester.pumpAndSettle();
     expect(find.text('Молоко'), findsOneWidget);
     await api.hideChat('saved');

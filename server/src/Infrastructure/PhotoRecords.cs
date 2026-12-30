@@ -17,7 +17,8 @@ public sealed record PhotoTarget(long? Peer, string? Group, bool Saved = false)
 {
     public bool Valid(long owner) => Saved ? owner > 0 && Peer == owner && Group == null :
         Peer.HasValue ? Group == null && Peer > 0 && Peer != owner :
-        Group is { Length: > 0 and <= 128 } && Group.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
+        NewsGroup.CanPublish(Group, owner) && Group is { Length: > 0 and <= 128 } &&
+        Group.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
 }
 
 public sealed class PhotoRecords(FirestoreDb db)
@@ -47,6 +48,7 @@ public sealed class PhotoRecords(FirestoreDb db)
         string? origin = null) =>
         db.RunTransactionAsync(async tx =>
         {
+            if (!NewsGroup.CanPublish(target.Group, owner)) throw new PhotoFailure(403);
             if (target.Saved && (!target.Valid(owner) || link != null || replyTo != null))
                 throw new PhotoFailure(400);
             var reference = Transfer(id);

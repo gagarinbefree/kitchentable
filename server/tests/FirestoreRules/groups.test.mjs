@@ -34,6 +34,73 @@ beforeEach(async () => {
 });
 after(async () => { await env?.cleanup(); });
 
+const news = 'groups/KitchenTableNews0001';
+const reader = n => news + '/groupMembers/' + n;
+async function seedNews() {
+  await env.withSecurityRulesDisabled(async ctx => {
+    const store = ctx.firestore();
+    await setDoc(doc(store,news), {owner:alice, title:'Новости', createdAt:serverTimestamp(), news:true});
+    for (const n of [alice,bob,firstGuest]) {
+      await setDoc(doc(store,reader(n)), active(n,'Reader'));
+    }
+  });
+}
+test('news is reserved, even an owner cannot transfer or erase it',async()=>{
+  const admin=db(alice);
+  const batch=writeBatch(admin);
+  batch.set(doc(admin,news),header());
+  batch.set(doc(admin,reader(alice)),active(alice,'Admin'));
+  batch.set(doc(admin,reader(firstGuest)),pending(firstGuest));
+  await assertFails(batch.commit());
+  await seedNews();
+  await assertFails(updateDoc(doc(admin,news),{owner:bob}));
+  await assertFails(updateDoc(doc(admin,news),{deleting:true}));
+  await assertFails(deleteDoc(doc(admin,reader(alice))));
+  await assertFails(setDoc(doc(admin,reader(alice)),{state:'excluded'}));
+});
+test('only admin posts news, ordinary readers can read and acknowledge but cannot impersonate or reply',async()=>{
+  await seedNews();
+  const admin=db(alice), user=db(bob);
+  const path = news + '/messages/abcdef12345678901234';
+  const post={sender:alice,authorName:'Reader',body:'Update',sentAt:serverTimestamp()};
+  await assertSucceeds(setDoc(doc(admin,path),post));
+  const sent=(await assertSucceeds(getDoc(doc(user,path)))).data().sentAt;
+  await assertSucceeds(updateDoc(doc(user,reader(bob)),{readAt:sent,readId:'abcdef12345678901234'}));
+  for(const payload of [post,{...post,sender:bob},{...post,sender:bob,...sealed(bob)},
+       {...post,sender:bob,replyTo:'abcdef12345678901234'}]) {
+    await assertFails(setDoc(doc(collection(user,news+'/messages')),payload));
+  }
+  await assertFails(deleteDoc(doc(user,path)));
+  await assertFails(updateDoc(doc(user,path),{body:'edited'}));
+  await assertFails(getDoc(doc(db(claire),path)));
+  await assertFails(getDoc(doc(user,reader(firstGuest))));
+  await assertFails(getDocs(query(collection(user,news+'/groupMembers'),where('state','==','active'))));
+  await assertSucceeds(getDocs(collection(admin,news+'/groupMembers')));
+});
+test('news exclusion hides the group, cannot be undone by reader or invitation, admin can re-add directly',async()=>{
+  await seedNews();
+  const admin=db(alice), user=db(bob), key=reader(bob);
+  const path=news+'/messages/01234567890123456789';
+  await setDoc(doc(admin,path),{sender:alice,authorName:'Reader',body:'Before',sentAt:serverTimestamp()});
+  await assertFails(deleteDoc(doc(user,key)));
+  await assertFails(deleteDoc(doc(admin,key)));
+  await assertFails(setDoc(doc(user,reader(firstGuest)),{state:'excluded'}));
+  await assertSucceeds(setDoc(doc(admin,key),{state:'excluded'}));
+  await assertFails(getDoc(doc(user,news)));
+  await assertFails(getDoc(doc(user,path)));
+  const mine=query(collectionGroup(user,'groupMembers'),where('number','==',bob));
+  assert.equal((await getDocs(mine)).size,0);
+  await assertFails(setDoc(doc(user,key),active(bob,'Self')));
+  await assertFails(updateDoc(doc(user,key),{number:bob}));
+  await assertFails(setDoc(doc(admin,key),pending(bob)));
+  await assertFails(setDoc(doc(admin,reader(claire)),active(claire,'Unknown')));
+  await assertSucceeds(setDoc(doc(admin,key),active(bob,'Reader')));
+  assert.equal((await getDocs(mine)).size,1);
+  await assertSucceeds(getDoc(doc(user,news)));
+  await assertFails(getDoc(doc(user,path)));
+  assert.equal((await getDoc(doc(user,'subscribers/'+bob+'/contacts/'+firstGuest))).exists(),false);
+});
+
 function create(client) {
   const batch = writeBatch(client);
   batch.set(doc(client, group), header());

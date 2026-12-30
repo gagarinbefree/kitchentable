@@ -32,6 +32,8 @@ builder.Services.AddSingleton<TurnAccess>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<TurnAccess>());
 builder.Services.AddHostedService<GroupDeletionWorker>();
 builder.Services.AddHostedService<GroupContactWorker>();
+builder.Services.AddHttpClient("news-releases", client => client.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHostedService<ReleaseNewsWorker>();
 builder.Services.AddHostedService<GroupVideoWorker>();
 builder.Services.AddSingleton<FirebaseSubscriberTokens>();
 builder.Services.AddHttpClient("web-push", client => client.Timeout = TimeSpan.FromSeconds(8))

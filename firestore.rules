@@ -318,6 +318,8 @@ service cloud.firestore {
       allow list: if signedIn() && resource.data.number == me();
     }
     match /groups/{group} {
+      function news() { return group == 'KitchenTableNews0001'; }
+      function newsAdmin() { return news() && own('100001') && groupOwner(group); }
       function validGroup(data) {
         return data.keys().hasOnly(['owner', 'firstGuest', 'title', 'createdAt', 'lastAdmission'])
           && data.firstGuest is int && data.firstGuest > 0
@@ -327,23 +329,24 @@ service cloud.firestore {
       function myMembership() {
         return get(groupMemberPath(group, me())).data;
       }
-      allow get: if signedIn() && exists(groupMemberPath(group, me()));
-      allow create: if signedIn() && group.matches('^[A-Za-z0-9]{20}$')
+      allow get: if signedIn() && exists(groupMemberPath(group, me()))
+        && (!news() || myMembership().state == 'active');
+      allow create: if !news() && signedIn() && group.matches('^[A-Za-z0-9]{20}$')
         && !('lastAdmission' in request.resource.data)
         && validGroup(request.resource.data) && request.resource.data.owner == me()
         && request.resource.data.createdAt == request.time
         && getAfter(groupMemberPath(group, me())).data.state == 'active'
         && getAfter(groupMemberPath(group, request.resource.data.firstGuest)).data.state == 'invited';
-      allow update: if groupOwner(group) && resource.data.get('deleting', false) == false
+      allow update: if !news() && groupOwner(group) && resource.data.get('deleting', false) == false
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deleting'])
         && request.resource.data.deleting == true;
-      allow update: if signedIn() && resource.data.get('deleting', false) == false
+      allow update: if !news() && signedIn() && resource.data.get('deleting', false) == false
         && resource.data.owner == me() && validGroup(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'title'])
         && getAfter(groupMemberPath(group, request.resource.data.owner)).data.state == 'active';
 
       // Invalidate a sender's transaction when a new member joins after its roster read.
-      allow update: if signedIn() && myMembership().state == 'invited'
+      allow update: if !news() && signedIn() && myMembership().state == 'invited'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastAdmission'])
         && request.resource.data.lastAdmission == request.time
         && getAfter(groupMemberPath(group, me())).data.state == 'active';
@@ -367,10 +370,22 @@ service cloud.firestore {
             && getAfter(groupPath(group)).data.owner == me() && visibleContacts(me(), data.number);
         }
         allow get: if own(entry) || groupOwner(group)
-          || (signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
+          || (!news() && signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
         allow list: if groupOwner(group)
-          || (signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
-        allow create: if signedIn() && (
+          || (!news() && signedIn() && resource.data.state == 'active' && myMembership().state == 'active');
+        // Excluded documents deliberately have no number or joinedAt. They do
+        // not match the inbox query and must survive any subsequent backfill.
+        function addReader(data) {
+          return entry != '100001' && active(data)
+            && data.keys().hasOnly(['number','state','displayName','joinedAt'])
+            && exists(contactPath(100001, entry)) && exists(contactPath(entry, 100001));
+        }
+        allow create: if newsAdmin() && addReader(request.resource.data);
+        allow update: if newsAdmin() && entry != '100001' && (
+          (resource.data.state == 'active' && request.resource.data.keys().hasOnly(['state'])
+            && request.resource.data.state == 'excluded') ||
+          (resource.data.state == 'excluded' && addReader(request.resource.data)));
+        allow create: if !news() && signedIn() && (
           (own(entry) && active(request.resource.data)
             && request.resource.data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt'])
             && !exists(groupPath(group))
@@ -393,7 +408,7 @@ service cloud.firestore {
             && data.readAt == request.time && data.readId.matches('^[A-Za-z0-9]{20}$')
             && !exists(path) && getAfter(path).data.kind == 'memberJoined';
         }
-        allow update: if own(entry) && resource.data.state == 'invited' && active(request.resource.data)
+        allow update: if !news() && own(entry) && resource.data.state == 'invited' && active(request.resource.data)
           && ((resource.data.get('announceJoin', false) == false
               && request.resource.data.keys().hasOnly(['number', 'state', 'displayName', 'joinedAt']))
             || hasJoinNotice(request.resource.data))
@@ -401,7 +416,7 @@ service cloud.firestore {
           && getAfter(groupPath(group)).data.lastAdmission == request.time
           && get(groupPath(group)).data.owner == resource.data.invitedBy
           && visibleContacts(resource.data.invitedBy, me());
-        allow delete: if (own(entry) || groupOwner(group))
+        allow delete: if !news() && (own(entry) || groupOwner(group))
           && getAfter(groupPath(group)).data.owner != resource.data.number;
       }
       match /messages/{message} {
@@ -430,7 +445,7 @@ service cloud.firestore {
         allow read: if signedIn() && get(groupPath(group)).data.get('deleting', false) == false
           && myMembership().state == 'active'
           && resource.data.sentAt >= myMembership().joinedAt;
-        allow create: if signedIn() && message.matches('^[A-Za-z0-9]{20}$')
+        allow create: if signedIn() && (!news() || newsAdmin()) && message.matches('^[A-Za-z0-9]{20}$')
           && validGroupMessage(request.resource.data);
       }
     }

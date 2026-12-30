@@ -228,7 +228,11 @@ class _GroupTileState extends ConsumerState<GroupTile> {
     return ListTile(
       leading: InboxAvatar(
         entry.session == null ? null : AvatarId.group(entry.id),
-        fallback: const Icon(Icons.groups_outlined),
+        fallback: Icon(
+          entry.id == newsGroupId
+              ? Icons.campaign_outlined
+              : Icons.groups_outlined,
+        ),
       ),
       title: InboxTitle('group:${entry.id}', Text(label ?? 'Загрузка группы…')),
       trailing: entry.session == null || label == null
@@ -390,13 +394,16 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     final confirmed = await confirm(
       'Скрыть группу?',
       'Скрыть',
-      explanation: 'Вы останетесь в группе. Чат вернётся при новом входящем '
+      explanation:
+          'Вы останетесь в группе. Чат вернётся при новом входящем '
           'сообщении. Его также можно вернуть в настройках.',
     );
     if (!confirmed || !mounted) return;
     setState(() => saving = true);
     try {
-      await ref.read(directChatProvider.notifier).hideChat('group:${widget.id}');
+      await ref
+          .read(directChatProvider.notifier)
+          .hideChat('group:${widget.id}');
       if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
     } catch (_) {
       if (!mounted) return;
@@ -409,7 +416,11 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     }
   }
 
-  Future<bool> confirm(String question, String action, {String? explanation}) async =>
+  Future<bool> confirm(
+    String question,
+    String action, {
+    String? explanation,
+  }) async =>
       await showDialog<bool>(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -489,7 +500,11 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
       final peer = await showDialog<int>(
         context: context,
         builder: (ctx) => SimpleDialog(
-          title: const Text('Пригласить абонента'),
+          title: Text(
+            widget.id == newsGroupId
+                ? 'Добавить абонента'
+                : 'Пригласить абонента',
+          ),
           children: [
             if (contacts.isEmpty)
               const Padding(
@@ -529,6 +544,7 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
     final names = ref.watch(displayNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
     final owner = details != null && details.owner == number;
+    final news = widget.id == newsGroupId;
     final active =
         details != null &&
         (ref
@@ -548,8 +564,8 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
               tooltip: 'Управление группой',
               enabled: !saving,
               onSelected: (a) => manage(a, details.title, members),
-              itemBuilder: (_) => const [
-                PopupMenuItem(
+              itemBuilder: (_) => [
+                const PopupMenuItem(
                   value: 'photo',
                   child: MenuLabel(Icons.add_a_photo_outlined, 'Изменить фото'),
                 ),
@@ -557,17 +573,19 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                   value: 'invite',
                   child: MenuLabel(
                     Icons.person_add_outlined,
-                    'Пригласить абонента',
+                    news ? 'Добавить абонента' : 'Пригласить абонента',
                   ),
                 ),
-                PopupMenuItem(
-                  value: 'rename',
-                  child: MenuLabel(Icons.edit_outlined, 'Переименовать'),
-                ),
-                PopupMenuItem(
-                  value: 'delete',
-                  child: MenuLabel(Icons.delete_outline, 'Удалить группу'),
-                ),
+                if (!news)
+                  const PopupMenuItem(
+                    value: 'rename',
+                    child: MenuLabel(Icons.edit_outlined, 'Переименовать'),
+                  ),
+                if (!news)
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: MenuLabel(Icons.delete_outline, 'Удалить группу'),
+                  ),
               ],
             ),
         ],
@@ -589,9 +607,14 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                       child: Avatar(
                         AvatarId.group(widget.id),
                         size: 88,
-                        fallback: const CircleAvatar(
+                        fallback: CircleAvatar(
                           radius: 44,
-                          child: Icon(Icons.groups_outlined, size: 44),
+                          child: Icon(
+                            news
+                                ? Icons.campaign_outlined
+                                : Icons.groups_outlined,
+                            size: 44,
+                          ),
                         ),
                       ),
                     ),
@@ -600,7 +623,11 @@ class _GroupMembersPageState extends ConsumerState<_GroupMembersPage> {
                       label: const Text('Скрыть из списка'),
                       onPressed: saving ? null : _hide,
                     ),
-                    const ListTile(title: Text('Участники')),
+                    ListTile(
+                      title: Text(
+                        news && !owner ? 'Администратор' : 'Участники',
+                      ),
+                    ),
                     for (final person in people.entries)
                       Builder(
                         builder: (_) {

@@ -170,6 +170,8 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         !header.hasError;
     final names = ref.watch(displayNamesProvider);
     final number = ref.watch(directChatProvider.select((s) => s.number));
+    final news = widget.session.id == newsGroupId;
+    final readOnly = news && number != administratorNumber;
     final pending = number == null
         ? const <QueuedMessage>[]
         : ref
@@ -227,9 +229,9 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
         avatar: AvatarId.group(widget.session.id),
         title: header.value?.title ?? widget.title,
         subtitle: online ? 'На связи' : 'Идёт подключение...',
-        icon: Icons.groups_outlined,
+        icon: news ? Icons.campaign_outlined : Icons.groups_outlined,
         actions: [
-          if (active && online && number != null)
+          if (active && online && number != null && !news)
             IconButton(
               tooltip: 'Групповой видеозвонок',
               icon: const Icon(Icons.videocam),
@@ -400,7 +402,8 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                                         })
                                       : null,
                                   onReply:
-                                      !mine &&
+                                      !readOnly &&
+                                          !mine &&
                                           !saving &&
                                           editing == null &&
                                           at != null
@@ -451,7 +454,18 @@ class _GroupConversationState extends ConsumerState<GroupConversation>
                             ),
                           ),
                         ),
-                      if (editing case final edit?)
+                      if (readOnly)
+                        const SafeArea(
+                          top: false,
+                          child: Padding(
+                            padding: EdgeInsets.all(14),
+                            child: Text(
+                              'Писать может только администратор',
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                        )
+                      else if (editing case final edit?)
                         EditComposer(edit, () {
                           edit.close();
                           setState(() => editing = null);

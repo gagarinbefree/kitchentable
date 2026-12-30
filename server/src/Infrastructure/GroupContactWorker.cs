@@ -46,7 +46,7 @@ public sealed class GroupContactWorker(FirestoreDb db, ILogger<GroupContactWorke
     {
         var membership = admission.Reference;
         var group = membership.Parent.Parent;
-        if (group == null || group.Parent.Id != "groups" || group.Parent.Parent != null) return;
+        if (group == null || group.Id == NewsGroup.Id || group.Parent.Id != "groups" || group.Parent.Parent != null) return;
         var joined = admission.GetValue<Timestamp>("joinedAt");
         var roster = membership.Parent.WhereLessThanOrEqualTo("joinedAt", joined)
             .OrderBy("joinedAt").OrderBy(FieldPath.DocumentId).Limit(50);

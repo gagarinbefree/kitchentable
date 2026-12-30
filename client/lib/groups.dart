@@ -16,6 +16,10 @@ import 'firebase_transport.dart';
 import 'firebase_encryption.dart';
 import 'message_cipher.dart';
 import 'secure_messages.dart';
+import 'room_transport.dart'
+    show administratorNumber, initialAdministratorName, ChangeRejected;
+
+const newsGroupId = 'KitchenTableNews0001';
 
 class GroupEntry {
   const GroupEntry(
@@ -287,7 +291,15 @@ class FirebaseGroups implements GroupStore {
   @override
   Stream<Map<int, String?>> roster(String id, {required bool owner}) {
     final members = _groups.doc(id).collection('groupMembers');
-    return (owner ? members : members.where('state', isEqualTo: 'active'))
+    if (id == newsGroupId && number != administratorNumber) {
+      // The global audience is private. Readers see the publisher only.
+      return Stream.value(const {
+        administratorNumber: initialAdministratorName,
+      });
+    }
+    return (owner && id != newsGroupId
+            ? members
+            : members.where('state', isEqualTo: 'active'))
         .snapshots()
         .map(
           (s) => {
@@ -307,7 +319,21 @@ class FirebaseGroups implements GroupStore {
   Future<void> invite(String id, int peer) =>
       database.monitoredTransaction((tx) async {
         final member = _groups.doc(id).collection('groupMembers').doc('$peer');
-        if ((await tx.get(member)).exists) return;
+        final current = await tx.get(member);
+        if (id == newsGroupId) {
+          if (number != administratorNumber || peer == administratorNumber) {
+            throw const ChangeRejected();
+          }
+          if (current.data()?['state'] == 'active') return;
+          tx.set(member, {
+            'number': peer,
+            'state': 'active',
+            'displayName': 'Абонент $peer',
+            'joinedAt': FieldValue.serverTimestamp(),
+          });
+          return;
+        }
+        if (current.exists) return;
         tx.set(member, {
           'number': peer,
           'state': 'invited',
@@ -323,6 +349,15 @@ class FirebaseGroups implements GroupStore {
         final member = _groups.doc(id).collection('groupMembers').doc('$peer');
         final snapshot = await tx.get(member);
         if (!snapshot.exists) return;
+        if (id == newsGroupId) {
+          if (number != administratorNumber || peer == administratorNumber) {
+            throw const ChangeRejected();
+          }
+          if (snapshot.data()?['state'] == 'active') {
+            tx.set(member, {'state': 'excluded'});
+          }
+          return;
+        }
         if (snapshot.data()?['state'] != (pending ? 'invited' : 'active')) {
           throw StateError('Membership changed');
         }
@@ -418,6 +453,9 @@ class FirebaseGroups implements GroupStore {
     String body, {
     String? replyTo,
   }) async {
+    if (session.id == newsGroupId && number != administratorNumber) {
+      throw const ChangeRejected();
+    }
     if (body.trim().isEmpty || body.length > 2000) {
       throw const FormatException('Invalid message');
     }
@@ -432,40 +470,41 @@ class FirebaseGroups implements GroupStore {
     );
     final members = group.collection('groupMembers');
     try {
-      await encryptedWrite<void, Transaction>(database.monitoredTransaction<void>, (
-        tx,
-      ) async {
-        // A join updates the group document. A removal changes a member doc.
-        // Either invalidates this snapshot before a stale send can commit.
-        await tx.get(group);
-        final active = await members
-            .where('state', isEqualTo: 'active')
-            .get(const GetOptions(source: Source.server));
-        final peers = <int>{};
-        for (final member in active.docs) {
-          final current = (await tx.get(member.reference)).data();
-          if (current?['state'] != 'active' ||
-              current?['joinedAt'] != member.data()['joinedAt']) {
+      await encryptedWrite<void, Transaction>(
+        database.monitoredTransaction<void>,
+        (tx) async {
+          // A join updates the group document. A removal changes a member doc.
+          // Either invalidates this snapshot before a stale send can commit.
+          await tx.get(group);
+          final active = await members
+              .where('state', isEqualTo: 'active')
+              .get(const GetOptions(source: Source.server));
+          final peers = <int>{};
+          for (final member in active.docs) {
+            final current = (await tx.get(member.reference)).data();
+            if (current?['state'] != 'active' ||
+                current?['joinedAt'] != member.data()['joinedAt']) {
+              throw const FormatException('Membership changed');
+            }
+            peers.add(current!['number'] as int);
+            if (current['number'] == number &&
+                current['joinedAt'] != session.joinedAt) {
+              throw const FormatException('Membership changed');
+            }
+          }
+          if (!peers.remove(number)) {
             throw const FormatException('Membership changed');
           }
-          peers.add(current!['number'] as int);
-          if (current['number'] == number &&
-              current['joinedAt'] != session.joinedAt) {
-            throw const FormatException('Membership changed');
-          }
-        }
-        if (!peers.remove(number)) {
-          throw const FormatException('Membership changed');
-        }
-        final payload = await secure.forSend(header, body, peers);
-        tx.set(doc, {
-          'sender': number,
-          'authorName': session.name,
-          ...payload,
-          'replyTo': ?replyTo,
-          'sentAt': FieldValue.serverTimestamp(),
-        });
-      });
+          final payload = await secure.forSend(header, body, peers);
+          tx.set(doc, {
+            'sender': number,
+            'authorName': session.name,
+            ...payload,
+            'replyTo': ?replyTo,
+            'sentAt': FieldValue.serverTimestamp(),
+          });
+        },
+      );
     } on FirebaseException {
       final stored = (await doc.get(const GetOptions(source: Source.server)))
           .data();

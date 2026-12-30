@@ -12,6 +12,7 @@ public sealed record GroupVideoStart(Guid Id, string Group)
 
     public Task Execute(FirestoreDb db, long owner, string device, CancellationToken ct)
     {
+        if (Group == NewsGroup.Id) throw new PhotoFailure(403);
         if (Id == Guid.Empty || !new PhotoTarget(null, Group).Valid(owner)) throw new PhotoFailure(400);
         return db.RunTransactionAsync(async tx =>
         {

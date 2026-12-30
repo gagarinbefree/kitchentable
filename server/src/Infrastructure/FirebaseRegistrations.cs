@@ -26,6 +26,7 @@ public static class FirebaseRegistrations
             ids.Add(DeviceAccess.DeviceId(doc.Id));
         }
         await AdministratorContacts.Backfill(database, existing.Keys, ct);
+        await NewsGroup.Backfill(database, existing.Keys, ct);
         // Pairs made before 2.0 have no roster. Both installations may have local-only files.
         foreach (var (number,ids) in existing.Where(entry=>entry.Value.Count>1))
         {
@@ -94,6 +95,7 @@ public static class FirebaseRegistrations
                 transaction.Set(database.Document($"contactProfiles/{number}"), new { name = AdministratorContacts.InitialName });
                 transaction.Set(database.Document("system/administratorContactsV1"), new { completedAt = FieldValue.ServerTimestamp });
             }
+            NewsGroup.Register(database, transaction, number);
             transaction.Set(perAddress, new Dictionary<string, object> {
                 ["start"] = Timestamp.FromDateTimeOffset(local.start), ["count"] = local.count + 1
             });

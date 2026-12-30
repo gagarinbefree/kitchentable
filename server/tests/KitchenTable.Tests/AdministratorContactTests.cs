@@ -17,7 +17,7 @@ public class AdministratorContactTests
     }.Build();
 
     [Fact, Trait("Category", "RegistrationIntegration")]
-    public async Task Registration_adds_visible_admin_with_calls_without_a_request_or_group()
+    public async Task Registration_adds_visible_admin_without_a_request_and_only_the_news_group()
     {
         var db = Database();
         await db.Document("system/subscriberCounter").CreateAsync(new { lastNumber = Admin - 1 });
@@ -35,7 +35,13 @@ public class AdministratorContactTests
         Assert.Equal("Иван", admin.GetValue<string>("groupName"));
         Assert.False((await db.Document($"subscribers/{Admin}/contacts/{User}").GetSnapshotAsync()).GetValue<bool>("hidden"));
         Assert.Empty((await db.Collection("approvalMail").GetSnapshotAsync()).Documents);
-        Assert.Empty((await db.CollectionGroup("groupMembers").GetSnapshotAsync()).Documents);
+        var members = (await db.CollectionGroup("groupMembers").GetSnapshotAsync()).Documents;
+        Assert.Equal(new[] {Admin, User}, members.Select(m => m.GetValue<long>("number")).Order());
+        Assert.All(members, m =>
+        {
+            Assert.Equal(NewsGroup.Id, m.Reference.Parent.Parent!.Id);
+            Assert.Equal("active",m.GetValue<string>("state"));
+        });
         Assert.True(await FirebaseRegistrations.HasVisibleContacts(db, User, default));
         await profiles.Handle(new SaveContactProfile(Admin, "Ваня"), default);
         Assert.Equal("Ваня", (await contact.GetSnapshotAsync()).GetValue<string>("groupName"));
