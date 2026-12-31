@@ -108,8 +108,8 @@ public static class PhotoEndpoints
         var owner = Owner(http);
         var target = new PhotoTarget(peer, group);
         if (!target.Valid(owner) || !LinkPacket.ValidReply(target, replyTo)) return Results.BadRequest();
-        if (http.Request.ContentLength > PhotoFiles.ChunkSize) return Results.StatusCode(413);
-        var buffer = new byte[PhotoFiles.ChunkSize + 1];
+        if (http.Request.ContentLength > PhotoFiles.MaxLinkSize) return Results.StatusCode(413);
+        var buffer = new byte[PhotoFiles.MaxLinkSize + 1];
         var count = await http.Request.Body.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
         if (count == buffer.Length) return Results.StatusCode(413);
         LinkPacket? link;
@@ -201,7 +201,8 @@ public static class PhotoEndpoints
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             if (offset >= stream.Length) return Results.StatusCode(416);
             stream.Position = offset;
-            var part = new byte[(int)Math.Min(PhotoFiles.ChunkSize, stream.Length - offset)];
+            var limit = link == true ? PhotoFiles.MaxLinkSize : PhotoFiles.ChunkSize;
+            var part = new byte[(int)Math.Min(limit, stream.Length - offset)];
             await stream.ReadExactlyAsync(part, ct);
             return Results.Bytes(part, "application/octet-stream");
         }

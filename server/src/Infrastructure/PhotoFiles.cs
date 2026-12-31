@@ -12,6 +12,8 @@ public sealed class PhotoFiles(string root)
 {
     public const int MaxSize = 10 * 1024 * 1024;
     public const int ChunkSize = 512 * 1024;
+    // Link packets include two Base64 layers and group key envelopes.
+    public const int MaxLinkSize = 768 * 1024;
     public string Root { get; } = Path.GetFullPath(root);
     private readonly SemaphoreSlim[] locks = Enumerable.Range(0, 64).Select(_ => new SemaphoreSlim(1)).ToArray();
     public SemaphoreSlim Gate(Guid id) => locks[(uint)id.GetHashCode() % locks.Length];
@@ -24,7 +26,7 @@ public sealed class PhotoFiles(string root)
 
     public async Task SaveLink(long owner, Guid id, byte[] bytes, CancellationToken ct)
     {
-        if (bytes.Length is 0 or > ChunkSize) throw new PhotoFailure(413);
+        if (bytes.Length is 0 or > MaxLinkSize) throw new PhotoFailure(413);
         Directory.CreateDirectory(Root);
         var ready = Ready(owner, id);
         if (File.Exists(ready))
@@ -34,7 +36,7 @@ public sealed class PhotoFiles(string root)
         }
         var part = Partial(owner, id);
         File.Delete(part);
-        await Append(owner, id, 0, bytes, bytes.Length, ct);
+        await AppendCore(owner, id, 0, bytes, bytes.Length, false, ct);
         File.Move(part, ready);
     }
 

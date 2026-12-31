@@ -25,6 +25,7 @@ class LinkDraft extends TextEditingController {
   bool dismissed = false, loading = false;
   int _revision = 0;
   LinkContent? _preview;
+  static const _maxCovers = 8;
   final _covers = <Uint8List>[];
   int _selected = 0;
   int get coverCount => _covers.length;
@@ -44,7 +45,7 @@ class LinkDraft extends TextEditingController {
       if (index >= 0) {
         _selected = index;
       } else {
-        if (_covers.length == 5) _covers.removeLast();
+        if (_covers.length == _maxCovers) _covers.removeLast();
         _covers.add(bytes);
         _selected = _covers.length - 1;
       }
@@ -64,7 +65,7 @@ class LinkDraft extends TextEditingController {
 
   void _addCover(Uint8List? bytes) {
     if (bytes == null ||
-        _covers.length >= 5 ||
+        _covers.length >= _maxCovers ||
         _covers.any((cover) => listEquals(cover, bytes))) {
       return;
     }
@@ -107,8 +108,7 @@ class LinkDraft extends TextEditingController {
   Future<void> _load(Uri uri, int revision) async {
     Map<String, dynamic> result;
     try {
-      result = await lookup(uri)
-          .timeout(Duration(seconds: isTildaPage(uri) ? 12 : 7));
+      result = await lookup(uri).timeout(const Duration(seconds: 13));
     } catch (_) {
       result = {};
     }
@@ -117,7 +117,7 @@ class LinkDraft extends TextEditingController {
     if (result.isNotEmpty || _preview == null) _preview = primary;
     _addCover(primary.image);
     if (result['alternatives'] case final List alternatives) {
-      for (final encoded in alternatives.take(4)) {
+      for (final encoded in alternatives.take(_maxCovers - 1)) {
         _addCover(
           LinkContent.fromPreview(text.trim(), {'image': encoded}).image,
         );

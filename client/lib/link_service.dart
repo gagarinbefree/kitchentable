@@ -46,11 +46,16 @@ class LinkService {
   Future<Map<String, dynamic>> preview(Uri uri, {bool choices = false}) async {
     final result = await http
         .post(
-          Uri.parse('$chatServer/links/preview${choices ? '?choices=1' : ''}'),
+          Uri.parse('$chatServer/links/preview').replace(
+            queryParameters: {
+              'coverKiB': (maxLinkCoverSize ~/ 1024).toString(),
+              if (choices) 'choices': '1',
+            },
+          ),
           headers: await api.apiHeaders(),
           body: utf8.encode(previewAddress(uri).toString()),
         )
-        .timeout(Duration(seconds: isTildaPage(uri) ? 11 : 6));
+        .timeout(Duration(seconds: choices || isTildaPage(uri) ? 12 : 6));
     if (result.statusCode != 200) return {};
     return jsonDecode(utf8.decode(result.bodyBytes)) as Map<String, dynamic>;
   }

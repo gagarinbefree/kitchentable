@@ -131,10 +131,64 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a Habr draft keeps eight choices and sends the selected last image',
+    (tester) async {
+      final covers = [
+        for (var i = 1; i <= 9; i++)
+          img.encodePng(img.Image(width: 8 + i, height: 6)),
+      ];
+      final draft = LinkDraft(
+        (_) async => {
+          'image': base64Encode(covers.first),
+          'alternatives': covers.skip(1).map(base64Encode).toList(),
+        },
+        pickCover: () async => covers.last,
+      );
+      addTearDown(draft.dispose);
+      draft.text = 'https://habr.com/ru/articles/1127206/';
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: DraftPreview(draft, sending: false))),
+      );
+      await tester.pump(const Duration(milliseconds: 701));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 8'), findsOneWidget);
+      await tester.tap(find.byTooltip('Предыдущая обложка'));
+      await tester.pumpAndSettle();
+      expect(find.text('8 / 8'), findsOneWidget);
+      expect(
+        LinkContent.decode((await draft.resolve()).encode()).image,
+        covers[7],
+      );
+      await draft.chooseCover();
+      expect(draft.coverCount, 8);
+      expect(draft.content.image, covers.last);
+    },
+  );
+
+  test(
+    '300 KiB cover survives transport, an oversized cover falls back to text',
+    () {
+      Uint8List png(int padding) => img.encodePng(
+        img.Image(width: 8, height: 6, textData: {'Comment': 'x' * padding}),
+      );
+      final overhead = png(1).length - 1;
+      for (final size in [300 * 1024, 300 * 1024 + 1]) {
+        final image = png(size - overhead);
+        expect(image.length, size);
+        final received = LinkContent.decode(
+          LinkContent(winter, image: image).encode(),
+        );
+        expect(received.image?.length, size == 300 * 1024 ? size : null);
+        expect(received.text, winter);
+      }
+    },
+  );
+
   test('local cover is resized and fits the link packet budget', () async {
     final png = img.encodePng(img.Image(width: 1500, height: 750));
     final cover = await prepareLinkCover(png);
-    expect(cover.length, lessThanOrEqualTo(192 * 1024));
+    expect(cover.length, lessThanOrEqualTo(300 * 1024));
     final result = img.decodeJpg(cover)!;
     expect(result.width, 640);
     expect(result.height, 320);

@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 
+import 'links.dart' show maxLinkCoverSize;
 import 'localization.dart';
 import 'photo_validation.dart';
 
@@ -74,7 +75,7 @@ Uint8List _encode((int, int, Uint8List) pixels) {
       quality: quality,
       chroma: img.JpegChroma.yuv420,
     );
-    if (bytes.length <= 192 * 1024) return bytes;
+    if (bytes.length <= maxLinkCoverSize) return bytes;
   }
   throw FormatException(strings.couldNotResizeTheCoverPhoto);
 }

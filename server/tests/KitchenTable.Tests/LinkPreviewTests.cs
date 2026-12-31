@@ -1,5 +1,6 @@
 using System.Net;
 using KitchenTable.Infrastructure;
+using SkiaSharp;
 using Xunit;
 
 namespace KitchenTable.Tests;
@@ -109,7 +110,90 @@ public class LinkPreviewTests
     }
 
     [Fact]
-    public async Task Draft_offers_up_to_five_distinct_valid_covers_in_page_priority_order()
+    public void Habr_includes_all_seven_figures_but_no_avatar_or_recommendation()
+    {
+        var images = string.Join("", Enumerable.Range(1, 7).Select(i =>
+            $"<figure><img width='640' src='/scheme{i}.png'></figure>"));
+        var item = LinkPreview.Parse(new Uri("https://habr.com/ru/articles/1127206/"), $"""
+            <meta property='og:image' content='/cover.webp'>
+            <article><img width='24' src='/author.png'>
+            <div class='article-body'>{images}</div>
+            <figure><img src='/other.jpg'></figure></article>
+            """);
+        Assert.Equal(new[] { "/cover.webp" }.Concat(Enumerable.Range(1, 7).Select(i => $"/scheme{i}.png")),
+            item.Images.Select(image => image.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task Large_png_is_resized_without_losing_other_covers_and_too_large_input_is_skipped()
+    {
+        using var source = new SKBitmap(600, 400, SKColorType.Rgba8888, SKAlphaType.Opaque);
+        new Random(42).NextBytes(source.GetPixelSpan());
+        using var encoded = source.Encode(SKEncodedImageFormat.Png, 100);
+        var png = encoded.ToArray();
+        Assert.InRange(png.Length, 300 * 1024 + 1, 1024 * 1024);
+        var item = LinkPreview.Parse(new Uri("https://example.org/article"), """
+            <article>
+              <figure><img src='/over.png'></figure>
+              <figure><img src='/scheme.png'></figure>
+              <figure><img src='/small.jpg'></figure>
+            </article>
+            """);
+        var result = await item.LoadImages((uri, _) => Task.FromResult<byte[]>(uri.AbsolutePath switch
+        {
+            "/over.png" => [.. png, .. new byte[1024 * 1024 + 1 - png.Length]],
+            "/scheme.png" => png,
+            _ => [255, 216, 255, 7]
+        }), default, choices: true);
+        Assert.Equal(2, result.Count);
+        Assert.InRange(result[0].Length, 1, 300 * 1024);
+        using var decoded = SKBitmap.Decode(result[0]);
+        Assert.Equal(600, decoded.Width);
+        Assert.Equal(7, result[1][^1]);
+    }
+
+    [Fact]
+    public async Task Legacy_preview_compresses_a_one_MiB_source_and_skips_corrupt_images()
+    {
+        using var bitmap = new SKBitmap(1200, 600);
+        bitmap.Erase(SKColors.Coral);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Png, 100);
+        var source = new byte[1024 * 1024];
+        encoded.ToArray().CopyTo(source, 0);
+        var item = LinkPreview.Parse(new Uri("https://example.org/article"), """
+            <meta property='og:image' content='/bad.jpg'>
+            <article><figure><img src='/valid.png'></figure></article>
+            """);
+        var bad = new byte[301 * 1024];
+        bad[0] = bad[2] = 255;
+        bad[1] = 216;
+        var result = await item.LoadImages((uri, _) => Task.FromResult(
+            uri.AbsolutePath == "/bad.jpg" ? bad : source), default, largeCovers: false);
+        var image = Assert.Single(result);
+        Assert.InRange(image.Length, 1, 192 * 1024);
+        using var decoded = SKBitmap.Decode(image);
+        Assert.Equal(960, decoded.Width);
+        Assert.Equal(480, decoded.Height);
+    }
+
+    [Fact]
+    public async Task Link_packet_can_exceed_a_photo_chunk_but_has_its_own_bound()
+    {
+        var temp = Directory.CreateTempSubdirectory("kt-link-");
+        try
+        {
+            var files = new PhotoFiles(temp.FullName);
+            var id = Guid.NewGuid();
+            var bytes = new byte[600 * 1024];
+            await files.SaveLink(42, id, bytes, default);
+            Assert.Equal(bytes.Length, new FileInfo(files.Ready(42, id)).Length);
+            await Assert.ThrowsAsync<PhotoFailure>(() => files.SaveLink(42, Guid.NewGuid(), new byte[768 * 1024 + 1], default));
+        }
+        finally { temp.Delete(true); }
+    }
+
+    [Fact]
+    public async Task Draft_offers_up_to_eight_distinct_valid_covers_in_page_priority_order()
     {
         var item = LinkPreview.Parse(new Uri("https://example.org/news/"), """
             <meta property="og:image" content="/first.jpg">
@@ -120,6 +204,9 @@ public class LinkPreviewTests
               <figure><img src="/broken.jpg"></figure>
               <figure><img src="/copy.jpg"></figure>
               <figure><img data-src="/third.jpg"></figure>
+              <figure><img src="/fourth.jpg"></figure>
+              <figure><img src="/fifth.jpg"></figure>
+              <figure><img src="/sixth.jpg"></figure>
               <figure><img src="/extra.jpg"></figure>
             </article>
             """);
@@ -133,11 +220,14 @@ public class LinkPreviewTests
                 "/second.jpg" => [255, 216, 255, 2],
                 "/broken.jpg" => [0],
                 "/third.jpg" => [255, 216, 255, 3],
+                "/fourth.jpg" => [255, 216, 255, 4],
+                "/fifth.jpg" => [255, 216, 255, 5],
+                "/sixth.jpg" => [255, 216, 255, 6],
                 _ => throw new InvalidOperationException()
             });
         }, CancellationToken.None, choices: true);
-        Assert.Equal(5, calls.Count);
-        Assert.Equal(new byte[] { 1, 2, 3 }, choices.Select(x => x[^1]));
+        Assert.Equal(8, calls.Count);
+        Assert.Equal(new byte[] { 1, 2, 3, 4, 5, 6 }, choices.Select(x => x[^1]));
     }
 
     [Theory]

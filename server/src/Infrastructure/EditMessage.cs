@@ -65,7 +65,7 @@ public sealed record EditMessage(string Id, string? Group, long Revision, string
         if (Link is { } json)
         {
             bytes = Encoding.UTF8.GetBytes(json.GetRawText());
-            if (bytes.Length > PhotoFiles.ChunkSize) throw new PhotoFailure(413);
+            if (bytes.Length > PhotoFiles.MaxLinkSize) throw new PhotoFailure(413);
             try { packet = json.Deserialize<LinkPacket>(JsonSerializerOptions.Web); }
             catch (JsonException) { throw new PhotoFailure(400); }
             if (packet == null || !packet.Valid(owner)) throw new PhotoFailure(400);

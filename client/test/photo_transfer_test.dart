@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -7,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:kitchentable/photo_storage.dart';
 import 'package:kitchentable/links.dart';
 import 'package:kitchentable/link_widgets.dart';
@@ -170,7 +172,16 @@ void main() {
     'links wait for display after durable storage and use the read endpoint',
     () async {
       final disk = MemoryPhotos();
-      final bytes = LinkContent('https://example.org').encode();
+      final cover = img.encodePng(
+        img.Image(
+          width: 8,
+          height: 6,
+          textData: {'Comment': 'x' * (299 * 1024)},
+        ),
+      );
+      final content = LinkContent('https://example.org', image: cover).encode();
+      final bytes = utf8.encode(jsonEncode({'data': base64Encode(content)}));
+      expect(bytes.length, inInclusiveRange(512 * 1024 + 1, 768 * 1024));
       final saved = Completer<void>();
       final read = Completer<void>();
       final requests = <String>[];
@@ -183,7 +194,9 @@ void main() {
         (id) {
           if (!saved.isCompleted) saved.complete();
         },
-        decodeLink: (_, data, _) async => LinkContent.decode(data),
+        decodeLink: (_, data, _) async => LinkContent.decode(
+          base64Decode(jsonDecode(utf8.decode(data))['data'] as String),
+        ),
         client: MockClient((req) async {
           requests.add(req.url.path);
           if (req.method == 'GET') return http.Response.bytes(bytes, 200);
@@ -204,7 +217,7 @@ void main() {
         },
       });
       await saved.future.timeout(const Duration(seconds: 3));
-      expect(await disk.read('link-item'), orderedEquals(bytes));
+      expect(await disk.read('link-item'), orderedEquals(content));
       expect(requests, ['/photos/item']);
       await sync.markLinkRead('item');
       await read.future.timeout(const Duration(seconds: 3));

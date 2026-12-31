@@ -8,6 +8,10 @@ import 'message_cipher.dart';
 import 'photo_validation.dart';
 import 'secure_messages.dart';
 
+const maxLinkCoverSize = 300 * 1024;
+// The packet also includes Base64 encoding, metadata and group key envelopes.
+const maxLinkPacketSize = 768 * 1024;
+
 typedef TextLink = ({int start, int end, Uri uri});
 
 // Only Tilda's public record IDs are useful for choosing a section cover.
@@ -111,7 +115,7 @@ class LinkContent {
     Uint8List? image;
     try {
       final encoded = fields['image'];
-      if (encoded is String && encoded.length <= 262144) {
+      if (encoded is String && encoded.length <= (maxLinkCoverSize ~/ 3) * 4) {
         final bytes = base64Decode(encoded);
         validatePhoto(bytes);
         image = bytes;

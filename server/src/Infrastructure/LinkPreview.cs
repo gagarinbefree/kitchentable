@@ -74,9 +74,10 @@ public sealed class LinkPreview : IDisposable
             if (!response.IsSuccessStatusCode || (image
                 ? type is not ("image/jpeg" or "image/png" or "image/webp")
                 : type is not ("text/html" or "application/xhtml+xml"))) break;
-            var cap = image ? 192 * 1024 : IsTilda(url) ? 512 * 1024 : 128 * 1024;
+            var cap = image ? PreviewCover.MaxSourceBytes : 512 * 1024;
+            if (image && response.Content.Headers.ContentLength > cap) break;
             await using var stream = await response.Content.ReadAsStreamAsync(ct);
-            var buffer = new byte[cap + 1];
+            var buffer = new byte[image ? cap + 1 : cap];
             int count = await stream.ReadAtLeastAsync(buffer, buffer.Length, false, ct);
             if (image && count > cap) break;
             return (url, buffer[..count]);
@@ -84,7 +85,7 @@ public sealed class LinkPreview : IDisposable
         throw new HttpRequestException();
     }
 
-    private const int MaxChoices = 5;
+    private const int MaxChoices = 8;
 
     private static bool IsTilda(Uri page) =>
         page.IdnHost.EndsWith(".tilda.ws", StringComparison.OrdinalIgnoreCase) ||
@@ -115,7 +116,7 @@ public sealed class LinkPreview : IDisposable
         public Uri? Image => Images.FirstOrDefault();
 
         public async Task<List<byte[]>> LoadImages(Func<Uri, CancellationToken, Task<byte[]>> fetch,
-            CancellationToken ct, bool choices = false)
+            CancellationToken ct, bool choices = false, bool largeCovers = true)
         {
             async Task<byte[]?> Read(Uri url)
             {
@@ -128,7 +129,8 @@ public sealed class LinkPreview : IDisposable
                     var data = await fetch(url, attempt.Token);
                     if (data is [0xff, 0xd8, 0xff, ..] or [137, 80, 78, 71, 13, 10, 26, 10, ..] ||
                         (data.Length >= 12 && data.AsSpan(0, 4).SequenceEqual("RIFF"u8) &&
-                         data.AsSpan(8, 4).SequenceEqual("WEBP"u8))) return data;
+                         data.AsSpan(8, 4).SequenceEqual("WEBP"u8)))
+                        return await PreviewCover.Prepare(data, largeCovers, attempt.Token);
                 }
                 catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException or UriFormatException) { }
                 return null;
@@ -162,8 +164,12 @@ public sealed class LinkPreview : IDisposable
         }
         // A site's social card may be missing, blocked or larger than the preview budget.
         // Consider article covers only, never arbitrary page logos or tracking pixels.
-        var cover = doc.QuerySelector("img.premium-header__image, img[itemprop='image']") ??
-                    doc.QuerySelector("article figure img, main figure img, article img[width]");
+        // Habr puts the author avatar and recommendations inside the article wrapper.
+        var body = page.IdnHost is "habr.com" or "www.habr.com" ? doc.QuerySelector(".article-body") : null;
+        IParentNode content = body ?? (IParentNode)doc;
+        const string featured = "img.premium-header__image, img[itemprop='image']";
+        var figures = body == null ? "article figure img, main figure img, article img[width]" : "figure img, img[width]";
+        var cover = content.QuerySelector(featured) ?? content.QuerySelector(figures);
         string?[] candidates = [
             Meta("og:image:secure_url"), Meta("og:image"), Meta("og:image:url"),
             Meta("twitter:image"), Meta("twitter:image:src"),
@@ -181,8 +187,7 @@ public sealed class LinkPreview : IDisposable
                     "og:image" or "og:image:secure_url" or "og:image:url" or "twitter:image" or "twitter:image:src")
                     yield return tag.GetAttribute("content");
             }
-            foreach (var img in doc.QuerySelectorAll("img.premium-header__image, img[itemprop='image'], " +
-                "article figure img, main figure img, article img[width]"))
+            foreach (var img in content.QuerySelectorAll(featured + ", " + figures))
             {
                 yield return img.GetAttribute("data-src");
                 yield return img.GetAttribute("src");
@@ -219,16 +224,18 @@ public sealed class LinkPreview : IDisposable
             || !Allowed(url)) return Results.BadRequest();
         if (!slots.Wait(0)) return Results.StatusCode(429);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(IsTilda(url) ? 10 : 5));
+        var choices = request.Query["choices"] == "1";
+        limit.CancelAfter(TimeSpan.FromSeconds(choices || IsTilda(url) ? 10 : 5));
         try
         {
             var page = await Fetch(url, false, limit.Token);
             var target = IsTilda(url) && IsTilda(page.Url) && page.Url.Fragment.Length == 0
                 ? new UriBuilder(page.Url) { Fragment = url.Fragment }.Uri : page.Url;
             var parsed = Parse(target, Encoding.UTF8.GetString(page.Bytes));
-            var choices = request.Query["choices"] == "1";
+            // Older clients ignore covers over 192 KiB.
+            var largeCovers = request.Query["coverKiB"] == "300";
             var images = await parsed.LoadImages(async (uri, token) => (await Fetch(uri, true, token)).Bytes,
-                limit.Token, choices);
+                limit.Token, choices, largeCovers);
             var image = images.FirstOrDefault();
             if (!choices) return Results.Ok(new { title = parsed.Title, description = parsed.Description, image });
             return Results.Ok(new { title = parsed.Title, description = parsed.Description, image, alternatives = images.Skip(1) });

@@ -430,7 +430,7 @@ class PhotoSync extends ChangeNotifier {
       });
       final bytes = response.bodyBytes;
       if (bytes.length != meta['size'] ||
-          bytes.length > _chunk ||
+          bytes.length > maxLinkPacketSize ||
           sha256.convert(bytes).toString() != meta['sha256']) {
         throw FormatException(strings.linkVerificationFailed);
       }
