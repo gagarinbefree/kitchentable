@@ -12,7 +12,9 @@ import 'package:kitchentable/photo_transfer.dart';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:kitchentable/link_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kitchentable/main.dart';
 import 'package:kitchentable/chat.dart';
@@ -63,6 +65,73 @@ class _Store implements SavedStore {
 }
 
 void main() {
+  testWidgets(
+    'saved links open after refresh, editing and reopening the chat',
+    (tester) async {
+      const channel = MethodChannel('kitchentable/links');
+      final opened = <String>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'open');
+        opened.add(call.arguments as String);
+        return true;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      const url = 'https://example.org/a?x=2#part';
+      final store = _Store();
+      addTearDown(store.changes.close);
+      final api = DirectFake();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directTransportProvider.overrideWithValue(api),
+            savedStoreProvider.overrideWithValue(store),
+          ],
+          child: const MyApp(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.pump();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Избранное'));
+      await tester.enterText(find.byType(TextField), url);
+      await tap(find.text('Отправить'));
+      expect(store.rows.single['text'], url);
+      expect(opened, isEmpty);
+      final label = find.text(url, findRichText: true);
+      final touch = await tester.startGesture(
+        tester.getTopLeft(label) + const Offset(14, 8),
+      );
+      store.changes.add(null);
+      await tester.pump();
+      await tester.pump();
+      await touch.up();
+      await tester.pumpAndSettle();
+      expect(opened, [url]);
+      await tap(find.text('example.org'));
+      expect(opened, [url, url]);
+
+      await tap(find.byTooltip('Действия с сообщением'));
+      await tap(find.text('Редактировать'));
+      const note = 'См. (example.com/news), www.example.net.';
+      await tester.enterText(find.byType(TextField), note);
+      await tap(find.text('Отправить'));
+      await tap(find.byType(BackButton));
+      await tap(find.text('Избранное'));
+      expect(find.text('example.org'), findsNothing);
+      expect(store.rows.single['text'], note);
+      await tap(find.text('example.com'));
+      expect(opened.last, 'https://example.com/news');
+      expect(api.rows, isEmpty);
+      expect(find.byType(LinkCard), findsOneWidget);
+    },
+  );
+
   test('private queue, name and icon survive offline restart and stay scoped to the owner', () async {
     final disk = MemoryPhotos();
     final cache = await OfflineStore.open(disk, 'notes');

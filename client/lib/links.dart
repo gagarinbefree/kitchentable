@@ -25,6 +25,19 @@ final _web = RegExp(
   caseSensitive: false,
 );
 
+// Bare domains are recognized only for local notes. They must never trigger
+// an automatic lookup when a user types in a direct or group conversation.
+final _savedWeb = RegExp(
+  r'''(?:https?://|www\.|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\b)[^\s<>"'\u00ab\u00bb]*''',
+  caseSensitive: false,
+);
+final _fileName = RegExp(
+  r'\.(?:pdf|txt|docx?|xlsx?|pptx?|jpe?g|png|gif|webp|heic|zip|rar|mp[34]|mov|apk|exe)$',
+  caseSensitive: false,
+);
+final _scheme = RegExp(r'^https?://', caseSensitive: false);
+final _noteBoundary = RegExp(r'''[\s(\[{"'\u00ab]''');
+
 Uri? webAddress(String value) {
   final uri = Uri.tryParse(value);
   if (uri == null ||
@@ -40,10 +53,16 @@ Uri? webAddress(String value) {
   return uri;
 }
 
-Iterable<TextLink> linksIn(String text) sync* {
-  for (final m in _web.allMatches(text)) {
-    if (m.start > 0 && RegExp(r'[\w@]').hasMatch(text[m.start - 1])) continue;
+Iterable<TextLink> linksIn(String text, {bool saved = false}) sync* {
+  final pattern = saved ? _savedWeb : _web;
+  for (final m in pattern.allMatches(text)) {
     var url = m[0]!;
+    final explicit = _scheme.hasMatch(url);
+    if (m.start > 0) {
+      final before = text[m.start - 1];
+      if (RegExp(r'[\w@]').hasMatch(before)) continue;
+      if (saved && !explicit && !_noteBoundary.hasMatch(before)) continue;
+    }
     final balance = '('.allMatches(url).length - ')'.allMatches(url).length;
     var extra = -balance;
     while (url.isNotEmpty &&
@@ -51,9 +70,15 @@ Iterable<TextLink> linksIn(String text) sync* {
             (url.endsWith(')') && extra-- > 0))) {
       url = url.substring(0, url.length - 1);
     }
-    final uri = webAddress(
-      url.toLowerCase().startsWith('www.') ? 'https://$url' : url,
-    );
+    if (!explicit && !url.contains('.')) continue;
+    if (saved &&
+        !explicit &&
+        !url.toLowerCase().startsWith('www.') &&
+        !url.contains('/') &&
+        _fileName.hasMatch(url)) {
+      continue;
+    }
+    final uri = webAddress(explicit ? url : 'https://$url');
     if (uri != null) {
       yield (start: m.start, end: m.start + url.length, uri: uri);
     }
@@ -68,11 +93,14 @@ class LinkContent {
     this.description = '',
     this.image,
     this.preview = true,
+    this.saved = false,
   });
   final String text, title, description;
   final Uint8List? image;
   final bool preview;
-  Uri get first => linksIn(text).first.uri;
+  final bool saved;
+  late final links = List<TextLink>.unmodifiable(linksIn(text, saved: saved));
+  Uri get first => links.first.uri;
 
   factory LinkContent.fromPreview(String text, Map<String, dynamic> fields) {
     String short(String key, int limit) {

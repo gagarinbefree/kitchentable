@@ -154,6 +154,32 @@ class LinkCard extends StatefulWidget {
 
 class _LinkCardState extends State<LinkCard> {
   final _taps = <TapGestureRecognizer>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _bindLinks();
+  }
+
+  @override
+  void didUpdateWidget(LinkCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Keep an active tap alive across rebuilds of the same message.
+    if (oldWidget.content.text != widget.content.text ||
+        oldWidget.content.saved != widget.content.saved) {
+      _clear();
+      _bindLinks();
+    }
+  }
+
+  void _bindLinks() {
+    for (final link in widget.content.links) {
+      _taps.add(
+        TapGestureRecognizer()..onTap = () => openSite(context, link.uri),
+      );
+    }
+  }
+
   void _clear() {
     for (final tap in _taps) {
       tap.dispose();
@@ -169,21 +195,17 @@ class _LinkCardState extends State<LinkCard> {
 
   @override
   Widget build(BuildContext context) {
-    _clear();
     final data = widget.content;
     final ink = widget.ink;
     final first = data.first;
     final spans = <InlineSpan>[];
     var start = 0;
-    for (final match in linksIn(data.text)) {
+    for (final (index, match) in data.links.indexed) {
       spans.add(TextSpan(text: data.text.substring(start, match.start)));
-      final tap = TapGestureRecognizer()
-        ..onTap = () => openSite(context, match.uri);
-      _taps.add(tap);
       spans.add(
         TextSpan(
           text: data.text.substring(match.start, match.end),
-          recognizer: tap,
+          recognizer: _taps[index],
           style: TextStyle(
             decoration: TextDecoration.underline,
             decorationColor: ink,

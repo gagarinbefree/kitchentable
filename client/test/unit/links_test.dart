@@ -350,6 +350,58 @@ void main() {
     );
   });
 
+  testWidgets(
+    'a mouse opens the second saved address independently of the card',
+    (tester) async {
+      final opened = <String>[];
+      final previous = UrlLauncherPlatform.instance;
+      UrlLauncherPlatform.instance = _BrowserLauncher(opened);
+      addTearDown(() => UrlLauncherPlatform.instance = previous);
+      const text = 'example.org/a\nhttps://example.net/b?q=1#c';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LinkCard(LinkContent(text, saved: true), ink: Colors.black),
+          ),
+        ),
+      );
+      final label = find.text(text, findRichText: true);
+      await tester.tapAt(
+        tester.getBottomLeft(label) + const Offset(12, -8),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(opened, ['https://example.net/b?q=1#c']);
+      await tester.tap(find.text('example.org'), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(opened.last, 'https://example.org/a');
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  test(
+    'bare web addresses are local to saved notes and retain their targets',
+    () {
+      const text =
+          'См. (example.org/a(b)?id=1#abc), www.site.com. https://test.org/end';
+      final note = LinkContent(text, saved: true);
+      expect(note.links.map((m) => m.uri.toString()), [
+        'https://example.org/a(b)?id=1#abc',
+        'https://www.site.com',
+        'https://test.org/end',
+      ]);
+      expect(linksIn('example.org/private'), isEmpty);
+      expect(
+        linksIn(
+          'user@example.org photo.jpg todo.txt file:///tmp/site.com ftp://site.com '
+          'javascript:example.org https://a:b@host.test',
+          saved: true,
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   test('a preview never overrides the destination and can be omitted', () {
     const text = 'Читайте https://example.org/article';
     final data = LinkContent.decode(

@@ -209,6 +209,11 @@ class MessageBubble extends StatelessWidget {
     final label = at == null
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
+    // Derive the card from the encrypted note's own text, including old and
+    // offline notes. No preview request or separate attachment is needed.
+    final note = saved && photoId == null
+        ? LinkContent(text, saved: true)
+        : null;
     final isPhoto = photoId != null && voiceSeconds == null && file == null;
     final incoming = Theme.of(context).extension<ChatBubbleTheme>()?.incoming;
     final ink = isPhoto
@@ -334,8 +339,8 @@ class MessageBubble extends StatelessWidget {
                         voiceSeconds: voiceSeconds,
                         ink: ink,
                       )
-                    else if (saved && linksIn(text).isNotEmpty)
-                      LinkCard(LinkContent(text, preview: false), ink: ink)
+                    else if (note != null && note.links.isNotEmpty)
+                      LinkCard(note, ink: ink)
                     else
                       SelectionArea(
                         child: Text(text, style: TextStyle(color: ink)),
