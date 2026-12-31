@@ -51,7 +51,7 @@ class MemoryGroups implements GroupStore {
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: replyTo,
       reactions: const <int, int>{},
-      revision: 0, encrypted: false, bodyEn: null, joined: false,
+      revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
       sentAt: Timestamp.now(),
     ));
     changed.add(null);
@@ -290,7 +290,7 @@ void main() {
     groups.posts.add((
       id: 'joined', sender: 100002, author: 'Миша', body: 'Вступил',
       reactions: const <int, int>{},
-      revision: 0, encrypted: false, bodyEn: null, joined: true, sentAt: Timestamp.fromDate(yesterday), replyTo: null,
+      revision: 0, encrypted: false, bodyEn: null, release: false, joined: true, sentAt: Timestamp.fromDate(yesterday), replyTo: null,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
     ));
     await open(tester, groups);
@@ -531,7 +531,7 @@ void main() {
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
         reactions: const <int, int>{100003: 1, 100004: 1},
-        revision: 0, encrypted: false, bodyEn: null, joined: false,
+        revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
         sentAt: Timestamp(2, 0),
       ));
       final direct = DirectFake()..peers.addAll([100002, 100003]);
@@ -584,7 +584,7 @@ void main() {
       author: 'Михаил',
       body: 'old image',
       reactions: const <int, int>{},
-      revision: 0, encrypted: false, bodyEn: null, joined: false,
+      revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
       photoId: 'photo', roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
       sentAt: Timestamp(2, 0),
@@ -643,7 +643,7 @@ void main() {
       author: 'Иван',
       body: 'Текст',
       reactions: const <int, int>{},
-      revision: 0, encrypted: false, bodyEn: null, joined: false,
+      revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
       sentAt: Timestamp(second, 0),
@@ -706,7 +706,7 @@ void main() {
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
         reactions: const <int, int>{},
-        revision: 0, encrypted: false, bodyEn: null, joined: false,
+        revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
         sentAt: Timestamp(2, 0),
       ));
       await open(tester, groups);
@@ -727,7 +727,7 @@ void main() {
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
         reactions: const <int, int>{},
-        revision: 0, encrypted: false, bodyEn: null, joined: false,
+        revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
         sentAt: Timestamp(3, 0),
       ));
       groups.changed.add(null);
@@ -929,7 +929,7 @@ void main() {
         body: 'Новое сообщение',
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null,
         linkId: null, replyTo: null, reactions: const <int, int>{},
-        revision: 0, encrypted: false, bodyEn: null, joined: false,
+        revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
         sentAt: Timestamp.fromDate(DateTime.now().add(const Duration(seconds: 2))),
       ));
       groups.changed.add(null);
@@ -967,7 +967,7 @@ void main() {
         reactions: const <int, int>{},
         revision: 0,
         encrypted: false,
-        bodyEn: null, joined: false,
+        bodyEn: null, release: false, joined: false,
         sentAt: Timestamp.now(),
       ));
     }
@@ -1062,7 +1062,7 @@ void main() {
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
       reactions: const <int, int>{},
-      revision: 0, encrypted: false, bodyEn: null, joined: false,
+      revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
       sentAt: Timestamp.now(),
     ));
     await open(tester, groups);
@@ -1078,7 +1078,7 @@ void main() {
       photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
       replyTo: null,
       reactions: const <int, int>{},
-      revision: 0, encrypted: false, bodyEn: null, joined: false,
+      revision: 0, encrypted: false, bodyEn: null, release: false, joined: false,
       sentAt: null,
     ));
     groups.changed.add(null);
@@ -1128,7 +1128,7 @@ void main() {
         photoId: null, roundSeconds: null, voiceSeconds: null, file: null, linkId: null,
         replyTo: null,
         reactions: const <int, int>{},
-        revision: 0, encrypted: false, bodyEn: null, joined: true,
+        revision: 0, encrypted: false, bodyEn: null, release: false, joined: true,
         sentAt: Timestamp.now(),
       ));
       groups.changed.add(null);

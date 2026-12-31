@@ -103,7 +103,7 @@ public static class NewsGroup
             tx.Create(post, new
             {
                 sender = Admin, authorName = Name, sentAt = FieldValue.ServerTimestamp,
-                body = Announcement(tag, notes),
+                release = true, body = Announcement(tag, notes),
                 bodyEn = Announcement(tag, notes, english: true)
             });
             // Keep the marker after an admin deletes the post.

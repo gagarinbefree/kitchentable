@@ -68,13 +68,15 @@ test('background push displays a notification and tapping opens the installed ap
   handlers.push({...event,data:{text:()=>'{"type":"voice"}'}}); await done;
   handlers.push({...event,data:{text:()=>'{"type":"file"}'}}); await done;
   handlers.push({...event,data:{text:()=>'{"type":"contactApproval"}'}}); await done;
+  handlers.push({...event,data:{text:()=>'{"type":"release"}'}}); await done;
+  handlers.push({...event,data:{text:()=>'{"type":"release","language":"en"}'}}); await done;
   handlers.push({...event,data:{text:()=>'{"type":"message","language":"en"}'}}); await done;
   handlers.push({...event,data:{text:()=>'{"web_push":8030,"notification":{"lang":"en","data":{"type":"call","voice":true}}}'}}); await done;
   windows = [{url: scope + '../other/', focus() {assert.fail('unrelated app');}}];
   handlers.notificationclick(event); await done;
   windows.push({url: scope, focus() {seen.push('focused');}});
   handlers.notificationclick(event); await done;
-  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],['KitchenTable','Видеокружок'],['KitchenTable','Голосовое сообщение'],['KitchenTable','Файл'],['KitchenTable','Заявка на добавление абонента'],['KitchenTable','New message'],['KitchenTable','Incoming voice call. Tap to answer.'],scope,'focused']);
+  assert.deepEqual(seen, [['KitchenTable','Входящий звонок'],['KitchenTable','Новое сообщение'],['KitchenTable','Фото'],['KitchenTable','Видеокружок'],['KitchenTable','Голосовое сообщение'],['KitchenTable','Файл'],['KitchenTable','Заявка на добавление абонента'],['KitchenTable','Вышла новая версия KitchenTable'],['KitchenTable','A new version of KitchenTable is available'],['KitchenTable','New message'],['KitchenTable','Incoming voice call. Tap to answer.'],scope,'focused']);
 });
 test('ending a call dismisses only that invitation without waking a different session',async()=>{
   const handlers={},closed=[];

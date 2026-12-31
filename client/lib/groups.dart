@@ -59,6 +59,7 @@ typedef GroupPost = ({
   String author,
   String body,
   String? bodyEn,
+  bool release,
   bool joined,
   Map<int, int> reactions,
   int revision,
@@ -75,6 +76,10 @@ typedef GroupPost = ({
 // Translate only typed events and the alternative text of an unedited
 // announcement. User text and the offline cache always retain the original.
 extension GroupPostDisplay on GroupPost {
+  bool incomingFor(String group, int owner) =>
+      sender != owner ||
+      (group == newsGroupId && sender == administratorNumber && release);
+
   String get displayBody {
     if (joined) {
       // Preserve older wording on Russian devices, including cached events.
@@ -121,11 +126,6 @@ AsyncValue<List<GroupPost>> _firstPage(Ref ref, GroupSession session) =>
 
 final groupHistoryProvider = StreamProvider.autoDispose
     .family<List<GroupPost>, GroupHistory>((ref, request) {
-      if (request.limit == 1) {
-        final full = _firstPage(ref, request.session);
-        if (full.hasError) return Stream.error(full.error!, full.stackTrace);
-        return Stream.value(full.value?.take(1).toList() ?? []);
-      }
       final cache = ref.watch(groupArchiveProvider);
       final store = ref.watch(groupStoreProvider);
       final session = request.session;
@@ -171,6 +171,31 @@ typedef UnreadRange = ({
   Timestamp end,
   String endId,
 });
+
+// Older server announcements had a translated body but no release flag.
+// Neither field can be supplied by clients writing group messages.
+bool releasePost(Map<String, dynamic> data) =>
+    data['sender'] == administratorNumber &&
+    (data['release'] == true ||
+        (data['release'] == null && data['bodyEn'] is String));
+
+int? unreadNews(List<GroupPost> page, UnreadRange range, int owner) {
+  final start = page.indexWhere((post) => post.id == range.endId);
+  if (start < 0) return null;
+  final cursor = GroupEntry(
+    newsGroupId,
+    readAt: range.since,
+    readId: range.sinceId,
+  );
+  var count = 0;
+  for (final post in page.skip(start)) {
+    if (cursor.hasRead(post)) return count;
+    if (post.incomingFor(newsGroupId, owner)) count++;
+  }
+  // An older unread tail may extend beyond the loaded page.
+  return page.length < historyPageSize ? count : null;
+}
+
 final groupUnreadProvider = FutureProvider.autoDispose.family<int, UnreadRange>(
   (ref, range) {
     ref.watch(
@@ -179,6 +204,14 @@ final groupUnreadProvider = FutureProvider.autoDispose.family<int, UnreadRange>(
     final cache = ref.watch(groupArchiveProvider);
     final id = range.session.id;
     final store = ref.watch(groupStoreProvider);
+    if (id == newsGroupId) {
+      final owner = ref.watch(directChatProvider.select((s) => s.number));
+      final page = _firstPage(ref, range.session).value;
+      if (page != null && owner != null) {
+        final count = unreadNews(page, range, owner);
+        if (count != null) return count;
+      }
+    }
     if (store == null) return cache.unread[id] ?? 0;
     return store.unread(range).then((total) {
       if (ref.mounted) {
@@ -453,6 +486,7 @@ class FirebaseGroups implements GroupStore {
       bodyEn: groupId == newsGroupId && data['sender'] == administratorNumber
           ? data['bodyEn'] as String?
           : null,
+      release: groupId == newsGroupId && releasePost(data),
       joined: data['kind'] == 'memberJoined',
       reactions: {
         for (final entry in (data['reactions'] as Map? ?? const {}).entries)
@@ -587,6 +621,23 @@ class FirebaseGroups implements GroupStore {
     var query = _timeline(range.session).startAt([range.end, range.endId]);
     if (range.since != null) {
       query = query.endBefore([range.since, range.sinceId]);
+    }
+    if (range.session.id == newsGroupId) {
+      // Only the administrator can write news. All posts are incoming
+      // for readers, but the administrator counts just automated releases.
+      if (number != administratorNumber) {
+        return (await query.count().get()).count ?? 0;
+      }
+      var total = 0;
+      while (true) {
+        final page = await query
+            .limit(100)
+            .get(const GetOptions(source: Source.server));
+        total += page.docs.where((doc) => releasePost(doc.data())).length;
+        if (page.docs.length < 100) return total;
+        final last = page.docs.last;
+        query = query.startAfter([last.get('sentAt'), last.id]);
+      }
     }
     final result = await Future.wait([
       query.count().get(),

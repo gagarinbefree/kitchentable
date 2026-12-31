@@ -219,6 +219,44 @@ public class NewsTests
         Assert.Empty(await messages.GetSnapshotAsync());
     }
 
+    [Fact, Trait("Category","GroupIntegration")]
+    public async Task Release_push_includes_the_admin_but_not_readers_who_read_or_left_or_a_manual_author()
+    {
+        var db = await Seed();
+        await Member(db, Bob).SetAsync(new { state = "removed" });
+        await NewsGroup.Announce(db, "v1.0.140", DateTimeOffset.UtcNow.AddMinutes(1), default);
+        var messages = db.Collection($"groups/{News}/messages");
+        var release = Assert.Single(await messages.GetSnapshotAsync());
+        Assert.True(release.GetValue<bool>("release"));
+        Assert.Equal(new[] { Admin, Alice }, (await MessagePushWorker.Recipients(release, default)).Order());
+        await Member(db, Admin).UpdateAsync(new Dictionary<string, object>
+        {
+            ["readAt"] = release.GetValue<Timestamp>("sentAt"), ["readId"] = release.Id
+        });
+        Assert.Equal(new[] { Alice }, await MessagePushWorker.Recipients(release, default));
+        var manual = await messages.AddAsync(new
+        {
+            sender = Admin, body = release.GetValue<string>("body"), sentAt = FieldValue.ServerTimestamp
+        });
+        Assert.Equal(new[] { Alice }, await MessagePushWorker.Recipients(await manual.GetSnapshotAsync(), default));
+        await NewsGroup.Announce(db, "v1.0.141", DateTimeOffset.UtcNow.AddMinutes(2), default);
+        var next = (await messages.GetSnapshotAsync()).Single(m => m.Id != manual.Id && m.Id != release.Id);
+        Assert.Equal(new[] { Admin, Alice }, (await MessagePushWorker.Recipients(next, default)).Order());
+    }
+
+    [Theory, Trait("Category","Unit")]
+    [InlineData(false, "Вышла новая версия KitchenTable")]
+    [InlineData(true, "A new version of KitchenTable is available")]
+    public async Task Android_announces_a_release_in_the_news_group(bool english, string expected)
+    {
+        using var payload = MessagePushWorker.AndroidPayload("example", News, Timestamp.GetCurrentTimestamp(),
+            TimeSpan.FromMinutes(1), english: english, release: true);
+        using var json = System.Text.Json.JsonDocument.Parse(await payload.ReadAsStringAsync());
+        var message = json.RootElement.GetProperty("message");
+        Assert.Equal(expected, message.GetProperty("notification").GetProperty("body").GetString());
+        Assert.Equal("group_message:" + News, message.GetProperty("android").GetProperty("notification").GetProperty("tag").GetString());
+    }
+
     [Fact, Trait("Category","Unit")]
     public void Release_notes_are_separate_for_each_language()
     {

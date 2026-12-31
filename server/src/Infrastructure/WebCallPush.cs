@@ -42,10 +42,10 @@ public sealed class WebCallPush(IHttpClientFactory clients, IConfiguration confi
     private readonly Lazy<WebPushAuthorization> signer = new(() =>
         new WebPushAuthorization(File.ReadAllText(config["WebPush:KeyFile"] ?? "/run/secrets/web-push.pem")));
 
-    public Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false)
+    public Task SendMessage(DocumentSnapshot registration, TimeSpan remaining, CancellationToken ct, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false, bool release = false)
     {
-        var type = approval ? "contactApproval" : file ? "file" : voice ? "voice" : video ? "roundVideo" : photo ? "photo" : "message";
-        return Deliver(registration, JsonSerializer.Serialize(new { type, language = UsesEnglish(registration) ? "en" : "ru" }), "messages", Math.Max(0, (int)remaining.TotalSeconds), ct);
+        var type = release ? "release" : approval ? "contactApproval" : file ? "file" : voice ? "voice" : video ? "roundVideo" : photo ? "photo" : "message";
+        return Deliver(registration, JsonSerializer.Serialize(new { type, language = UsesEnglish(registration) ? "en" : "ru" }), release ? "releases" : "messages", Math.Max(0, (int)remaining.TotalSeconds), ct);
     }
 
     internal static bool UsesEnglish(DocumentSnapshot registration) =>

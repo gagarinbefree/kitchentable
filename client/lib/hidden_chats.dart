@@ -88,7 +88,7 @@ final hiddenChatsProvider = Provider.autoDispose<Map<String, int>>((ref) {
         (posts?.any(
               (p) =>
                   !p.joined &&
-                  p.sender != owner &&
+                  p.incomingFor(session.id, owner) &&
                   (p.sentAt?.microsecondsSinceEpoch ?? 0) > at,
             ) ??
             false)) {

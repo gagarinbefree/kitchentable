@@ -11,3 +11,4 @@
 - Tap a link or its site card in Saved Messages to open it. Refreshing your notes no longer interrupts a tap.
 - Choose from up to eight covers for a link. SkiaSharp compresses large illustrations from articles, including those on Habr, to 300 KiB or less.
 - In Saved Messages, choose a cover from the site or your own photos when pasting a link or editing a note. The cover is saved on this device.
+- New release announcements in News now trigger notifications and count as unread for everyone, including the administrator.

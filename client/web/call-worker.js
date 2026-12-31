@@ -81,8 +81,8 @@ self.addEventListener('push', event => {
   const call = payload?.type === 'call';
   const expired = call && Number.isFinite(payload.expiresAt) && payload.expiresAt <= Date.now();
   const messages = en
-    ? {contactApproval: 'Contact request', file: 'File', voice: 'Voice message', roundVideo: 'Video message', photo: 'Photo'}
-    : {contactApproval: 'Заявка на добавление абонента', file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
+    ? {release: 'A new version of KitchenTable is available', contactApproval: 'Contact request', file: 'File', voice: 'Voice message', roundVideo: 'Video message', photo: 'Photo'}
+    : {release: 'Вышла новая версия KitchenTable', contactApproval: 'Заявка на добавление абонента', file: 'Файл', voice: 'Голосовое сообщение', roundVideo: 'Видеокружок', photo: 'Фото'};
   const body = expired ? (en ? 'Missed call' : 'Пропущенный звонок') : call && en
     ? (payload.groupVideo === true ? 'Incoming group video call. Tap to answer.' :
        payload.voice === true ? 'Incoming voice call. Tap to answer.' :
@@ -95,7 +95,7 @@ self.addEventListener('push', event => {
   const notify = self.registration.showNotification('KitchenTable', {
     body,
     data: call ? {id: payload.id} : {},
-    tag: expired ? 'kitchentable-missed' : call ? 'kitchentable-call' : 'kitchentable-messages',
+    tag: expired ? 'kitchentable-missed' : call ? 'kitchentable-call' : payload?.type === 'release' ? 'kitchentable-release' : 'kitchentable-messages',
     icon: new URL('icons/Icon-192.png', self.registration.scope).href
   });
   const wakeVisible = call && !expired ? appWindows().then(windows => {

@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:kitchentable/chat.dart';
 import 'package:kitchentable/groups.dart';
 import 'package:kitchentable/main.dart';
+import 'package:kitchentable/offline.dart';
 import 'package:kitchentable/room_transport.dart';
 import 'package:kitchentable/windows_notifications.dart';
 import 'package:material_ui/material_ui.dart';
@@ -36,7 +37,159 @@ class _Toasts implements WindowsToasts {
   void cancel(String target) => removed.add(target);
 }
 
+GroupPost _news(int id, {bool manual = false, bool legacy = false}) =>
+    decodePost({
+      'id': '$id',
+      'sender': 100001,
+      'author': 'Юра Админ',
+      'body': 'Выпуск $id',
+      if (!manual && !legacy) 'release': true,
+      if (legacy) 'bodyEn': 'Release $id',
+      'revision': 0,
+      'encrypted': false,
+      'joined': false,
+      'votes': <String, dynamic>{},
+      'sent': [id, 0],
+    });
+
 void main() {
+  test(
+    'news readers count all posts, while the author counts only releases',
+    () {
+      final session = (
+        id: newsGroupId,
+        name: 'Читатель',
+        joinedAt: Timestamp(1, 0),
+      );
+      final range = (
+        session: session,
+        since: Timestamp(1, 0),
+        sinceId: '1',
+        end: Timestamp(4, 0),
+        endId: '4',
+      );
+      final page = [
+        _news(4, manual: true),
+        _news(3),
+        _news(2, legacy: true),
+        _news(1),
+      ];
+      expect(unreadNews(page, range, 100002), 3);
+      expect(unreadNews(page, range, 100001), 2);
+      expect(
+        decodePost(encodePost(page[1])).incomingFor(newsGroupId, 100001),
+        isTrue,
+      );
+      expect(page[1].incomingFor('other-group', 100001), isFalse);
+      expect(
+        unreadNews(
+          [_news(4), ...List.filled(historyPageSize - 1, _news(3))],
+          range,
+          100001,
+        ),
+        isNull,
+      );
+    },
+  );
+
+  testWidgets(
+    'news counts releases for the administrator, clears after reading and Windows alerts once',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final toasts = _Toasts();
+      final peer = _Peer();
+      final session = (
+        id: newsGroupId,
+        name: 'Юра Админ',
+        joinedAt: Timestamp(1, 0),
+      );
+      final entries = StreamController<List<GroupEntry>>.broadcast();
+      final posts = StreamController<List<GroupPost>>.broadcast();
+      void state(AppLifecycleState value) =>
+          tester.binding.handleAppLifecycleStateChanged(value);
+      void read(int id) => entries.add([
+        GroupEntry(
+          newsGroupId,
+          session: session,
+          readAt: Timestamp(id, 0),
+          readId: '$id',
+        ),
+      ]);
+      try {
+        state(AppLifecycleState.resumed);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              directTransportProvider.overrideWithValue(peer),
+              windowsToastsProvider.overrideWithValue(toasts),
+              groupEntriesProvider.overrideWith((ref) => entries.stream),
+              groupDetailsProvider(newsGroupId).overrideWith(
+                (ref) => Stream.value((title: 'Новости', owner: 100001)),
+              ),
+              groupHistoryProvider((session: session, limit: 40))
+                  .overrideWith((ref) => posts.stream),
+            ],
+            child: const MyApp(),
+          ),
+        );
+        await tester.pumpAndSettle();
+        read(1);
+        await tester.pumpAndSettle();
+        posts.add([_news(2, manual: true)]);
+        await tester.pumpAndSettle();
+        expect(find.byType(Badge), findsNothing);
+        state(AppLifecycleState.inactive);
+        state(AppLifecycleState.hidden);
+        final history = [
+          _news(4),
+          _news(3, legacy: true),
+          _news(2, manual: true),
+        ];
+        posts.add(history);
+        await tester.pump();
+        await tester.pump();
+        posts.add(history);
+        await tester.pump();
+        await tester.pump();
+        expect(toasts.shown, hasLength(1));
+        expect(toasts.shown.single.$1, 'group:$newsGroupId');
+        expect(toasts.shown.single.$3, 'Выпуск 4');
+        posts.add([_news(5, manual: true), ...history]);
+        await tester.pump();
+        await tester.pump();
+        expect(toasts.shown, hasLength(1));
+        state(AppLifecycleState.inactive);
+        state(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+        final badges = find.byType(Badge);
+        expect(
+          find.descendant(of: badges, matching: find.text('2')),
+          findsOneWidget,
+        );
+        read(3);
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: badges, matching: find.text('1')),
+          findsOneWidget,
+        );
+        read(5);
+        await tester.pumpAndSettle();
+        expect(badges, findsNothing);
+        expect(toasts.removed, contains('group:$newsGroupId'));
+      } finally {
+        if (tester.binding.lifecycleState == AppLifecycleState.hidden) {
+          state(AppLifecycleState.inactive);
+        }
+        state(AppLifecycleState.resumed);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await entries.close();
+        await posts.close();
+        await peer.edits.close();
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
   testWidgets(
     'Windows tray alerts carry new message text and dismiss calls answered elsewhere',
     (tester) async {
@@ -62,7 +215,9 @@ void main() {
         body: 'Группа $id',
         revision: 0,
         encrypted: false,
-        bodyEn: null, joined: false,
+        bodyEn: null,
+        release: false,
+        joined: false,
         reactions: const <int, int>{},
         photoId: null,
         file: null,
@@ -87,10 +242,8 @@ void main() {
               groupDetailsProvider('test').overrideWith(
                 (ref) => Stream.value((title: 'Друзья', owner: 100001)),
               ),
-              groupHistoryProvider((session: session, limit: 1))
-                  .overrideWith((ref) => posts.stream),
               groupHistoryProvider((session: session, limit: 40))
-                  .overrideWith((ref) => Stream.value([post(3)])),
+                  .overrideWith((ref) => posts.stream),
             ],
             child: const MyApp(),
           ),
@@ -164,6 +317,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byTooltip('Голосовой звонок'), findsOneWidget);
       } finally {
+        if (tester.binding.lifecycleState == AppLifecycleState.hidden) {
+          state(AppLifecycleState.inactive);
+        }
         state(AppLifecycleState.resumed);
         await tester.pumpWidget(const SizedBox.shrink());
         await posts.close();

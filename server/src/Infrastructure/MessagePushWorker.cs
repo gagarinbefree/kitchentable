@@ -65,6 +65,13 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
             : query.StartAt(at);
     }
 
+    // Release posts carry the administrator's byline but have no sending device.
+    // Older releases were the only server-written bilingual news posts.
+    private static bool IsRelease(DocumentSnapshot message) =>
+        message.Reference.Parent.Parent is { Id: NewsGroup.Id, Parent.Id: "groups", Parent.Parent: null } &&
+        message.GetValue<long>("sender") == AdministratorContacts.Number &&
+        (message.TryGetValue<bool>("release", out var release) ? release : message.ContainsField("bodyEn"));
+
     public static async Task<List<long>> Recipients(DocumentSnapshot message, CancellationToken ct)
     {
         var parent = message.Reference.Parent.Parent;
@@ -85,7 +92,8 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         if (!header.Exists || header.ContainsField("deleting") || header.ContainsField("deleted")) return [];
         var members = await parent.Collection("groupMembers").WhereEqualTo("state", "active").GetSnapshotAsync(ct);
         var sent = message.GetValue<Timestamp>("sentAt");
-        return members.Documents.Where(m => m.GetValue<long>("number") != sender && m.GetValue<Timestamp>("joinedAt") <= sent
+        var release = IsRelease(message);
+        return members.Documents.Where(m => (release || m.GetValue<long>("number") != sender) && m.GetValue<Timestamp>("joinedAt") <= sent
             && (!m.TryGetValue<Timestamp>("readAt", out var readAt) || readAt < sent ||
                 (readAt == sent && string.CompareOrdinal(m.GetValue<string>("readId"), message.Id) < 0)))
             .Select(m => m.GetValue<long>("number")).ToList();
@@ -168,12 +176,13 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         var voice = message.ContainsField("voiceSeconds");
         var file = message.ContainsField("fileName");
         var approval = message.ContainsField("approvalId");
-        if (platform == "web") { await web.SendMessage(registration, remaining, ct, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval); return; }
+        var release = IsRelease(message);
+        if (platform == "web") { await web.SendMessage(registration, remaining, ct, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval, release); return; }
         using var request = new HttpRequestMessage(HttpMethod.Post, $"https://fcm.googleapis.com/v1/projects/{access.Project}/messages:send");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", await access.FcmAccessToken(ct));
         var conversation = message.Reference.Parent.Parent!;
         request.Content = AndroidPayload(registration.GetValue<string>("token"),
-            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval, WebCallPush.UsesEnglish(registration));
+            conversation.Parent.Id == "groups" ? conversation.Id : null, message.GetValue<Timestamp>("sentAt"), remaining, message.ContainsField("photoId"), message.ContainsField("roundSeconds"), voice, file, approval, WebCallPush.UsesEnglish(registration), release);
         using var response = await clients.CreateClient("fcm").SendAsync(request, ct);
         if (response.IsSuccessStatusCode) return;
         if (!(await response.Content.ReadAsStringAsync(ct)).Contains("UNREGISTERED", StringComparison.Ordinal))
@@ -182,7 +191,7 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
         catch (RpcException e) when (e.StatusCode == StatusCode.FailedPrecondition) { }
     }
 
-    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false, bool english = false)
+    public static HttpContent AndroidPayload(string token, string? groupId, Timestamp sentAt, TimeSpan remaining, bool photo = false, bool video = false, bool voice = false, bool file = false, bool approval = false, bool english = false, bool release = false)
     {
         var tag = groupId != null ? $"group_message:{groupId}" : "direct_message";
         return JsonContent.Create(new
@@ -190,14 +199,15 @@ public sealed class MessagePushWorker(TurnAccess access, WebCallPush web, IHttpC
             message = new
             {
                 token,
-                notification = new { title = "KitchenTable", body = english
-                    ? (approval ? "Contact request" : file ? "File" : voice ? "Voice message" : video ? "Video message" : photo ? "Photo" : "New message")
+                notification = new { title = "KitchenTable", body = release
+                    ? (english ? "A new version of KitchenTable is available" : "Вышла новая версия KitchenTable")
+                    : english ? (approval ? "Contact request" : file ? "File" : voice ? "Voice message" : video ? "Video message" : photo ? "Photo" : "New message")
                     : approval ? "Заявка на добавление абонента" : file ? "Файл" : voice ? "Голосовое сообщение" : video ? "Видеокружок" : photo ? "Фото" : "Новое сообщение" },
                 android = new
                 {
                     priority = "high",
                     ttl = $"{(int)remaining.TotalSeconds}s",
-                    collapse_key = "text_messages",
+                    collapse_key = release ? "releases" : "text_messages",
                     notification = new
                     {
                         tag, channel_id = "incoming_messages", icon = "ic_message_notification",

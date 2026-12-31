@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'localization.dart';
 import 'chat.dart';
 import 'groups.dart';
+import 'offline.dart' show historyPageSize;
 import 'profiles.dart';
 import 'room_transport.dart' show MessageDisplay;
 import 'unread.dart';
@@ -169,7 +170,9 @@ class WindowsInboxAlerts {
       (_, _) {},
     );
     final posts = ref.listenManual(
-      groupHistoryProvider((session: session, limit: 1)),
+      // A minimized window may have no frames to rebuild a derived provider.
+      // Listen directly to the shared page's Firestore stream.
+      groupHistoryProvider((session: session, limit: historyPageSize)),
       (_, snapshot) {
         final value = snapshot.value;
         if (value == null) return;
@@ -195,7 +198,7 @@ class WindowsInboxAlerts {
             owner == null ||
             !background ||
             post.joined ||
-            post.sender == owner) {
+            !post.incomingFor(session.id, owner)) {
           return;
         }
         final entry = ref
