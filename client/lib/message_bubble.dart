@@ -13,6 +13,7 @@ import 'photo_transfer.dart';
 import 'photo_widgets.dart';
 import 'link_widgets.dart';
 import 'links.dart';
+import 'saved_notes.dart';
 
 class _StatusIcon extends StatelessWidget {
   const _StatusIcon({required this.status, required this.ink});
@@ -116,6 +117,7 @@ class MessageBubble extends StatelessWidget {
     this.onEdit,
     this.queued = false,
     this.saved = false,
+    this.savedCard,
     this.edited = false,
     this.reactions,
     this.onReply,
@@ -130,6 +132,7 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onEdit;
   final bool queued;
   final bool saved;
+  final SavedCardKey? savedCard;
   final bool edited;
   final Widget? reactions;
   final VoidCallback? onReply;
@@ -209,8 +212,8 @@ class MessageBubble extends StatelessWidget {
     final label = at == null
         ? author
         : '$author · ${at.hour.toString().padLeft(2, '0')}:${at.minute.toString().padLeft(2, '0')}';
-    // Derive the card from the encrypted note's own text, including old and
-    // offline notes. No preview request or separate attachment is needed.
+    // Never fetch an old note's URL when opening history. Its own text
+    // remains the source of the destination even without a cached cover.
     final note = saved && photoId == null
         ? LinkContent(text, saved: true)
         : null;
@@ -340,7 +343,20 @@ class MessageBubble extends StatelessWidget {
                         ink: ink,
                       )
                     else if (note != null && note.links.isNotEmpty)
-                      LinkCard(note, ink: ink)
+                      Consumer(
+                        builder: (context, ref, _) {
+                          final card = savedCard == null
+                              ? null
+                              : ref
+                                    .watch(savedCardProvider(savedCard!))
+                                    .asData
+                                    ?.value;
+                          return LinkCard(
+                            card != null && card.text == text ? card : note,
+                            ink: ink,
+                          );
+                        },
+                      )
                     else
                       SelectionArea(
                         child: Text(text, style: TextStyle(color: ink)),

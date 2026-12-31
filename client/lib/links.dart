@@ -42,6 +42,9 @@ final _fileName = RegExp(
 final _scheme = RegExp(r'^https?://', caseSensitive: false);
 final _noteBoundary = RegExp(r'''[\s(\[{"'\u00ab]''');
 
+bool isExplicitLink(String text, TextLink link) =>
+    _web.matchAsPrefix(text, link.start) != null;
+
 Uri? webAddress(String value) {
   final uri = Uri.tryParse(value);
   if (uri == null ||
@@ -106,7 +109,11 @@ class LinkContent {
   late final links = List<TextLink>.unmodifiable(linksIn(text, saved: saved));
   Uri get first => links.first.uri;
 
-  factory LinkContent.fromPreview(String text, Map<String, dynamic> fields) {
+  factory LinkContent.fromPreview(
+    String text,
+    Map<String, dynamic> fields, {
+    bool saved = false,
+  }) {
     String short(String key, int limit) {
       final value = fields[key];
       return value is String && value.length <= limit ? value : '';
@@ -129,18 +136,18 @@ class LinkContent {
       description: short('description', 300),
       image: image,
       preview: fields['preview'] != false,
+      saved: saved,
     );
   }
 
-  Uint8List encode() => utf8.encode(
-    jsonEncode({
-      'text': text,
-      'title': title,
-      'description': description,
-      'preview': preview,
-      if (image != null) 'image': base64Encode(image!),
-    }),
-  );
+  Map<String, dynamic> toJson() => {
+    'text': text,
+    'title': title,
+    'description': description,
+    'preview': preview,
+    if (image != null) 'image': base64Encode(image!),
+  };
+  Uint8List encode() => utf8.encode(jsonEncode(toJson()));
   factory LinkContent.decode(List<int> bytes) {
     final fields = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     final text = fields['text'];

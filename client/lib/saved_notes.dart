@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'localization.dart';
+import 'links.dart';
 import 'chat.dart';
 import 'deferred.dart';
 import 'diagnostics.dart';
@@ -177,6 +178,16 @@ class FirebaseSaved implements SavedStore {
     });
   }
 }
+
+typedef SavedCardKey = ({int owner, String id, int revision});
+
+final savedCardProvider = FutureProvider.autoDispose
+    .family<LinkContent?, SavedCardKey>((ref, key) async {
+      final cache = ref.watch(offlineProvider);
+      final card = await cache?.readNoteCard(key.owner, key.id);
+      if (card == null || card['revision'] != key.revision) return null;
+      return LinkContent.fromPreview(card['text'], card, saved: true);
+    });
 
 typedef NotesQuery = ({int owner, int limit});
 NotesQuery recentNotes(int owner) => (owner: owner, limit: historyPageSize);

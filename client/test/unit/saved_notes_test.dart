@@ -14,6 +14,8 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:kitchentable/link_service.dart';
 import 'package:kitchentable/link_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:kitchentable/main.dart';
@@ -25,6 +27,27 @@ import 'package:kitchentable/hidden_chats.dart';
 
 import '../support/direct_fake.dart';
 import '../photo_transfer_test.dart' show MemoryPhotos;
+
+class _Previews implements LinkService {
+  final calls = <Uri>[];
+  final covers = [
+    for (var i = 0; i < 8; i++)
+      img.encodePng(img.Image(width: 8 + i, height: 6)),
+  ];
+
+  @override
+  Future<Json> preview(Uri uri, {bool choices = false}) async {
+    calls.add(uri);
+    return {
+      'title': 'Habr article',
+      'image': base64Encode(covers.first),
+      if (choices) 'alternatives': covers.skip(1).map(base64Encode).toList(),
+    };
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 class _Disconnected extends DirectFake {
   @override
@@ -65,6 +88,84 @@ class _Store implements SavedStore {
 }
 
 void main() {
+  testWidgets(
+    'Saved Messages selects a Habr cover and restores it without fetching history',
+    (tester) async {
+      const url = 'https://habr.com/ru/articles/1127206/';
+      final store = _Store();
+      addTearDown(store.changes.close);
+      final previews = _Previews();
+      final disk = MemoryPhotos();
+      final offline = await OfflineStore.open(disk, 'only-this-installation');
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            directTransportProvider.overrideWithValue(DirectFake()),
+            savedStoreProvider.overrideWithValue(store),
+            offlineProvider.overrideWithValue(offline),
+            linkServiceProvider.overrideWithValue(previews),
+          ],
+          child: const MyApp(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 10));
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.pump();
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('Избранное'));
+      await tester.enterText(find.byType(TextField), 'Заметка $url');
+      await tester.pump(const Duration(milliseconds: 710));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 8'), findsOneWidget);
+      await tap(find.byTooltip('Предыдущая обложка'));
+      expect(find.text('8 / 8'), findsOneWidget);
+      await tap(find.text('Отправить'));
+      LinkCard card() => tester.widget<LinkCard>(find.byType(LinkCard));
+      expect(card().content.image, previews.covers.last);
+      expect(card().content.title, 'Habr article');
+      expect(store.rows.single['text'], 'Заметка $url');
+      final id = store.rows.single['id'] as String;
+      expect(store.rows.single.containsKey('image'), isFalse);
+      expect(
+        disk.files.values.any((v) => latin1.decode(v).contains('habr.com')),
+        isFalse,
+      );
+      expect(await offline.readNoteCard(100002, id), isNull);
+      final reopened = await OfflineStore.open(disk, 'only-this-installation');
+      expect(
+        (await reopened.readNoteCard(100001, id))?['image'],
+        base64Encode(previews.covers.last),
+      );
+      await tap(find.byType(BackButton));
+      await tap(find.text('Избранное'));
+      expect(card().content.image, previews.covers.last);
+      expect(previews.calls, [Uri.parse(url)]);
+      await tap(find.byTooltip('Действия с сообщением'));
+      await tap(find.text('Редактировать'));
+      await tester.pump(const Duration(milliseconds: 710));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 8'), findsOneWidget);
+      await tap(find.byTooltip('Следующая обложка'));
+      await tap(find.text('Отправить'));
+      expect(card().content.image, previews.covers.first);
+      await tap(find.byTooltip('Действия с сообщением'));
+      await tap(find.text('Редактировать'));
+      await tester.enterText(find.byType(TextField), 'Только текст');
+      await tap(find.text('Отправить'));
+      expect(find.byType(LinkCard), findsNothing);
+      expect(find.text('Только текст'), findsOneWidget);
+      expect(await offline.readNoteCard(100001, id), isNull);
+      final count = previews.calls.length;
+      await tester.enterText(find.byType(TextField), 'example.org/private');
+      await tester.pump(const Duration(seconds: 1));
+      expect(previews.calls, hasLength(count));
+    },
+  );
+
   testWidgets(
     'saved links open after refresh, editing and reopening the chat',
     (tester) async {

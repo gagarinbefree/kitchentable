@@ -14,9 +14,10 @@ import 'groups.dart';
 import 'outbox.dart';
 
 class LinkDraft extends TextEditingController {
-  LinkDraft(this.lookup, {this.pickCover = pickLinkCover}) {
+  LinkDraft(this.lookup, {this.pickCover = pickLinkCover, this.saved = false}) {
     addListener(_changed);
   }
+  final bool saved;
   final Future<Map<String, dynamic>> Function(Uri) lookup;
   final Future<Uint8List?> Function() pickCover;
   bool picking = false;
@@ -85,7 +86,12 @@ class LinkDraft extends TextEditingController {
   }
 
   void _changed() {
-    final current = linksIn(text).firstOrNull?.uri;
+    final first = linksIn(text, saved: saved).firstOrNull;
+    // Keep bare domains inside private notes local. As in other chats,
+    // a preview is requested only for an explicit web address.
+    final current = first != null && (!saved || isExplicitLink(text, first))
+        ? first.uri
+        : null;
     if (url == current) return;
     url = current;
     _timer?.cancel();
@@ -138,9 +144,10 @@ class LinkDraft extends TextEditingController {
   }
 
   LinkContent get content => dismissed
-      ? LinkContent(text.trim(), preview: false)
+      ? LinkContent(text.trim(), preview: false, saved: saved)
       : LinkContent(
           text.trim(),
+          saved: saved,
           title: _preview?.title ?? '',
           description: _preview?.description ?? '',
           image: _covers.isEmpty ? null : _covers[_selected],
@@ -187,10 +194,14 @@ class LinkDraft extends TextEditingController {
   }
 }
 
-LinkDraft chatDraft(WidgetRef ref) => LinkDraft(
-  (uri) async =>
-      await ref.read(linkServiceProvider)?.preview(uri, choices: true) ?? {},
-);
+LinkDraft chatDraft(WidgetRef ref, {bool saved = false}) => LinkDraft((
+  uri,
+) async {
+  if (saved && ref.read(directChatProvider).connection != Connection.online) {
+    return {};
+  }
+  return await ref.read(linkServiceProvider)?.preview(uri, choices: true) ?? {};
+}, saved: saved);
 
 class DraftPreview extends StatelessWidget {
   const DraftPreview(this.draft, {required this.sending, super.key});

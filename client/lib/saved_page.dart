@@ -13,6 +13,7 @@ import 'chat_history_list.dart';
 import 'conversation_header.dart';
 import 'deferred.dart';
 import 'inbox_list.dart';
+import 'link_draft.dart';
 import 'message_bubble.dart';
 import 'message_composer.dart';
 import 'offline.dart';
@@ -207,16 +208,20 @@ class _SavedPage extends ConsumerStatefulWidget {
 
 class _SavedPageState extends ConsumerState<_SavedPage> {
   int get owner => widget.owner;
-  final controller = TextEditingController();
+  late final draft = chatDraft(ref, saved: true);
+  late final editor = chatDraft(ref, saved: true);
+  LinkDraft get controller => edit == null ? draft : editor;
+  SavedCardKey _card(Json row) =>
+      (owner: owner, id: row['id'], revision: row['revision'] ?? 0);
   final scroll = ScrollController();
   final focus = FocusNode();
   int limit = historyPageSize;
   Json? edit, reply;
   bool busy = false;
-  String draft = '';
   @override
   void dispose() {
-    controller.dispose();
+    draft.dispose();
+    editor.dispose();
     scroll.dispose();
     focus.dispose();
     super.dispose();
@@ -224,16 +229,32 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
 
   void _select(Json? row, {bool editing = false}) {
     if (busy) return;
-    if (edit != null) controller.text = draft;
+    editor.clear();
     setState(() {
       edit = editing ? row : null;
       reply = editing ? null : row;
       if (edit != null) {
-        draft = controller.text;
-        controller.text = edit!['text'];
+        editor.text = edit!['text'];
+        if (editor.url != null) {
+          final previous = ref
+              .read(savedCardProvider(_card(edit!)))
+              .asData
+              ?.value;
+          if (previous != null && previous.text == editor.text) {
+            editor.restorePreview(previous);
+          }
+        }
       }
     });
     if (row != null) focus.requestFocus();
+  }
+
+  Future<void> _cacheCard(String id, Json? card) async {
+    try {
+      await ref.read(offlineProvider)?.writeNoteCard(owner, id, card);
+    } catch (_) {
+      // A full or unavailable cache must not prevent saving the note itself.
+    }
   }
 
   Future<void> _send() async {
@@ -243,19 +264,30 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
     final target = edit;
     setState(() => busy = true);
     try {
-      await ref.read(deferredProvider(owner).notifier).note(
-        target?['id'] ?? const Uuid().v4(),
-        {
-          'text': text,
-          'time': target?['time'] ?? DateTime.now().microsecondsSinceEpoch,
-          'revision': target == null ? 0 : target['revision'] + 1,
-          'reply': target?['reply'] ?? reply?['id'],
-        },
-      );
+      final id = target?['id'] as String? ?? const Uuid().v4();
+      final revision = target == null
+          ? 0
+          : (target['revision'] as int? ?? 0) + 1;
+      final card = controller.url == null ? null : await controller.resolve();
       if (!mounted) return;
-      if (controller.text == original) {
-        controller.text = target == null ? '' : draft;
+      await ref.read(deferredProvider(owner).notifier).note(id, {
+        'text': text,
+        'time': target?['time'] ?? DateTime.now().microsecondsSinceEpoch,
+        'revision': revision,
+        'reply': target?['reply'] ?? reply?['id'],
+      });
+      if (!mounted) return;
+      if (card != null || target != null) {
+        await _cacheCard(
+          id,
+          card == null ? null : {...card.toJson(), 'revision': revision},
+        );
+        if (!mounted) return;
+        ref.invalidate(
+          savedCardProvider((owner: owner, id: id, revision: revision)),
+        );
       }
+      if (controller.text == original) controller.clear();
       edit = null;
       reply = null;
       if (target == null && scroll.hasClients) scroll.jumpTo(0);
@@ -366,6 +398,7 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                             mine: true,
                             author: context.strings.you,
                             saved: true,
+                            savedCard: _card(row),
                             text: row['text'],
                             time: timeAt(index),
                             status: row['pending'] == true
@@ -394,6 +427,9 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                                     'remove': true,
                                     'media': row['photoId'] != null,
                                   });
+                              if (mounted && row['photoId'] == null) {
+                                await _cacheCard(id, null);
+                              }
                               if (mounted &&
                                   (edit?['id'] == id || reply?['id'] == id)) {
                                 _select(null);
