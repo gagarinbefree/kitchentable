@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -11,8 +12,12 @@ import 'diagnostics.dart';
 import 'firebase_transport.dart';
 import 'message_cipher.dart';
 import 'offline.dart';
+import 'photo_transfer.dart';
+import 'saved_covers.dart';
 import 'room_transport.dart';
 import 'secure_messages.dart';
+
+export 'saved_covers.dart' show SavedCardKey;
 
 abstract interface class SavedStore {
   Stream<List<Json>> notes(int owner, int limit);
@@ -179,12 +184,23 @@ class FirebaseSaved implements SavedStore {
   }
 }
 
-typedef SavedCardKey = ({int owner, String id, int revision});
-
 final savedCardProvider = FutureProvider.autoDispose
     .family<LinkContent?, SavedCardKey>((ref, key) async {
       final cache = ref.watch(offlineProvider);
-      final card = await cache?.readNoteCard(key.owner, key.id);
+      if (cache == null) return null;
+      final id = savedCoverId(key);
+      ref.watch(savedCoverArrivalProvider(id));
+      final service = ref.watch(photoSyncProvider)?.covers;
+      final card = await cache.readNoteCard(key.owner, key.id);
+      if (card != null &&
+          card['revision'] == key.revision &&
+          card['image'] != null) {
+        return LinkContent.fromPreview(card['text'], card, saved: true);
+      }
+      if (service != null) {
+        final packet = await cache.disk.read('link-$id');
+        if (packet != null) return service.restore(key, packet);
+      }
       if (card == null || card['revision'] != key.revision) return null;
       return LinkContent.fromPreview(card['text'], card, saved: true);
     });
@@ -243,6 +259,9 @@ final savedHistoryProvider = StreamProvider.autoDispose
       if (api == null) return const Stream.empty();
       final cache = ref.watch(offlineProvider);
       return api.notes(q.owner, q.limit).map((rows) {
+        if (ref.mounted) {
+          unawaited(ref.read(photoSyncProvider)?.offerSavedCards(rows));
+        }
         if (cache?.initial?.number == q.owner && q.limit == historyPageSize) {
           cache?.remember(
             q.owner,

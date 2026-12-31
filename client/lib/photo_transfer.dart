@@ -16,6 +16,8 @@ import 'diagnostics.dart';
 import 'chat.dart';
 import 'chat_file.dart';
 import 'outbox.dart';
+import 'offline.dart';
+import 'saved_covers.dart';
 import 'groups.dart';
 import 'firebase_transport.dart';
 import 'links.dart';
@@ -51,6 +53,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
     directChatProvider.select((s) => s.connection == Connection.online),
   );
   if (api is! FirebaseDirect || owner == null) return null;
+  final cache = ref.watch(offlineProvider);
   final sync = PhotoSync(
     api.apiHeaders,
     () => api.database
@@ -74,6 +77,7 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
       ref.invalidate(voiceBytesProvider(id));
       ref.invalidate(documentAvailableProvider(id));
       ref.invalidate(linkContentProvider(id));
+      ref.invalidate(savedCoverArrivalProvider(id));
       ref.invalidate(savedPhotosProvider);
     },
     queue: (id, job) async {
@@ -98,6 +102,9 @@ final photoSyncProvider = Provider<PhotoSync?>((ref) {
             media: job,
           );
     },
+    covers: cache == null
+        ? null
+        : SavedCovers(cache, () => api.encryption.messages),
     decodeLink: ref.watch(linkServiceProvider)?.receive,
   );
   ref.onDispose(sync.dispose);
@@ -181,6 +188,7 @@ class PhotoSync extends ChangeNotifier {
     this.stored, {
     http.Client? client,
     this.decodeLink,
+    this.covers,
     this.queue,
   }) : _client = client ?? http.Client();
   final Future<Map<String, String>> Function() headers;
@@ -192,6 +200,8 @@ class PhotoSync extends ChangeNotifier {
   decodeLink;
   final Future<void> Function(String, Map<String, dynamic>)? queue;
   final http.Client _client;
+  final SavedCovers? covers;
+  final _noteCards = <String, ({SavedCardKey key, String text})>{};
   final _inbox = <String, Map<String, dynamic>>{};
   bool _hasInbox = false;
   final progress = <String, double>{};
@@ -420,6 +430,53 @@ class PhotoSync extends ChangeNotifier {
     await run();
   }
 
+  // Only offer notes confirmed by Firestore. This also migrates the chosen
+  // covers from installations that stored them locally before sync existed.
+  Future<void> offerSavedCards(List<Json> rows) async {
+    if (_closed || covers == null) return;
+    for (final row in rows) {
+      final text = row['text'];
+      if (text is! String || linksIn(text, saved: true).isEmpty) continue;
+      final SavedCardKey key = (
+        owner: owner,
+        id: row['id'],
+        revision: row['revision'] ?? 0,
+      );
+      _noteCards[savedCoverId(key)] = (key: key, text: text);
+    }
+    if (_noteCards.isNotEmpty) await run();
+  }
+
+  Future<void> _sendCover(String id, SavedCardKey key, String text) async {
+    final service = covers!;
+    final card = await service.cache.readNoteCard(owner, key.id);
+    if (card == null ||
+        card['revision'] != key.revision ||
+        card['text'] != text) {
+      return;
+    }
+    final content = LinkContent.fromPreview(text, card, saved: true);
+    if (!content.preview || content.image == null) return;
+    // Keep an identical packet across restarts if the HTTP response was lost.
+    final pending = 'pending-cover-$id';
+    var bytes = await disk.read(pending);
+    if (bytes == null) {
+      bytes = await service.seal(key, content);
+      await disk.write(pending, bytes);
+    }
+    try {
+      await _request('POST', '$id/cover', {
+        'note': key.id,
+        'revision': key.revision.toString(),
+      }, bytes: bytes);
+      await disk.write('link-$id', bytes);
+    } on PhotoRequestError catch (error) {
+      if (error.status != 409) rethrow;
+      // The note was removed, superseded or already covered by another device.
+    }
+    await disk.remove(pending);
+  }
+
   Future<void> _receiveLink(String id, Map<String, dynamic> meta) async {
     final key = 'link-$id';
     final marker = 'seen-$owner-$id';
@@ -434,9 +491,29 @@ class PhotoSync extends ChangeNotifier {
           sha256.convert(bytes).toString() != meta['sha256']) {
         throw FormatException(strings.linkVerificationFailed);
       }
-      final content = await decodeLink!(id, bytes, meta);
-      if (_closed || _revoked.contains(id)) return;
-      await disk.write(key, content.encode());
+      final note = meta['savedNote'];
+      if (note != null) {
+        final SavedCardKey card = (
+          owner: owner,
+          id: note,
+          revision: meta['revision'],
+        );
+        if (meta['sender'] != owner ||
+            meta['peer'] != owner ||
+            meta['group'] != '' ||
+            savedCoverId(card) != id ||
+            covers == null) {
+          throw FormatException(strings.linkVerificationFailed);
+        }
+        await covers!.restore(card, bytes);
+        if (_closed || _revoked.contains(id)) return;
+        // QR history can copy this packet without exposing the private note.
+        await disk.write(key, bytes);
+      } else {
+        final content = await decodeLink!(id, bytes, meta);
+        if (_closed || _revoked.contains(id)) return;
+        await disk.write(key, content.encode());
+      }
       if (!_closed) stored(id);
     }
     if ((meta['sender'] == owner || await disk.read(marker) != null) &&
@@ -584,6 +661,23 @@ class PhotoSync extends ChangeNotifier {
             final id = key.substring(prefix.length);
             if (!_revoked.contains(id)) tasks[id] = () => _send(id, key);
           }
+        }
+        for (final entry in _noteCards.entries.toList()) {
+          final id = entry.key;
+          if (keys.contains('link-$id') || _inbox.containsKey(id)) {
+            _noteCards.remove(id);
+            continue;
+          }
+          tasks[id] = () async {
+            // A second offer can arrive while the first cache read is in flight.
+            _noteCards.remove(id);
+            try {
+              await _sendCover(id, entry.value.key, entry.value.text);
+            } catch (_) {
+              _noteCards.putIfAbsent(id, () => entry.value);
+              rethrow;
+            }
+          };
         }
         for (final e in _inbox.entries) {
           if (!_revoked.contains(e.key)) {

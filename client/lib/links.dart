@@ -148,13 +148,15 @@ class LinkContent {
     if (image != null) 'image': base64Encode(image!),
   };
   Uint8List encode() => utf8.encode(jsonEncode(toJson()));
-  factory LinkContent.decode(List<int> bytes) {
+  factory LinkContent.decode(List<int> bytes, {bool saved = false}) {
     final fields = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     final text = fields['text'];
-    if (text is! String || text.length > 2000 || linksIn(text).isEmpty) {
+    if (text is! String ||
+        text.length > 2000 ||
+        linksIn(text, saved: saved).isEmpty) {
       throw const FormatException('Invalid link');
     }
-    return LinkContent.fromPreview(text, fields);
+    return LinkContent.fromPreview(text, fields, saved: saved);
   }
 }
 
@@ -196,10 +198,13 @@ Future<Map<String, dynamic>> sealLink(
 Future<LinkContent> openLink(
   Map<String, dynamic> packet,
   SecureMessages? secure,
-  MessageHeader header,
-) async {
+  MessageHeader header, {
+  bool saved = false,
+}) async {
   final bytes = base64Decode(packet['data'] as String);
-  if (!packet.containsKey('cipher')) return LinkContent.decode(bytes);
+  if (!packet.containsKey('cipher')) {
+    return LinkContent.decode(bytes, saved: saved);
+  }
   if (secure == null) throw FormatException(strings.missingKey);
   final key = SecretKeyData(
     base64Decode(await secure.display(header, packet)),
@@ -211,7 +216,10 @@ Future<LinkContent> openLink(
       nonceLength: _aead.nonceLength,
       macLength: _aead.macAlgorithm.macLength,
     );
-    return LinkContent.decode(await _aead.decrypt(box, secretKey: key));
+    return LinkContent.decode(
+      await _aead.decrypt(box, secretKey: key),
+      saved: saved,
+    );
   } finally {
     key.destroy();
   }

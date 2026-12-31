@@ -31,6 +31,8 @@ public class PhotoDeliveryTests
         builder.Services.AddSingleton(disk);
         builder.Services.AddSingleton<PhotoRecords>();
         builder.Services.AddSingleton<LinkPreview>();
+        builder.Services.AddSingleton<AvatarStore>();
+        builder.Services.AddSingleton<HawkReporter>();
         using var signing = RSA.Create(2048);
         var pub = signing.ExportParameters(false);
         using var keys = new AppCheckTests.Keys(JsonSerializer.Serialize(new
@@ -267,6 +269,52 @@ public class PhotoDeliveryTests
                 }
                 Assert.False(File.Exists(onDisk));
             }
+
+            // An existing private note gains an encrypted cover, never a second message.
+            var note = Guid.NewGuid();
+            var notes = db.Collection($"subscribers/{recipient}/savedNotes");
+            await notes.Document($"{note:D}").SetAsync(new { box = "private", revision = 0, sentAt = FieldValue.ServerTimestamp });
+            using var tablet = await Device(recipient, web);
+            var targets = new[] { DeviceKey(linked), DeviceKey(tablet) };
+            await db.Document($"deviceSets/{recipient}").SetAsync(new { ids = targets.Prepend(DeviceKey(to)).ToArray() });
+            Guid CoverId(int rev) => Guid.ParseExact(Convert.ToHexString(SHA256.HashData(
+                Encoding.UTF8.GetBytes($"saved-cover/v1/{recipient}/{note:D}/{rev}")))[..32], "N");
+            var coverId = CoverId(0);
+            var coverUrl = $"/photos/{coverId:D}";
+            var uploadCover = coverUrl + $"/cover?note={note:D}&revision=0";
+            var cover = new { audience = Array.Empty<long>(), cipher = "wrapped", data = "e30=" };
+            Assert.False((await other.PostAsJsonAsync(uploadCover, cover)).IsSuccessStatusCode);
+            Assert.False((await to.PostAsJsonAsync(uploadCover, new { audience = new[] { sender }, cipher = "wrapped", data = "e30=" })).IsSuccessStatusCode);
+            Assert.False((await to.PostAsJsonAsync(uploadCover, new { audience = Array.Empty<long>(), data = "e30=" })).IsSuccessStatusCode);
+            for (int attempt = 0; attempt < 2; attempt++)
+                (await to.PostAsJsonAsync(uploadCover, cover)).EnsureSuccessStatusCode();
+            var coverInbox = db.Document($"subscribers/{recipient}/photoInbox/{coverId:D}");
+            var task = await coverInbox.GetSnapshotAsync();
+            Assert.Equal(targets, task.GetValue<string[]>("devices"));
+            Assert.Equal($"{note:D}", task.GetValue<string>("savedNote"));
+            Assert.Single(await notes.GetSnapshotAsync());
+            var getCover = coverUrl + "?link=true&offset=0";
+            Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(getCover)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await to.GetAsync(getCover)).StatusCode);
+            Assert.Equal("wrapped", (await linked.GetFromJsonAsync<LinkPacket>(getCover))!.Cipher);
+            for (int attempt = 0; attempt < 2; attempt++)
+                (await linked.PostAsync(coverUrl + "/read", null)).EnsureSuccessStatusCode();
+            Assert.True(File.Exists(disk.Ready(recipient, coverId)));
+            Assert.Equal(new[] { DeviceKey(tablet) }, (await coverInbox.GetSnapshotAsync()).GetValue<string[]>("devices"));
+            Assert.Equal(HttpStatusCode.NotFound, (await linked.GetAsync(getCover)).StatusCode);
+            Assert.Equal("wrapped", (await tablet.GetFromJsonAsync<LinkPacket>(getCover))!.Cipher);
+            (await tablet.PostAsync(coverUrl + "/read", null)).EnsureSuccessStatusCode();
+            Assert.False(File.Exists(disk.Ready(recipient, coverId)));
+            Assert.False((await coverInbox.GetSnapshotAsync()).Exists);
+            await notes.Document($"{note:D}").UpdateAsync("revision", 1);
+            var editedCover = $"/photos/{CoverId(1):D}";
+            (await to.PostAsJsonAsync(editedCover + $"/cover?note={note:D}&revision=1", cover)).EnsureSuccessStatusCode();
+            await notes.Document($"{note:D}").UpdateAsync("revision", 2);
+            Assert.Equal(HttpStatusCode.NotFound, (await linked.GetAsync(editedCover + "?link=true&offset=0")).StatusCode);
+            editedCover = $"/photos/{CoverId(2):D}";
+            (await to.PostAsJsonAsync(editedCover + $"/cover?note={note:D}&revision=2", cover)).EnsureSuccessStatusCode();
+            await notes.Document($"{note:D}").DeleteAsync();
+            Assert.Equal(HttpStatusCode.NotFound, (await linked.GetAsync(editedCover + "?link=true&offset=0")).StatusCode);
         }
         finally { await app.StopAsync(); dir.Delete(true); }
     }

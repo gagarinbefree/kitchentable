@@ -293,7 +293,7 @@ class OfflineStore {
     await disk.write('$_prefix$name', box.concatenation());
   }
 
-  // The chosen image stays on this installation, outside the notes feed
+  // Keep a local copy of the chosen image outside the notes feed
   // and the small encrypted queue that is rewritten on each action.
   Future<Json?> readNoteCard(int owner, String id) async =>
       await _read('note-card-$owner-$id') as Json?;

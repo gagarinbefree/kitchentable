@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,9 +20,11 @@ import 'message_composer.dart';
 import 'offline.dart';
 import 'outbox.dart';
 import 'photo_widgets.dart';
+import 'photo_transfer.dart';
 import 'queued_bubble.dart';
 import 'room_transport.dart';
 import 'saved_notes.dart';
+import 'saved_covers.dart' show savedCoverId;
 import 'winter.dart';
 
 Future<bool?> _settings(BuildContext context, int owner) =>
@@ -249,9 +252,20 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
     if (row != null) focus.requestFocus();
   }
 
-  Future<void> _cacheCard(String id, Json? card) async {
+  Future<void> _cacheCard(
+    OfflineStore? cache,
+    SavedCardKey key,
+    Json? card,
+    SavedCardKey? previous,
+  ) async {
+    if (cache == null) return;
     try {
-      await ref.read(offlineProvider)?.writeNoteCard(owner, id, card);
+      await cache.writeNoteCard(key.owner, key.id, card);
+      if (previous != null) {
+        final old = savedCoverId(previous);
+        await cache.disk.remove('link-$old');
+        await cache.disk.remove('pending-cover-$old');
+      }
     } catch (_) {
       // A full or unavailable cache must not prevent saving the note itself.
     }
@@ -270,23 +284,41 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
           : (target['revision'] as int? ?? 0) + 1;
       final card = controller.url == null ? null : await controller.resolve();
       if (!mounted) return;
+      final cache = ref.read(offlineProvider);
+      final key = (owner: owner, id: id, revision: revision);
+      final previous = target == null ? null : _card(target);
       await ref.read(deferredProvider(owner).notifier).note(id, {
         'text': text,
         'time': target?['time'] ?? DateTime.now().microsecondsSinceEpoch,
         'revision': revision,
         'reply': target?['reply'] ?? reply?['id'],
       });
-      if (!mounted) return;
       if (card != null || target != null) {
         await _cacheCard(
-          id,
+          cache,
+          key,
           card == null ? null : {...card.toJson(), 'revision': revision},
+          previous,
         );
         if (!mounted) return;
-        ref.invalidate(
-          savedCardProvider((owner: owner, id: id, revision: revision)),
-        );
+        // A fast Firestore write can arrive before the local image is saved.
+        if (card?.image != null) {
+          final rows = ref
+              .read(savedHistoryProvider((owner: owner, limit: limit)))
+              .value;
+          if (rows != null) {
+            unawaited(
+              ref
+                  .read(photoSyncProvider)
+                  ?.offerSavedCards(
+                    rows.where((row) => row['id'] == id).toList(),
+                  ),
+            );
+          }
+        }
+        ref.invalidate(savedCardProvider(key));
       }
+      if (!mounted) return;
       if (controller.text == original) controller.clear();
       edit = null;
       reply = null;
@@ -421,14 +453,16 @@ class _SavedPageState extends ConsumerState<_SavedPage> {
                                 ? null
                                 : () => _select(row, editing: true),
                             onDelete: () async {
+                              final cache = ref.read(offlineProvider);
+                              final key = _card(row);
                               await ref
                                   .read(deferredProvider(owner).notifier)
                                   .note(id, {
                                     'remove': true,
                                     'media': row['photoId'] != null,
                                   });
-                              if (mounted && row['photoId'] == null) {
-                                await _cacheCard(id, null);
+                              if (row['photoId'] == null) {
+                                await _cacheCard(cache, key, null, key);
                               }
                               if (mounted &&
                                   (edit?['id'] == id || reply?['id'] == id)) {

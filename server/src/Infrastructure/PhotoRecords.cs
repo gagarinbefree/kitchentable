@@ -1,4 +1,6 @@
 using Google.Cloud.Firestore;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace KitchenTable.Infrastructure;
 
@@ -134,6 +136,29 @@ public sealed class PhotoRecords(FirestoreDb db)
             QueueTransfer(tx, owner, id, target, size, sha, recipients, devices, link, replyTo, fileName, roundSeconds, voiceSeconds);
         }, cancellationToken: ct);
 
+    // A note revision has one immutable cover, including when a previous upload is retried.
+    public static Guid CoverId(long owner, Guid note, int revision)
+    {
+        var key = FormattableString.Invariant($"saved-cover/v1/{owner}/{note:D}/{revision}");
+        return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(key)).AsSpan(0, 16), bigEndian: true);
+    }
+
+    private async Task<bool> CurrentNote(Transaction tx, long owner, Guid note, int revision, CancellationToken ct)
+    {
+        var row = await tx.GetSnapshotAsync(db.Document($"subscribers/{owner}/savedNotes/{note:D}"), ct);
+        return row.Exists && row.ContainsField("box") && row.TryGetValue<long>("revision", out var current) && current == revision;
+    }
+
+    internal Task PublishCover(long owner, Guid note, int revision, int size, string sha, LinkPacket link,
+        string origin, CancellationToken ct) => db.RunTransactionAsync(async tx =>
+    {
+        if (!await CurrentNote(tx, owner, note, revision, ct)) throw new PhotoFailure(409);
+        var devices = await ReadTargets(tx, owner, [], origin, ct);
+        // Keep the existing encrypted note unchanged. Only the other devices of this owner receive the file.
+        QueueTransfer(tx, owner, CoverId(owner, note, revision), new PhotoTarget(owner, null, true),
+            size, sha, [], devices, link, null, savedNote: note, revision: revision);
+    }, cancellationToken: ct);
+
     internal async Task<Dictionary<string,string[]>> ReadTargets(Transaction tx, long owner, long[] peers,
         string? origin, CancellationToken ct)
     {
@@ -149,7 +174,8 @@ public sealed class PhotoRecords(FirestoreDb db)
 
     internal void QueueTransfer(Transaction tx, long owner, Guid id, PhotoTarget target, int size, string sha,
         long[] recipients, Dictionary<string,string[]> devices, LinkPacket? link, string? replyTo,
-        string? fileName = null, int? roundSeconds = null, int? voiceSeconds = null)
+        string? fileName = null, int? roundSeconds = null, int? voiceSeconds = null,
+        Guid? savedNote = null, int revision = 0)
     {
         var reference = Transfer(id);
         var meta = new Dictionary<string, object>
@@ -168,6 +194,11 @@ public sealed class PhotoRecords(FirestoreDb db)
         {
             if (!recipients.ToHashSet().SetEquals(link.Audience)) throw new PhotoFailure(409);
             meta["link"] = true;
+            if (savedNote is Guid note)
+            {
+                meta["savedNote"] = note.ToString("D");
+                meta["revision"] = revision;
+            }
             if (replyTo != null) meta["replyTo"] = replyTo;
         }
         var pending=devices.ContainsKey(owner.ToString()) ? recipients.Append(owner).ToArray() : recipients;
@@ -196,6 +227,9 @@ public sealed class PhotoRecords(FirestoreDb db)
 
     private async Task<HashSet<long>> Eligible(Transaction tx, DocumentSnapshot transfer, long[] pending, CancellationToken ct)
     {
+        if (transfer.TryGetValue<string>("savedNote", out var note) &&
+            !await CurrentNote(tx, transfer.GetValue<long>("sender"), Guid.Parse(note), transfer.GetValue<int>("revision"), ct))
+            return [];
         var groupId = transfer.GetValue<string>("group");
         if (groupId.Length == 0 || pending.Length == 0) return pending.ToHashSet();
         var group = db.Document($"groups/{groupId}");

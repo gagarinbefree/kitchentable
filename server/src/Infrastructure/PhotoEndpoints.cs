@@ -89,11 +89,16 @@ public static class PhotoEndpoints
         });
         authenticated.MapPost("/links/preview", (HttpContext http, CancellationToken ct) =>
             http.RequestServices.GetRequiredService<LinkPreview>().Preview(http.Request, ct));
-        authenticated.MapPost("/links/{id:guid}", PublishLink);
+        authenticated.MapPost("/links/{id:guid}", (Guid id, long? peer, string? group, string? replyTo,
+            HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct) =>
+            PublishLink(id, peer, group, replyTo, http, disk, records, ct));
         DeviceHistory.Map(authenticated);
         var routes = authenticated.MapGroup("/photos/{id:guid}");
         routes.MapPut("", Upload);
         routes.MapPost("/publish", Publish);
+        routes.MapPost("/cover", (Guid id, Guid note, int revision, HttpContext http, PhotoFiles disk,
+            PhotoRecords records, CancellationToken ct) =>
+            PublishLink(id, Owner(http), null, null, http, disk, records, ct, note, revision));
         routes.MapGet("", Download);
         routes.MapPost("/saved", Saved);
         routes.MapPost("/read", (Guid id, HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
@@ -103,10 +108,12 @@ public static class PhotoEndpoints
     private static string Device(HttpContext http) => (string)http.Items["photoDevice"]!;
 
     private static async Task<IResult> PublishLink(Guid id, long? peer, string? group, string? replyTo,
-        HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct)
+        HttpContext http, PhotoFiles disk, PhotoRecords records, CancellationToken ct, Guid? note = null, int revision = 0)
     {
         var owner = Owner(http);
-        var target = new PhotoTarget(peer, group);
+        var target = new PhotoTarget(peer, group, note != null);
+        if (note.HasValue && (revision < 0 || id != PhotoRecords.CoverId(owner, note.Value, revision)))
+            return Results.BadRequest();
         if (!target.Valid(owner) || !LinkPacket.ValidReply(target, replyTo)) return Results.BadRequest();
         if (http.Request.ContentLength > PhotoFiles.MaxLinkSize) return Results.StatusCode(413);
         var buffer = new byte[PhotoFiles.MaxLinkSize + 1];
@@ -116,6 +123,7 @@ public static class PhotoEndpoints
         try { link = JsonSerializer.Deserialize<LinkPacket>(buffer.AsSpan(0, count), JsonSerializerOptions.Web); }
         catch (JsonException) { return Results.BadRequest(); }
         if (link == null || !link.Valid(owner)) return Results.BadRequest();
+        if (note.HasValue && (link.Audience.Length != 0 || link.Cipher == null)) return Results.BadRequest();
         var hash = Convert.ToHexStringLower(SHA256.HashData(buffer.AsSpan(0, count)));
         var gate = disk.Gate(id);
         await gate.WaitAsync(ct);
@@ -126,7 +134,13 @@ public static class PhotoEndpoints
                 ? Results.NoContent() : Results.Conflict();
             if (!await records.MaySend(owner, target, ct)) return Results.StatusCode(403);
             await disk.SaveLink(owner, id, buffer[..count], ct);
-            try { await records.Publish(owner, id, target, count, hash, ct, link: link, replyTo: replyTo, origin: Device(http)); }
+            try
+            {
+                if (note is Guid key)
+                    await records.PublishCover(owner, key, revision, count, hash, link, Device(http), ct);
+                else
+                    await records.Publish(owner, id, target, count, hash, ct, link: link, replyTo: replyTo, origin: Device(http));
+            }
             catch (PhotoFailure) { File.Delete(disk.Ready(owner, id)); throw; }
             if (link.Audience.Length == 0 && (await records.Transfer(id).GetSnapshotAsync(ct)).GetValue<long[]>("pending").Length == 0)
                 File.Delete(disk.Ready(owner, id));
